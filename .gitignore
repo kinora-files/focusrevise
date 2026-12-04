@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-new/
+# Built-in AI key: never commit (plain or packed)
+builtin-keys.json
+builtin-keys.enc
+research/

@@ -1,0 +1,144 @@
+// Free AI connector. Every supported provider speaks the OpenAI-compatible
+// chat-completions format, so one code path covers Gemini, OpenRouter, Groq and Ollama.
+
+const PROVIDERS = {
+  gemini: {
+    name: 'Google Gemini (free key)',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    keyUrl: 'https://aistudio.google.com/app/apikey',
+    needsKey: true,
+    vision: true,
+    defaultModel: 'gemini-flash-latest',
+  },
+  openrouter: {
+    name: 'OpenRouter (free models)',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    keyUrl: 'https://openrouter.ai/keys',
+    needsKey: true,
+    vision: true,
+    defaultModel: '', // free model list changes: user picks via Load models
+  },
+  groq: {
+    name: 'Groq (free, text only)',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    keyUrl: 'https://console.groq.com/keys',
+    needsKey: true,
+    vision: false,
+    defaultModel: 'llama-3.3-70b-versatile',
+  },
+  ollama: {
+    name: 'Ollama (offline on this PC)',
+    baseUrl: 'http://localhost:11434/v1',
+    keyUrl: 'https://ollama.com/download',
+    needsKey: false,
+    vision: true,
+    defaultModel: 'gemma3',
+  },
+};
+
+// Pull the first JSON object out of a model reply (handles ```json fences and chatter).
+function extractJson(text) {
+  if (typeof text !== 'string') throw new Error('Empty AI reply');
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fenced ? fenced[1] : text;
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  if (start === -1 || end <= start) throw new Error('The AI did not return the expected format. Try again.');
+  return JSON.parse(body.slice(start, end + 1));
+}
+
+const retry = { ms: 2000 }; // wait between retries (tests set it lower)
+
+async function post(url, key, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (key) headers.Authorization = `Bearer ${key}`;
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(120000) });
+  const text = await res.text();
+  return { ok: res.ok, status: res.status, text };
+}
+
+function friendlyError(status, text, providerId) {
+  if (status === 401 || status === 403) return 'Your API key was rejected. Check it in Settings.';
+  if (status === 429) return 'Free limit reached for now. Wait a minute (or until tomorrow) or switch provider in Settings.';
+  if (status === 404) return 'That model was not found. Press "Load models" in Settings and pick one.';
+  if (status >= 500) return 'The free AI is very busy right now (this happens at busy times). Wait a minute and try again. Your answer is still here.';
+  let msg = text;
+  try { msg = JSON.parse(text).error?.message || text; } catch { /* keep raw text */ }
+  return `AI error (${status}) from ${PROVIDERS[providerId]?.name || providerId}: ${String(msg).slice(0, 300)}`;
+}
+
+/**
+ * messages: OpenAI-style [{role, content}] where content may include
+ * {type:'image_url', image_url:{url:'data:image/jpeg;base64,...'}} parts.
+ */
+async function chat(cfg, messages, { json = false } = {}) {
+  const p = PROVIDERS[cfg.provider];
+  if (!p) throw new Error('Pick an AI provider in Settings first.');
+  if (p.needsKey && !cfg.key) throw new Error(`Add your free ${p.name} key in Settings first.`);
+  const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
+  if (hasImage && !p.vision) throw new Error(`${p.name} cannot read photos. Switch to Gemini, OpenRouter or Ollama in Settings.`);
+
+  const url = `${p.baseUrl}/chat/completions`;
+  const model = cfg.model || p.defaultModel;
+  if (!model) throw new Error('Pick a model in Settings (press "Load models").');
+  const body = { model, messages, temperature: 0.2 };
+  if (json) body.response_format = { type: 'json_object' };
+
+  const send = async () => {
+    let res = await post(url, cfg.key, body);
+    // Some free models reject response_format: retry once without it.
+    if (!res.ok && json && res.status === 400 && /response_format|json/i.test(res.text)) {
+      delete body.response_format;
+      res = await post(url, cfg.key, body);
+    }
+    return res;
+  };
+  const busy = s => s >= 500; // 503 "high demand" and other temporary server errors
+  let r;
+  try {
+    r = await send();
+    // Server busy: wait a moment and try again (2 more tries).
+    for (let i = 1; i <= 2 && !r.ok && busy(r.status); i++) {
+      await new Promise(ok => setTimeout(ok, retry.ms * i));
+      r = await send();
+    }
+    const usable = id => /flash/.test(id) && !/image|tts|audio|live|embed|preview|exp/.test(id);
+    // Default model retired? Pick a current free 'flash' model automatically and remember it.
+    if (!r.ok && r.status === 404 && !cfg.model && cfg.provider === 'gemini') {
+      const ids = await listModels(cfg).catch(() => []);
+      const pick = ids.find(id => usable(id) && !/lite/.test(id)) || ids.find(id => /flash/.test(id));
+      if (pick) { p.defaultModel = pick; body.model = pick; r = await send(); }
+    }
+    // Still busy: try other free Gemini models (they have separate capacity).
+    if (!r.ok && busy(r.status) && cfg.provider === 'gemini') {
+      const ids = await listModels(cfg).catch(() => []);
+      for (const alt of ids.filter(id => usable(id) && id !== body.model).slice(0, 3)) {
+        body.model = alt; r = await send();
+        if (r.ok || !busy(r.status)) break;
+      }
+    }
+  } catch (e) {
+    if (e.name === 'TimeoutError') throw new Error('The AI took too long to answer. Try again.');
+    if (cfg.provider === 'ollama') throw new Error('Ollama is not running. Install it from ollama.com and open it, then try again.');
+    throw new Error('No internet connection, or the AI service is down.');
+  }
+  if (!r.ok) throw new Error(friendlyError(r.status, r.text, cfg.provider));
+
+  const data = JSON.parse(r.text);
+  const content = data.choices?.[0]?.message?.content;
+  const text = Array.isArray(content) ? content.map(c => c.text || '').join('') : content;
+  return json ? extractJson(text) : text;
+}
+
+async function listModels(cfg) {
+  const p = PROVIDERS[cfg.provider];
+  const headers = cfg.key ? { Authorization: `Bearer ${cfg.key}` } : {};
+  const res = await fetch(`${p.baseUrl}/models`, { headers });
+  if (!res.ok) throw new Error(friendlyError(res.status, await res.text(), cfg.provider));
+  const data = await res.json();
+  const ids = (data.data || []).map(m => String(m.id).replace(/^models\//, ''));
+  // OpenRouter lists paid models too: only show the free ones.
+  return cfg.provider === 'openrouter' ? ids.filter(id => id.endsWith(':free')) : ids;
+}
+
+module.exports = { PROVIDERS, chat, listModels, extractJson, retry };

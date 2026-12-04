@@ -1,0 +1,200 @@
+// Import Anki flashcards: plain-text exports (.txt/.csv/.tsv) and deck packages (.apkg/.colpkg).
+// Runs in the main process. Uses only Node built-ins (zlib for zip + zstd, node:sqlite for the collection).
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const zlib = require('zlib');
+
+// ---------- Text helpers ----------
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+function htmlToText(s) {
+  return String(s || '')
+    .replace(/<br\s*\/?>|<\/div>|<\/p>|<\/li>/gi, '\n')
+    .replace(/<img[^>]*>/gi, ' [picture] ')
+    .replace(/\[sound:[^\]]*\]/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => e[0] === '#'
+      ? String.fromCodePoint(parseInt(e.slice(1).replace(/^x/i, ''), /^#x/i.test(e) ? 16 : 10))
+      : ENT[e.toLowerCase()] ?? m)
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// Cloze notes ({{c1::answer::hint}}): front hides the answers, back shows them.
+function clozeCard(text) {
+  if (!/\{\{c\d+::/.test(text)) return null;
+  const front = text.replace(/\{\{c\d+::(.*?)(?:::(.*?))?\}\}/g, (_, a, hint) => `[${hint || '...'}]`);
+  const back = text.replace(/\{\{c\d+::(.*?)(?:::.*?)?\}\}/g, '$1');
+  return { front, back };
+}
+
+// media(name) -> data URL or null. The first picture on a note goes on the card.
+function toCard(fields, media) {
+  const src = media && fields.map(x => String(x).match(/<img[^>]*?src=["']?([^"'>]+)/i)).find(Boolean);
+  const img = src ? media(src[1]) : null;
+  const f = fields.map(htmlToText).map(x => (img ? x.replace(/\s*\[picture\]\s*/g, ' ').trim() : x));
+  if (img) { f[0] ||= '(see picture)'; f[1] ||= '(see picture)'; }
+  const card = cardOf(f);
+  return card && img ? { ...card, img } : card;
+}
+function cardOf(f) {
+  const cloze = clozeCard(f[0]);
+  if (cloze) return f[1] ? { ...cloze, back: `${cloze.back}\n\n${f[1]}` } : cloze;
+  if (!f[0] || !f[1]) return null;
+  return { front: f[0], back: f[1] };
+}
+
+// ---------- Plain-text export ----------
+// Anki headers: #separator:Tab|Comma|Semicolon|Space|Pipe|Colon (or the character), #html:true,
+// #notetype column:N, #deck column:N, #tags column:N, #guid column:N (1-based).
+const SEPS = { tab: '\t', comma: ',', semicolon: ';', space: ' ', pipe: '|', colon: ':' };
+function splitLine(line, sep) {
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch;
+    } else if (ch === '"' && cur === '') q = true;
+    else if (ch === sep) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+// Join physical lines that are inside a quoted field (Anki quotes fields containing newlines).
+function records(body, sep) {
+  const recs = []; let buf = null;
+  for (const line of body.split(/\r?\n/)) {
+    buf = buf === null ? line : `${buf}\n${line}`;
+    // Only quoted fields can span lines; a stray " inside plain text (e.g. 12" ruler) must not swallow the next lines.
+    if (!buf.startsWith('"') && !buf.includes(`${sep}"`)) { recs.push(buf); buf = null; continue; }
+    const quotes = (buf.match(/"/g) || []).length;
+    if (quotes % 2 === 0) { recs.push(buf); buf = null; }
+  }
+  if (buf !== null) recs.push(buf);
+  return recs;
+}
+function parseText(text, fallbackName) {
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/);
+  const meta = {};
+  let i = 0;
+  for (; i < lines.length && lines[i].startsWith('#'); i++) {
+    const m = lines[i].match(/^#([\w ]+):(.*)$/);
+    if (m) meta[m[1].trim().toLowerCase()] = m[2].trim();
+  }
+  const body = lines.slice(i).join('\n');
+  let sep = meta.separator ? (SEPS[meta.separator.toLowerCase()] ?? meta.separator) : null;
+  if (!sep) sep = body.includes('\t') ? '\t' : body.includes(';') ? ';' : ',';
+  const skip = new Set(['notetype column', 'deck column', 'tags column', 'guid column']
+    .map(k => Number(meta[k]) - 1).filter(n => n >= 0));
+  const deckCol = Number(meta['deck column']) - 1;
+  const decks = {};
+  for (const rec of records(body, sep)) {
+    if (!rec.trim()) continue;
+    const cols = splitLine(rec, sep);
+    const card = toCard(cols.filter((_, n) => !skip.has(n)));
+    if (!card) continue;
+    const name = deckCol >= 0 && cols[deckCol] ? cols[deckCol].replace(/::/g, ' › ') : fallbackName;
+    (decks[name] ||= []).push(card);
+  }
+  return Object.entries(decks).map(([name, cards]) => ({ name, cards }));
+}
+
+// ---------- .apkg (zip) ----------
+function unzip(buf) {
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('This is not a valid Anki package.');
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const files = {};
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(p + 10), size = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30), commentLen = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(start, start + size);
+    files[name] = () => (method === 8 ? zlib.inflateRawSync(raw) : raw);
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return files;
+}
+
+// Media index: file name in the note -> zip entry name ("0", "1", ...).
+// Old packages: JSON {"0": "pic.jpg"}. New ones: zstd-compressed protobuf (repeated entry { string name = 1 }).
+function mediaIndex(files) {
+  if (!files.media) return {};
+  let raw = files.media();
+  try { return Object.fromEntries(Object.entries(JSON.parse(raw.toString('utf8'))).map(([k, v]) => [v, k])); } catch { /* new format */ }
+  try { raw = zlib.zstdDecompressSync(raw); } catch { return {}; }
+  const out = {}; let p = 0, idx = 0;
+  const varint = () => { let v = 0, sh = 0, b; do { b = raw[p++]; v += (b & 127) * 2 ** sh; sh += 7; } while (b & 128 && p < raw.length); return v; };
+  while (p < raw.length) {
+    if (varint() !== 10) break; // field 1, length-delimited
+    const end = varint() + p;
+    while (p < end) {
+      const t = varint(), wt = t & 7;
+      if (wt === 2) { const l = varint(); if (t >> 3 === 1) out[raw.toString('utf8', p, p + l)] = String(idx); p += l; }
+      else if (wt === 0) varint(); else if (wt === 5) p += 4; else if (wt === 1) p += 8; else break;
+    }
+    p = end; idx++;
+  }
+  return out;
+}
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+const MAX_PICS = 300, MAX_PIC_BYTES = 3e6; // the renderer shrinks each one before saving
+function mediaReader(files) {
+  const index = mediaIndex(files); let used = 0;
+  return name => {
+    let n = name; try { n = decodeURIComponent(name); } catch { /* keep */ }
+    const entry = files[index[n] ?? index[name]], mime = MIME[(n.split('.').pop() || '').toLowerCase()];
+    if (!entry || !mime || used >= MAX_PICS) return null;
+    let b = entry();
+    if (b.length >= 4 && b.readUInt32LE(0) === 0xfd2fb528) b = zlib.zstdDecompressSync(b); // new packages compress each file
+    if (b.length > MAX_PIC_BYTES) return null;
+    used++;
+    return `data:${mime};base64,${b.toString('base64')}`;
+  };
+}
+
+function readCollection(db, fallbackName, media) {
+  const { DatabaseSync } = require('node:sqlite');
+  const tmp = path.join(os.tmpdir(), `focusrevise-anki-${process.pid}-${Date.now()}.db`);
+  fs.writeFileSync(tmp, db);
+  const d = new DatabaseSync(tmp, { readOnly: true });
+  try {
+    const deckNames = {};
+    try { for (const r of d.prepare('SELECT id, name FROM decks').all()) deckNames[r.id] = String(r.name).replace(/\x1f/g, ' › '); }
+    catch { // older collections keep decks as JSON in the col table
+      try { for (const x of Object.values(JSON.parse(d.prepare('SELECT decks FROM col').get().decks))) deckNames[x.id] = String(x.name).replace(/::/g, ' › '); } catch { /* none */ }
+    }
+    const rows = d.prepare('SELECT n.flds AS flds, MIN(c.did) AS did FROM notes n LEFT JOIN cards c ON c.nid = n.id GROUP BY n.id').all();
+    const decks = {};
+    for (const r of rows) {
+      const card = toCard(String(r.flds).split('\x1f'), media);
+      if (!card) continue;
+      const name = deckNames[r.did] && deckNames[r.did] !== 'Default' ? deckNames[r.did] : fallbackName;
+      (decks[name] ||= []).push(card);
+    }
+    return Object.entries(decks).map(([name, cards]) => ({ name, cards }));
+  } finally { d.close(); fs.rmSync(tmp, { force: true }); }
+}
+
+function parseApkg(buf, fallbackName) {
+  const files = unzip(buf);
+  // Newest format first: collection.anki21b is zstd-compressed. collection.anki2 in new exports is only a placeholder.
+  if (files['collection.anki21b']) return readCollection(zlib.zstdDecompressSync(files['collection.anki21b']()), fallbackName, mediaReader(files));
+  const legacy = files['collection.anki21'] || files['collection.anki2'];
+  if (!legacy) throw new Error('No cards found in this Anki package.');
+  return readCollection(legacy(), fallbackName, mediaReader(files));
+}
+
+function importFile(file) {
+  const name = path.basename(file).replace(/\.[^.]+$/, '');
+  const buf = fs.readFileSync(file);
+  const decks = /\.(apkg|colpkg)$/i.test(file) ? parseApkg(buf, name) : parseText(buf.toString('utf8'), name);
+  if (!decks.length) throw new Error('No cards found. Each line needs a front and a back, separated by a tab (Anki style).');
+  return decks;
+}
+
+module.exports = { importFile, parseText, parseApkg, htmlToText, clozeCard, unzip };

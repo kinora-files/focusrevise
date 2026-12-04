@@ -1,0 +1,147 @@
+// Run with: npm test
+const assert = require('assert');
+const L = require('../renderer/logic.js');
+const { extractJson, chat } = require('../ai.js');
+require('./anki-test.js');
+// Built-in key box: seals and opens, rejects tampering
+{ const kb = require('../keybox.js'); const b = kb.seal('{"gemini":"k"}'); assert.strictEqual(kb.open(b), '{"gemini":"k"}'); b[b.length - 1] ^= 1; assert.throws(() => kb.open(b)); }
+
+// Spaced repetition
+const now = L.today();
+let c = { id: 1, box: 1 };
+c = L.review(c, 'good', now); assert.strictEqual(c.box, 2); assert.strictEqual(c.due, now + L.DAY);
+c = L.review(c, 'good', now); assert.strictEqual(c.box, 3); assert.strictEqual(c.due, now + 3 * L.DAY);
+c = L.review(c, 'hard', now); assert.strictEqual(c.box, 3); assert.strictEqual(c.due, now + L.DAY);
+c = L.review({ box: 5 }, 'good', now); assert.strictEqual(c.box, 5);
+c = L.review({ box: 4 }, 'again', now); assert.strictEqual(c.box, 1); assert.ok(L.isDue(c, now));
+assert.ok(!L.isDue({ due: now + L.DAY }, now));
+// Custom timings: "Didn't know" in 2 days, "Hard" in 3 days, "Knew it" box 2 in 4 days
+const T = { again: 2, hard: 3, boxes: [4, 5, 6, 30] };
+assert.strictEqual(L.review({ box: 3 }, 'again', now, T).due, now + 2 * L.DAY);
+assert.strictEqual(L.review({ box: 3 }, 'hard', now, T).due, now + 3 * L.DAY);
+assert.strictEqual(L.review({ box: 1 }, 'good', now, T).due, now + 4 * L.DAY);
+assert.strictEqual(L.review({ box: 5 }, 'good', now, T).due, now + 30 * L.DAY);
+
+// JSON extraction from messy model replies
+assert.deepStrictEqual(extractJson('```json\n{"a":1}\n```'), { a: 1 });
+assert.deepStrictEqual(extractJson('Sure! Here it is: {"a":{"b":2}} hope that helps'), { a: { b: 2 } });
+assert.throws(() => extractJson('no json here'));
+
+// Marks: summed from points, clamped, never above max or below 0
+assert.strictEqual(L.cleanMark({ points: [{ awarded: true, marks: 5 }, { awarded: true, marks: 4 }] }, 6).awarded, 6);
+assert.strictEqual(L.cleanMark({ points: [{ awarded: true, marks: 1 }, { awarded: false, marks: 1 }, { awarded: true, marks: '1' }] }, 3).awarded, 2);
+assert.strictEqual(L.cleanMark({ awarded: -2 }, 6).awarded, 0);
+// Levels: the app turns level + position into the mark
+const b6 = L.defaultBands(6);
+assert.strictEqual(L.cleanMark({ type: 'levels', level: 2, within: 'high' }, 6, b6).awarded, 4);
+assert.strictEqual(L.cleanMark({ type: 'levels', level: 3, within: 'low' }, 6, b6).awarded, 5);
+assert.strictEqual(L.cleanMark({ type: 'levels', level: 9, within: 'high' }, 6, b6).awarded, 6); // level clamped
+assert.strictEqual(L.cleanMark({ type: 'levels', level: 0 }, 6, b6).awarded, 0);
+assert.strictEqual(L.bandMark(L.defaultBands(25), 4, 'mid'), 18);
+// Bands: parse student-edited text, reject gaps or wrong totals
+assert.deepStrictEqual(L.parseBands('1-4, 5-10, 11-16, 17-20', 20), [[1, 4], [5, 10], [11, 16], [17, 20]]);
+assert.strictEqual(L.parseBands('1-4, 6-10', 10), null);
+assert.strictEqual(L.parseBands('1-3, 4-6', 9), null);
+assert.strictEqual(L.bandsText(L.defaultBands(9)), '1-3, 4-6, 7-9');
+// Mark type
+assert.strictEqual(L.markType('Evaluate whether the firm should expand.', 9, 'Business'), 'levels');
+assert.strictEqual(L.markType('Explain how the heart pumps blood.', 6, 'Biology'), 'levels');
+assert.strictEqual(L.markType('State two functions of the liver.', 2, 'Biology'), 'points');
+assert.strictEqual(L.markType('Calculate the resistance.', 3, 'Physics'), 'calc');
+assert.strictEqual(L.markType('Explain why...', 4, 'Chemistry'), 'points');
+
+// Weak topics: weakest first, case-insensitive grouping, only the last 3 scores count
+const w = L.weakTopics([
+  { subject: 'Biology', topic: 'Osmosis', pct: 20, date: '2026-01-01' },
+  { subject: 'Biology', topic: 'osmosis ', pct: 90, date: '2026-01-02' },
+  { subject: 'Biology', topic: 'Osmosis', pct: 90, date: '2026-01-03' },
+  { subject: 'Biology', topic: 'Osmosis', pct: 90, date: '2026-01-04' },
+  { subject: 'Physics', topic: 'Forces', pct: 40, date: '2026-01-02' },
+]);
+assert.strictEqual(w.length, 2);
+assert.strictEqual(w[0].topic, 'Forces');
+assert.strictEqual(w[1].avg, 90); assert.strictEqual(w[1].n, 4); assert.strictEqual(w[1].last, '2026-01-04');
+assert.deepStrictEqual(L.weakTopics([]), []);
+assert.ok(L.PROMPTS.teachback('Osmosis', 'Biology', 'gcse', 'AQA', 'water moves')[1].content.includes('water moves'));
+
+// Week view: Monday to Sunday, local dates, across a month end
+assert.deepStrictEqual(L.weekDays(new Date(2026, 11, 3)), ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+assert.strictEqual(L.weekDays(new Date(2026, 11, 6))[0], '2026-11-30'); // Sunday belongs to the week before
+assert.strictEqual(L.weekDays(new Date(2026, 11, 3), 1)[0], '2026-12-07');
+// Mini-mock time
+assert.strictEqual(L.mockMinutes(15, 'gcse'), 15);
+assert.strictEqual(L.mockMinutes(15, 'alevel'), 18);
+assert.ok(L.PROMPTS.practice('Forces', 'Physics', 'gcse', 'AQA', 3, 9, 'harder')[1].content.includes('between 1 and 9 marks'));
+
+// Question bank: every built-in entry is complete, and matching works
+global.window = {}; require('../renderer/bank.js');
+const bank = global.window.BANK.map(L.fromBank);
+assert.ok(bank.length >= 60);
+for (const q of bank) {
+  assert.ok(q.subject && q.level && q.topic && q.question && q.mark_scheme.length, 'incomplete bank entry: ' + q.question);
+  assert.ok(['points', 'calc', 'levels'].includes(q.type), q.question);
+  if (q.type === 'levels') assert.ok(L.schemeBands(q.mark_scheme, q.marks), 'levels need bands matching marks: ' + q.question);
+  else assert.ok(L.schemePoints(q.mark_scheme).points.length, 'no tickable points: ' + q.question);
+}
+assert.ok(L.bankMatch(bank, { subject: 'Biology', level: 'gcse', topic: 'osmosis', maxMarks: 9 }).every(q => /osmosis/i.test(q.topic + q.question)));
+assert.strictEqual(L.bankMatch(bank, { subject: 'Biology', level: 'gcse', topic: 'osmosis', maxMarks: 3 }).length, 1);
+assert.deepStrictEqual(L.schemePoints(['a (1)', 'b (1)', 'c (1)', 'Max 2', 'Allow x']), { points: [{ text: 'a (1)', marks: 1 }, { text: 'b (1)', marks: 1 }, { text: 'c (1)', marks: 1 }], cap: 2 });
+assert.strictEqual(L.schemePoints(['moles (M1)', 'answer (A1)']).points.length, 2);
+assert.deepStrictEqual(L.schemeBands(['Level 2 (3-4 marks): x', 'Level 1 (1-2 marks): y', 'Level 3 (5-6 marks): z'], 6), [[1, 2], [3, 4], [5, 6]]);
+
+// Tricky cards: every "Didn't know" counts a lapse
+assert.strictEqual(L.review(L.review({ box: 2 }, 'again', now), 'again', now).lapses, 2);
+assert.strictEqual(L.review({ box: 2, lapses: 1 }, 'good', now).lapses, 1);
+// Streak: counts back from today, or from yesterday if nothing done yet today
+assert.strictEqual(L.streak(['2026-12-02', '2026-12-03', '2026-12-04'], '2026-12-04'), 3);
+assert.strictEqual(L.streak(['2026-12-02', '2026-12-03'], '2026-12-04'), 2);
+assert.strictEqual(L.streak(['2026-11-30', '2026-12-01'], '2026-12-04'), 0);
+assert.strictEqual(L.streak(['2026-02-28', '2026-03-01'], '2026-03-01'), 2); // across a month end
+// Command words: the first one in the question wins
+assert.strictEqual(L.commandWord('Explain why the rate increases. State one factor.').word, 'explain');
+assert.strictEqual(L.commandWord('To what extent do you agree?').word, 'to what extent');
+assert.strictEqual(L.commandWord('Hello there'), null);
+// Anki export round-trips through our own importer (tabs, quotes, new lines)
+const A = require('../anki.js');
+const exp = [{ front: 'Tab\there', back: 'He said "hi"\nnext line' }, { front: 'plain', back: 'card' }];
+assert.deepStrictEqual(A.parseText(L.ankiText(exp), 'd')[0].cards, exp);
+// Unseen questions first
+for (let i = 0; i < 5; i++) assert.strictEqual(L.unseenFirst([{ id: 'a' }, { id: 'b' }, { id: 'c' }], ['a', 'b'])[0].id, 'c');
+// Shared question files: bad entries dropped, fields trimmed
+const cq = L.cleanQuestions([
+  { subject: 'Biology', level: 'gcse', topic: 'Cells', marks: 2, type: 'points', question: ' Q? ', mark_scheme: ['a (1)', 'b (1)'] },
+  { subject: 'Biology', level: 'gcse', marks: 6, type: 'levels', question: 'Q', mark_scheme: ['no bands'] },
+  { subject: 'Biology', level: 'uni', marks: 2, question: 'Q', mark_scheme: ['a (1)'] },
+  { subject: 'Biology', level: 'gcse', marks: 99, question: 'Q', mark_scheme: ['a (1)'] },
+  'junk', null,
+]);
+assert.strictEqual(cq.length, 1); assert.strictEqual(cq[0].question, 'Q?'); assert.strictEqual(cq[0].source, 'mine');
+assert.deepStrictEqual(L.cleanQuestions({ not: 'a list' }), []);
+
+// Prompts build valid messages
+const m = L.PROMPTS.mark({ subject: 'Biology', level: 'gcse', board: 'AQA', question: 'Q', marks: 6, type: 'levels', bands: b6, markScheme: '', caseStudy: 'CASE', answer: 'ANS' });
+assert.strictEqual(m.length, 2); assert.ok(m[1].content.includes('Level 2: 3-4 marks') && m[1].content.includes('CASE') && m[1].content.includes('ANS'));
+assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', question: 'Q', marks: 3, type: 'calc', bands: [], answer: 'x' })[1].content.includes('"points"'));
+
+// Connector refuses photos on a text-only provider and missing keys, without network calls
+(async () => {
+  await assert.rejects(chat({ provider: 'gemini', key: '' }, []), /key/);
+  const img = [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:x' } }] }];
+  await assert.rejects(chat({ provider: 'groq', key: 'k' }, img), /cannot read photos/);
+
+  // Busy server (503): retries, then falls back to another Gemini model
+  const ai = require('../ai.js'); ai.retry.ms = 1;
+  const realFetch = global.fetch, seen = [];
+  const reply = (status, obj) => ({ ok: status < 400, status, text: async () => JSON.stringify(obj), json: async () => obj });
+  global.fetch = async (url, o) => {
+    if (url.endsWith('/models')) return reply(200, { data: [{ id: 'models/gemini-flash-latest' }, { id: 'models/gemini-flash-lite-latest' }] });
+    const model = JSON.parse(o.body).model; seen.push(model);
+    return model === 'gemini-flash-lite-latest' ? reply(200, { choices: [{ message: { content: '{"ok":1}' } }] }) : reply(503, { error: { message: 'high demand' } });
+  };
+  assert.deepStrictEqual(await chat({ provider: 'gemini', key: 'k' }, [], { json: true }), { ok: 1 });
+  assert.deepStrictEqual(seen, ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-lite-latest']);
+  global.fetch = async () => reply(503, {});
+  await assert.rejects(chat({ provider: 'groq', key: 'k' }, []), /very busy/);
+  global.fetch = realFetch;
+  console.log('All self-tests passed');
+})().catch(e => { console.error(e); process.exit(1); });

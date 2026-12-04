@@ -1,0 +1,40 @@
+{
+  "name": "focusrevise",
+  "productName": "FocusRevise",
+  "version": "1.0.0",
+  "description": "GCSE & A-level revision app designed for students with ADHD and dyslexia",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/selftest.js",
+    "dist": "node scripts/pack-key.js && electron-builder --win"
+  },
+  "build": {
+    "appId": "app.focusrevise",
+    "productName": "FocusRevise",
+    "files": [
+      "main.js",
+      "preload.js",
+      "ai.js",
+      "anki.js",
+      "keybox.js",
+      "renderer/**/*",
+      "builtin-keys.enc"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": null
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}

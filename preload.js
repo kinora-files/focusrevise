@@ -1,0 +1,13 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  providers: () => ipcRenderer.invoke('ai:providers'),
+  setKey: (provider, key) => ipcRenderer.invoke('ai:setKey', provider, key),
+  chat: (cfg, messages, opts) => ipcRenderer.invoke('ai:chat', cfg, messages, opts),
+  models: cfg => ipcRenderer.invoke('ai:models', cfg),
+  openExternal: url => ipcRenderer.invoke('open:external', url),
+  libraryImport: () => ipcRenderer.invoke('library:import'),
+  libraryOpen: file => ipcRenderer.invoke('library:open', file),
+  libraryRemove: file => ipcRenderer.invoke('library:remove', file),
+  cardsImport: () => ipcRenderer.invoke('cards:import'),
+});
