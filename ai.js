@@ -24,7 +24,7 @@ const PROVIDERS = {
     keyUrl: 'https://console.groq.com/keys',
     needsKey: true,
     vision: false,
-    defaultModel: 'llama-3.3-70b-versatile',
+    defaultModel: 'openai/gpt-oss-120b',
   },
   ollama: {
     name: 'Ollama (offline on this PC)',
@@ -58,7 +58,8 @@ async function post(url, key, body) {
 }
 
 function friendlyError(status, text, providerId) {
-  if (status === 401 || status === 403) return 'Your API key was rejected. Check it in Settings.';
+  // Gemini reports a bad or expired key as 400.
+  if (status === 401 || status === 403 || (status === 400 && /api[ _]?key/i.test(text))) return 'Your API key was rejected. Check it in Settings.';
   if (status === 429) return "The free AI has reached its limit for now. It usually works again in a minute, or by tomorrow morning if today's limit is used up. Flashcards, the question bank, multiple choice and marking it yourself still work.";
   if (status === 404) return 'That model was not found. Press "Load models" in Settings and pick one.';
   if (status >= 500) return 'The free AI is very busy right now (this happens at busy times). Wait a minute and try again. Your answer is still here.';
@@ -114,6 +115,12 @@ async function chat(cfg, messages, { json = false } = {}) {
       const pick = ids.find(id => usable(id) && !/lite/.test(id)) || ids.find(id => /flash/.test(id));
       if (pick) { p.defaultModel = pick; body.model = pick; r = await send(); }
     }
+    // Groq retires models often: if the default is gone, pick a current chat model and remember it.
+    if (!r.ok && r.status === 404 && !cfg.model && cfg.provider === 'groq') {
+      const ids = (await listModels(cfg).catch(() => [])).filter(id => !/guard|whisper|orpheus|tts|allam/.test(id));
+      const pick = ids.find(id => /gpt-oss-120b/.test(id)) || ids.find(id => /gpt-oss|qwen|llama/.test(id));
+      if (pick) { p.defaultModel = pick; body.model = pick; r = await send(); }
+    }
     // Still busy: try other free Gemini models (they have separate capacity).
     if (!r.ok && busy(r.status) && cfg.provider === 'gemini') {
       const ids = await listModels(cfg).catch(() => []);
@@ -127,7 +134,10 @@ async function chat(cfg, messages, { json = false } = {}) {
     if (cfg.provider === 'ollama') throw new Error('Ollama is not running. Install it from ollama.com and open it, then try again.');
     throw new Error('No internet connection, or the AI service is down.');
   }
-  if (!r.ok) throw Object.assign(new Error(friendlyError(r.status, r.text, cfg.provider)), { status: r.status, model: body.model });
+  if (!r.ok) {
+    const badKey = r.status === 400 && /api[ _]?key/i.test(r.text);
+    throw Object.assign(new Error(friendlyError(r.status, r.text, cfg.provider)), { status: badKey ? 401 : r.status, model: body.model });
+  }
 
   const data = JSON.parse(r.text);
   const content = data.choices?.[0]?.message?.content;
