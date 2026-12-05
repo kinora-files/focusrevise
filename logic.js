@@ -1,0 +1,607 @@
+// Pure logic + AI prompts. Loaded by the page and by test/selftest.js.
+(function (root) {
+  const DAY = 86400000;
+  const today = () => new Date(new Date().toDateString()).getTime();
+  const daysUntil = dateStr => Math.ceil((new Date(dateStr).getTime() - today()) / DAY);
+
+  // Leitner spaced repetition: box 1..5, wait this many days before showing again.
+  const INTERVALS = [0, 0, 1, 3, 7, 21];
+  // Student-adjustable timings (days). again 0 = see it again this session.
+  const DEFAULT_TIMING = { again: 0, hard: 1, boxes: [1, 3, 7, 21] }; // boxes = wait after "Knew it" in box 2..5
+  function review(card, grade, now = today(), timing = DEFAULT_TIMING) {
+    const t = { ...DEFAULT_TIMING, ...timing };
+    const box = card.box || 1;
+    let next;
+    if (grade === 'again') next = 1;
+    else if (grade === 'hard') next = box;
+    else next = Math.min(box + 1, 5);
+    const wait = grade === 'again' ? t.again : grade === 'hard' ? t.hard : (next === 1 ? 0 : t.boxes[next - 2] ?? INTERVALS[next]);
+    // lapses = how often the student forgot it; 4+ marks a "tricky" card that needs a new way to learn it.
+    return { ...card, box: next, due: now + Math.max(0, Number(wait) || 0) * DAY, lapses: (card.lapses || 0) + (grade === 'again' ? 1 : 0) };
+  }
+  const TRICKY = 4;
+  const isDue = (card, now = today()) => !card.due || card.due <= now;
+
+  const LEVEL_NAMES = { gcse: 'GCSE', alevel: 'A-level', igcse: 'IGCSE' };
+
+  // Shared style rules for students with ADHD and dyslexia.
+  const STYLE = `The student has ADHD and/or dyslexia. Write for them:
+- Short sentences (under 15 words). Plain everyday words. Explain any technical term the first time.
+- One idea per step. Never write a wall of text.
+- Be accurate, objective and factual. Follow the UK specification for the given exam board and level. If something differs between exam boards, say so.
+- If you are not sure about something, say so plainly. Never invent facts, quotes, dates or data.
+- Write every piece of maths (algebra, fractions, powers, roots, equations) in LaTeX inside \\( and \\), e.g. \\(\\frac{2x^3 - 3}{x - 2}\\) or \\(x^2 + 3x\\). In the JSON, escape each backslash (write \\\\frac, \\\\( ). Never put $ signs around maths. Plain numbers and units need no LaTeX.`;
+
+  // How the AI describes a graph or diagram; renderer/graph.js draws it.
+  const GRAPH = `"graph": only if the question needs a graph or diagram to answer it (economics diagrams such as a PPF, supply and demand, costs and revenue; maths graphs of functions; data from an experiment), else null. Format:
+{"title": string, "x_label": string, "y_label": string, "x": [min, max], "y": [min, max], "numbers": true for maths or data graphs, false for economics diagrams without figures,
+ "lines": [{"label": "D1", "points": [[x, y], ...], "curve": true for smooth curves like a PPF, "dashed": false} or {"label": "y = x^2 - 3x", "fn": "x^2 - 3x"}],
+ "points": [{"x": number, "y": number, "label": "A"}]}
+"fn" may only use x, numbers, + - * / ^, brackets and sqrt, sin, cos, tan, ln, exp, abs, pi. Straight lines need 2 points; curves 4-6 points. The graph must match the question exactly (same labels and values).`;
+
+  const DIFFICULTY = {
+    easier: 'easier: recall and simple application, like the first questions on a paper (grades 1-4 / E-D).',
+    mixed: 'a realistic mix, like a real paper: start easy, end with harder questions.',
+    harder: 'harder: multi-step, unfamiliar contexts and extended answers, like the last questions on a paper (grades 7-9 / A-A*).',
+  };
+  // Exam rule of thumb: about 1 minute per mark at GCSE, 1.2 at A-level.
+  const mockMinutes = (marks, level) => Math.ceil(marks * (level === 'alevel' ? 1.2 : 1));
+
+  // Keep AI questions on the topics typed: "PPF and PED" -> only PPF or PED questions.
+  const SPLIT = /,|;|\/|&|\+|\band\b|\bvs\.?\b|\bversus\b/i;
+  const topicList = topic => String(topic || '').split(SPLIT).map(t => t.trim()).filter(Boolean);
+  const topicRule = topic => {
+    const t = topicList(topic);
+    return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.` : '';
+  };
+  // Many AI questions are asked for as small batches at the same time: quicker, and each batch gets its own topic or focus.
+  const FOCUS = {
+    mcq: ['calculations from given figures', 'interpreting data, a table or a diagram', 'applying a concept to a short real-world scenario'],
+    practice: ['shorter questions', 'questions using data, a case study or a diagram', 'longer questions near the mark limit'],
+  };
+  function batchPlan(topic, total, kind = 'mcq', size = 3) {
+    const parts = topicList(topic), n = Math.max(1, Math.ceil(total / size), Math.min(parts.length, total));
+    return Array.from({ length: n }, (_, i) => ({
+      topic: parts.length > 1 ? parts[i % parts.length] : topic,
+      count: Math.floor(total / n) + (i < total % n ? 1 : 0),
+      focus: FOCUS[kind][i % 3],
+    })).filter(b => b.count > 0);
+  }
+  const focusRule = focus => (focus ? `For variety, make these mainly ${focus}, where the topic allows.` : '');
+
+  const PROMPTS = {
+    explain: (topic, subject, level, board) => [
+      { role: 'system', content: `You are an expert, patient UK ${LEVEL_NAMES[level] || level} ${subject} teacher.\n${STYLE}` },
+      { role: 'user', content: `Explain this topic for ${board} ${LEVEL_NAMES[level] || level} ${subject}: "${topic}".
+Reply with ONLY a JSON object with these keys:
+{"title": string, "big_idea": "the whole topic in one or two short sentences",
+ "steps": [{"heading": string, "text": "2-4 short sentences"}] (4-8 steps, building up from basics),
+ "analogy": "an everyday comparison that makes it click",
+ "key_terms": [{"term": string, "meaning": "one short sentence"}],
+ "exam_tips": ["what examiners look for, from mark schemes and examiner reports"],
+ "common_mistakes": [string],
+ "check_questions": [{"q": string, "a": string}] (3 quick questions to test understanding),
+ "diagram": the key diagram or graph for this topic if it has one (e.g. a PPF, supply and demand, a function graph), else null, in this format: ${GRAPH.slice(GRAPH.indexOf('{'))}}` },
+    ],
+    breakdown: (stepText, topic, subject, level) => [
+      { role: 'system', content: `You are an expert, patient UK ${LEVEL_NAMES[level] || level} ${subject} teacher.\n${STYLE}` },
+      { role: 'user', content: `The student is stuck on this part of "${topic}":\n"${stepText}"\nBreak it down even further, as if to a younger student. Use a concrete example.
+Reply with ONLY JSON: {"mini_steps": [string] (3-6 tiny steps), "example": string}` },
+    ],
+    practice: (topic, subject, level, board, count, maxMarks, difficulty = 'mixed', focus = '') => [
+      { role: 'system', content: `You are a senior ${board} examiner who writes ${LEVEL_NAMES[level] || level} ${subject} papers.
+${STYLE}` },
+      { role: 'user', content: `Write ${count} original exam-style questions on "${topic}" for ${board} ${LEVEL_NAMES[level] || level} ${subject}, in the real ${board} style and command words.
+Marks: every question is worth between 1 and ${maxMarks} marks. Use a realistic mix of tariffs within that limit.
+Difficulty: ${DIFFICULTY[difficulty] || DIFFICULTY.mixed}
+"type" is how a real mark scheme would mark it: "points" (1 mark per point), "calc" (method + accuracy marks) or "levels" (levels of response, usually 6+ marks).
+For "levels" questions, the mark scheme lists the level descriptors (e.g. "Level 2 (3-4 marks): ...") and then indicative content.
+If the question needs a short case study or data, put it in "case_study" (max 120 words), else "".
+${topicRule(topic)} ${focusRule(focus)}
+${GRAPH}
+"answer_graph": the diagram a full-mark answer would draw (same format), only if the answer needs one, else null.
+Reply with ONLY JSON: {"questions": [{"topic": string, "topics": [every topic the question uses, main one first, e.g. "Graph transformations", "Logarithms"], "question": string, "marks": number, "type": "points" | "calc" | "levels", "case_study": string, "graph": object or null,
+ "mark_scheme": ["one creditworthy point per item, written like an official mark scheme, with (1) marks"],
+ "model_answer": string, "answer_graph": object or null}]}` },
+    ],
+    mcq: (topic, subject, level, board, count, focus = '') => [
+      { role: 'system', content: `You are a senior ${board} examiner who writes the multiple-choice sections of ${LEVEL_NAMES[level] || level} ${subject} papers.
+${STYLE}` },
+      { role: 'user', content: `Write ${count} original multiple-choice questions${topic ? ` on "${topic}"` : ''} for ${board} ${LEVEL_NAMES[level] || level} ${subject}, exactly like the multiple-choice questions in real ${board} papers.
+These are NOT flashcard or simple recall questions. Each question must make the student apply knowledge: a calculation from given figures, interpreting data or a described graph/table, applying a concept to a short scenario, or "Which of the following is correct?" with close options.
+Exactly 4 options and exactly one correct answer. The 3 wrong options must be plausible: base each on a common mistake (formula the wrong way round, wrong unit conversion, missed ratio or factor, a common misconception).
+Put any figures or scenario the question needs in "data" (max 60 words), else "".
+${topicRule(topic)} ${focusRule(focus)}
+${GRAPH}
+Work out every calculation yourself and check the correct option really is correct before you reply. Then re-read each question: its numbers and wording must match the data exactly. Vary which position (0-3) holds the correct answer.
+"explanation": show the working or reasoning ending with the correct answer, then say why the tempting wrong options are wrong (max 60 words). Name wrong options by their value, never by letter or position (the options are shuffled). Do all checking before you reply: the JSON must never contain corrections such as "wait".
+Reply with ONLY JSON: {"questions": [{"topic": string, "topics": [every topic the question uses, main one first], "data": string, "graph": object or null, "question": string, "options": [string, string, string, string], "answer": 0, "explanation": string}]}` },
+    ],
+    flashcards: (topic, subject, level, count, cloze = false) => [
+      { role: 'system', content: `You make accurate revision flashcards for UK ${LEVEL_NAMES[level] || level} ${subject}.\n${STYLE}` },
+      { role: 'user', content: cloze
+        ? `Make ${count} fill-the-gap flashcards on "${topic}". Front: one short, exact sentence (max 25 words) with the ONE key word or number to remember inside double curly brackets, e.g. "Photosynthesis happens in the {{chloroplasts}}." Back: "".
+Reply with ONLY JSON: {"cards": [{"front": string, "back": ""}]}`
+        : `Make ${count} flashcards on "${topic}". Front: a short question. Back: a short, exact answer (max 25 words).
+Reply with ONLY JSON: {"cards": [{"front": string, "back": string}]}` },
+    ],
+    mindmap: (topic, subject, level, board) => [
+      { role: 'system', content: `You are an expert UK ${LEVEL_NAMES[level] || level} ${subject} teacher who makes clear revision mind maps.\n${STYLE}` },
+      { role: 'user', content: `Make a revision mind map of "${topic}" for ${board} ${LEVEL_NAMES[level] || level} ${subject}.
+4-6 main branches (the big parts of the topic), each with 2-4 short children (key facts, terms, examples). Every label at most 5 words. No LaTeX.
+Reply with ONLY JSON: {"centre": string, "branches": [{"label": string, "children": [string]}]}` },
+    ],
+    checklist: (subject, level, board) => [
+      { role: 'system', content: `You know the UK exam specifications exactly. ${STYLE}` },
+      { role: 'user', content: `List the topics in the ${board} ${LEVEL_NAMES[level] || level} ${subject} specification, in the order the specification uses.
+Use the specification's own topic names, short (max 8 words each). 15-45 topics. If you are not sure of this board's exact list, give the standard topics for this subject and level.
+Reply with ONLY JSON: {"topics": [string]}` },
+    ],
+    essay: ({ subject, level, board, question, marks, caseStudy }) => [
+      { role: 'system', content: `You are a senior ${board} ${LEVEL_NAMES[level] || level} ${subject} examiner helping a student PLAN (not write) a long answer.\n${STYLE}` },
+      { role: 'user', content: `Question (${marks} marks): ${question}
+${caseStudy ? `Case study:\n"""${caseStudy}"""\n` : ''}Make a PEEL plan the student can write from. Give ideas in short notes, not a finished essay.
+Number of paragraphs: what this mark tariff needs (usually 2 for 6-9 marks, 3 for 10-16, 4 for 20+).
+Where the command word needs judgement (evaluate, assess, discuss, to what extent), each paragraph gets an "evaluate" note (it depends on..., short vs long run, how big, how likely) and the conclusion makes a supported judgement.
+Reply with ONLY JSON: {"command": "what the command word wants, one sentence", "intro": "one sentence: define key terms and say the line of argument",
+ "paragraphs": [{"point": string, "evidence": "a fact, example or case-study detail to use", "explain": "the chain of reasoning in 2-3 short steps", "link": "how it answers the question", "evaluate": "string or empty"}],
+ "conclusion": string, "timing": "how long to spend, from the marks"}` },
+    ],
+    notesCards: (subject, level, count) => [
+      { role: 'system', content: `You make accurate revision flashcards for UK ${LEVEL_NAMES[level] || level} ${subject}.\n${STYLE}` },
+      { role: 'user', content: `The photo(s) show a student's revision notes or a textbook page. Make up to ${count} flashcards using ONLY facts shown in the photos. Skip anything you cannot read clearly. Do not add facts that are not there. Front: a short question. Back: a short, exact answer (max 25 words).
+Reply with ONLY JSON: {"cards": [{"front": string, "back": string}], "unreadable": "short note on parts you could not read, or empty string"}` },
+    ],
+    teachback: (topic, subject, level, board, said) => [
+      { role: 'system', content: `You are a fair, encouraging UK ${LEVEL_NAMES[level] || level} ${subject} teacher checking a student's understanding.\n${STYLE}` },
+      { role: 'user', content: `Topic: "${topic}" (${board} ${LEVEL_NAMES[level] || level} ${subject}).
+The student explained the topic back in their own words, from memory. It may be voice-typed, so ignore spelling, punctuation and filler words. Judge only the science/content.
+"""${said}"""
+Compare it with what the ${board} specification expects for this topic. Never credit something they did not say.
+Reply with ONLY JSON: {"score": number (0-10, how complete and correct), "got_right": [string], "missed": ["key points they left out"], "wrong": ["each mistake, followed by the correct fact"], "next": "one thing to do now"}` },
+    ],
+    plan: (task, subject, minutes) => [
+      { role: 'system', content: `You help students with ADHD start and finish revision. ${STYLE}` },
+      { role: 'user', content: `Break this ${subject} revision task into small, concrete steps of about ${minutes} minutes or less each. Each step starts with a verb and says exactly what to do (e.g. "Do questions 1-3 of the 2023 Paper 1").
+Task: "${task}"
+Reply with ONLY JSON: {"steps": [string] (3-8 steps)}` },
+    ],
+    transcribe: () => [
+      { role: 'system', content: 'You transcribe handwritten exam answers exactly, word for word. Never correct spelling, grammar or science. Never add or improve anything. Keep line breaks. Write [?] for any word you cannot read. Never guess or invent words: if the photo is too blurry, dark or small to read most of it, set "readable" to false and leave "transcription" empty.' },
+      { role: 'user', content: 'Transcribe the student answer in the photo(s). Reply with ONLY JSON: {"readable": boolean, "transcription": string, "unclear": ["words or lines you could not read"]}' },
+    ],
+    mark: ({ subject, level, board, question, marks, type, bands, markScheme, caseStudy, hasCaseImages, hasSchemeImages, answer }) => {
+      const L = LEVEL_NAMES[level] || level;
+      const levelsTxt = bands.map((b, i) => `Level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ');
+      const howTo = type === 'levels'
+        ? `This is a LEVELS-OF-RESPONSE question. Bands: ${levelsTxt}. Level 0 = nothing creditworthy.
+- Read the whole answer first, then pick the ONE level whose descriptor best fits the answer as a whole (best fit, not ticking points).
+- Use the mark scheme's level descriptors if given. Otherwise use the usual ${board} ${L} descriptors: low levels = isolated, generic or asserted points, little or no use of the context; middle = some developed reasoning and some application; top = accurate detailed knowledge, used throughout with the context/case study, well-developed chains of reasoning, and (where the command word asks for it) a supported, balanced judgement.
+- Then say where in the level it sits: "low", "mid" or "high". The app turns this into the mark, so do NOT give a mark.
+- Do not reward length, repetition, or copying from the case study without using it. A judgement without support is not evaluation.`
+        : type === 'calc'
+          ? 'This is a CALCULATION question. Award method marks (M) for correct working shown and accuracy marks (A) for correct answers, as a real mark scheme would. Follow through (ft) errors only where the mark scheme allows. A correct final answer with no working gets only the marks the mark scheme allows for that.'
+          : `This is a POINT-MARKED question. Each creditworthy point earns its marks (usually 1). Total available: ${marks}. List every point you award AND the key points that were missing, with the marks each is worth.`;
+      return [
+        { role: 'system', content: `You are a strict, fair, senior ${board} ${L} ${subject} examiner. You mark exactly as a real ${board} examiner would, and you are harsh rather than generous.
+Rules:
+1. Mark ONLY what is written. Never assume what the student meant. Every mark or level needs evidence: quote the student's words.
+2. If a mark scheme is given, apply it strictly. Accept other wording only where the mark scheme would ("allow", "accept", "or equivalent").
+3. If no mark scheme is given, use the usual ${board} standard for this command word and tariff, and say the mark is an estimate.
+4. When torn between two levels or between awarding and not awarding a mark, choose the LOWER. Never give benefit of the doubt.
+5. Spelling and grammar only matter where they make the meaning unclear (or where the mark scheme gives marks for them). Wrong key terms are wrong.
+6. Feedback must be specific, objective and kind. ${STYLE}` },
+        { role: 'user', content: `Exam board: ${board}. Level: ${L}. Subject: ${subject}.
+Question (${marks} marks): ${question}
+${caseStudy ? `Case study / extract:\n"""${caseStudy}"""\n` : ''}${hasCaseImages ? 'The case study / extract is also in the photo(s).\n' : ''}Mark scheme: ${markScheme || (hasSchemeImages ? '(see the mark scheme photo)' : '(none supplied)')}
+
+${howTo}
+
+The student's answer:
+"""${answer}"""
+
+Reply with ONLY JSON:
+{"type": "${type}",
+ ${type === 'levels'
+    ? '"level": number (0-' + bands.length + '), "within": "low" | "mid" | "high", "level_reasoning": "why this level and not the one above, quoting the answer", "ao_comments": [{"ao": "e.g. AO1 knowledge", "comment": string}],'
+    : '"points": [{"point": "mark scheme point", "awarded": boolean, "marks": number, "type": "e.g. M1, A1, B1 or AO1", "evidence": "quote from the answer, or empty"}],'}
+ "mark_scheme_used": "official" | "estimated",
+ "confidence": "high" | "medium" | "low",
+ "strengths": [string], "missing": [string], "next_steps": [string] (3 concrete actions),
+ "model_answer": "a full-mark answer", "examiner_comment": "2-3 sentences"}` },
+      ];
+    },
+  };
+
+  // ---------- Question bank ----------
+  // Built-in entries use short keys; turn them into the same shape as AI and student questions.
+  const fromBank = (b, i) => ({ id: 'b' + i, subject: b.s, level: b.l, topic: b.t, marks: b.m, type: b.ty, question: b.q, mark_scheme: b.ms, case_study: b.c || '', source: 'bank' });
+  // ---------- Topic matching ----------
+  // Short forms students type, and the full names questions use.
+  const ABBR = {
+    ppf: ['production possibility frontier', 'production possibility curve', 'ppc', 'production possibilities'], ppc: ['ppf'],
+    ped: ['price elasticity of demand'], pes: ['price elasticity of supply'], yed: ['income elasticity of demand'], xed: ['cross elasticity of demand', 'cross price elasticity'],
+    ad: ['aggregate demand'], as: ['aggregate supply'], sras: ['short run aggregate supply'], lras: ['long run aggregate supply'],
+    mpc: ['marginal propensity to consume', 'monetary policy committee'], mps: ['marginal propensity to save'], mpw: ['marginal propensity to withdraw'],
+    gdp: ['gross domestic product', 'economic growth'], cpi: ['consumer prices index', 'inflation'], qe: ['quantitative easing'], bop: ['balance of payments'],
+    mr: ['marginal revenue'], mc: ['marginal cost'], ar: ['average revenue'], ac: ['average cost'], atc: ['average total cost'], avc: ['average variable cost'],
+    tr: ['total revenue'], tc: ['total cost'], mrp: ['marginal revenue product'], mes: ['minimum efficient scale'], fdi: ['foreign direct investment'],
+    swot: ['strengths weaknesses opportunities threats'], pestle: ['political economic social technological legal environmental'], pest: ['pestle'],
+    csr: ['corporate social responsibility'], kpi: ['key performance indicator'], roce: ['return on capital employed'], roi: ['return on investment'],
+    npv: ['net present value'], arr: ['average rate of return'], irr: ['internal rate of return'], cpa: ['critical path analysis', 'critical path'], jit: ['just in time'],
+    tqm: ['total quality management'], hrm: ['human resource management'], plc: ['product life cycle'], usp: ['unique selling point'], bep: ['break even'],
+    bcg: ['boston matrix'], suvat: ['constant acceleration'], pmcc: ['product moment correlation'], slt: ['social learning theory'], cbt: ['cognitive behavioural therapy'],
+    ocd: ['obsessive compulsive disorder'], stm: ['short term memory'], ltm: ['long term memory'], msm: ['multi store model'], wmm: ['working memory model'],
+    ewt: ['eyewitness testimony'], hpa: ['hypothalamic pituitary adrenal'], sam: ['sympathomedullary pathway'], fmri: ['functional magnetic resonance imaging'],
+    eeg: ['electroencephalogram'], erp: ['event related potential'], scn: ['suprachiasmatic nucleus'], rem: ['rapid eye movement'],
+  };
+  const STOP = new Set(['of', 'the', 'and', 'a', 'an', 'in', 'on', 'to', 'for', 'with', 'how', 'what', 'why', 'is', 'are', 'its', 'about']);
+  // Words that only describe the kind of question: "PPF diagrams" still means PPF.
+  const GENERIC = new Set(['diagram', 'diagrams', 'question', 'questions', 'analysis', 'theory', 'theories', 'topic', 'topics', 'basics', 'intro', 'introduction',
+    'calculation', 'calculations', 'calculate', 'explain', 'evaluate', 'evaluation', 'practice', 'revision', 'exam', 'mcq', 'mcqs']);
+  const words = t => String(t || '').toLowerCase().replace(/[’']/g, '').match(/[a-z0-9]+/g) || [];
+  const stem = w => (w.length > 4 ? w.slice(0, Math.max(4, w.length - 3)) : w);
+  // "PPF and PED" -> [["ppf", "production possibility frontier", ...], ["ped", "price elasticity of demand"]]
+  function topicParts(topic) {
+    return String(topic || '').split(SPLIT).map(p => words(p).filter(w => !STOP.has(w) && !GENERIC.has(w)))
+      .filter(p => p.length).map(p => {
+        const alts = [p.join(' ')];
+        if (p.length === 1 && ABBR[p[0]]) for (const a of ABBR[p[0]]) { alts.push(a); for (const b of ABBR[a] || []) alts.push(b); }
+        return [...new Set(alts)];
+      });
+  }
+  // A question matches when every word of one of the alternatives for any part appears in its topic, data or question.
+  // Short forms (3 letters or fewer) must appear as whole words.
+  function topicMatch(q, parts) {
+    if (!parts.length) return true;
+    const hay = words(`${q.topic || ''} ${q.data || ''} ${q.question || ''} ${q.case_study || ''}`);
+    const has = w => w.length <= 3 ? hay.includes(w) : hay.some(h => h.startsWith(stem(w)));
+    return parts.some(alts => alts.some(a => words(a).filter(w => !STOP.has(w)).every(has)));
+  }
+  // Questions for this subject + level, within the mark limit, on one of the topics typed. No topic = all.
+  function bankMatch(list, { subject, level, topic, maxMarks }) {
+    const parts = topicParts(topic);
+    return list.filter(q => q.subject === subject && q.level === level && Number(q.marks) <= Number(maxMarks || 99) && topicMatch(q, parts));
+  }
+  // Mark scheme lines -> tickable points with their marks, plus any "Max N" cap. Notes and level descriptors are not tickable.
+  function schemePoints(lines) {
+    let cap = Infinity; const points = [];
+    for (const line of lines || []) {
+      const t = String(line);
+      const max = t.match(/^\s*max(?:imum)?\s*(\d+)/i);
+      if (max) { cap = Number(max[1]); continue; }
+      if (/^\s*(level \d|indicative content|do not|allow\b|accept\b)/i.test(t)) continue;
+      const m = [...t.matchAll(/\((?:[MAB])?(\d+)\)|\b[MAB](\d)\b/g)].reduce((n, x) => n + Number(x[1] || x[2]), 0);
+      if (m) points.push({ text: t, marks: m });
+    }
+    return { points, cap };
+  }
+  // "Level 2 (3-4 marks)" lines -> bands, or null.
+  function schemeBands(lines, marks) {
+    const b = (lines || []).map(t => String(t).match(/^\s*level\s*(\d)\s*\((\d+)\s*[-–]\s*(\d+)/i)).filter(Boolean)
+      .map(m => [Number(m[1]), Number(m[2]), Number(m[3])]).sort((x, y) => x[0] - y[0]).map(([, a, z]) => `${a}-${z}`).join(', ');
+    return parseBands(b, marks);
+  }
+
+  // ---------- Mark types and level bands ----------
+  // Command words that usually mean a levels-of-response (essay-style) mark scheme.
+  const LEVEL_WORDS = /\b(evaluate|assess|discuss|to what extent|justify|analy[sz]e|examine|how far|recommend|compare and contrast|debate|do you agree)\b/i;
+  function markType(question, marks, subject) {
+    const m = Number(marks) || 0, q = String(question || '');
+    if (/maths|mathematics|further maths/i.test(subject || '') || (/\b(calculate|work out|show that|determine the value)\b/i.test(q) && m <= 9)) return 'calc';
+    if (m >= 6 && (LEVEL_WORDS.test(q) || m >= 9 || (/\b(explain|describe)\b/i.test(q) && m === 6))) return 'levels';
+    return 'points';
+  }
+  // Typical even bands (e.g. 6 marks = 1-2, 3-4, 5-6). Students can edit them to match their mark scheme.
+  function defaultBands(marks) {
+    const m = Math.max(1, Number(marks) || 1);
+    const n = m <= 6 ? Math.min(3, m) : m === 9 ? 3 : m === 15 || m >= 25 ? 5 : 4;
+    const bands = []; let lo = 1;
+    for (let i = 0; i < n; i++) { const hi = Math.round((m * (i + 1)) / n); bands.push([lo, hi]); lo = hi + 1; }
+    return bands;
+  }
+  const bandsText = b => b.map(([a, z]) => (a === z ? `${a}` : `${a}-${z}`)).join(', ');
+  // "1-2, 3-4, 5-6" -> [[1,2],[3,4],[5,6]], or null if it doesn't run 1..marks with no gaps.
+  function parseBands(text, marks) {
+    const b = String(text || '').split(/[,;]/).map(x => x.trim()).filter(Boolean).map(x => x.split(/\s*[-–]\s*/).map(Number)).map(([a, z]) => [a, z ?? a]);
+    if (!b.length || b.some(([a, z]) => !(a >= 1 && z >= a))) return null;
+    for (let i = 0; i < b.length; i++) if (b[i][0] !== (i ? b[i - 1][1] + 1 : 1)) return null;
+    return b[b.length - 1][1] === Number(marks) ? b : null;
+  }
+  // The app, not the AI, turns a level into a mark, so the same level always gives the same mark.
+  function bandMark(bands, level, within) {
+    const l = Math.max(0, Math.min(bands.length, Math.round(Number(level) || 0)));
+    if (!l) return 0;
+    const [a, z] = bands[l - 1];
+    return within === 'high' ? z : within === 'mid' ? Math.floor((a + z) / 2) : a;
+  }
+
+  // Work out the final mark from the AI's judgement. Point marks are summed; levels use the bands.
+  function cleanMark(r, max, bands) {
+    const m = Number(max) || 0;
+    let awarded;
+    if (r.type === 'levels' && bands) awarded = bandMark(bands, r.level, r.within);
+    else if (Array.isArray(r.points) && r.points.length) awarded = r.points.reduce((n, p) => n + (p.awarded ? Math.max(0, Number(p.marks) || 0) : 0), 0);
+    else awarded = Number(r.awarded) || 0;
+    return { ...r, awarded: Math.max(0, Math.min(awarded, m || Infinity)), max: m };
+  }
+
+  // The 7 dates (YYYY-MM-DD, local time) of the Monday-to-Sunday week containing `date`, shifted by `offset` weeks.
+  function weekDays(date = new Date(), offset = 0) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset * 7);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return Array.from({ length: 7 }, (_, i) => {
+      const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i);
+      return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    });
+  }
+
+  // Rank topics weakest first. Uses the average of the last 3 scores so old bad marks stop counting once improved.
+  function weakTopics(results) {
+    const groups = {};
+    for (const r of results || []) {
+      const k = `${r.subject}|${String(r.topic).trim().toLowerCase()}`;
+      (groups[k] ||= { subject: r.subject, topic: String(r.topic).trim(), scores: [], last: '' }).scores.push(r.pct);
+      if (r.date > groups[k].last) groups[k].last = r.date;
+    }
+    return Object.values(groups).map(g => {
+      const recent = g.scores.slice(-3);
+      return { subject: g.subject, topic: g.topic, n: g.scores.length, last: g.last, avg: Math.round(recent.reduce((a, b) => a + b, 0) / recent.length) };
+    }).sort((a, b) => a.avg - b.avg || b.n - a.n);
+  }
+
+  // Days in a row with any revision, counting back from today (or yesterday, so the streak isn't "lost" before you start today).
+  function streak(dates, todayISO) {
+    const set = new Set(dates);
+    const d = new Date(todayISO + 'T12:00');
+    if (!set.has(todayISO)) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (set.has(d.toLocaleDateString('en-CA'))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+
+  // What each exam command word wants. Offline help shown next to questions.
+  const COMMAND_WORDS = {
+    state: 'Give a short fact. No explanation needed.', give: 'Give a short answer. No explanation needed.', name: 'Give the name only.',
+    identify: 'Pick out or name it. Short answer.', define: 'Give the exact meaning of the word.', label: 'Name the parts on the diagram.',
+    describe: 'Say what happens or what it is like. You do not need to say why.', outline: 'Give the main points briefly.',
+    explain: 'Say WHY or HOW. Use "because" and "so" to link each point to a reason.', suggest: 'Use what you know in a new situation. More than one answer can be right.',
+    calculate: 'Work out a number. Show every step and give the unit.', estimate: 'Give a rough value, using sensible rounding.', 'work out': 'Find the answer. Show your working.',
+    compare: 'Give similarities AND differences. Talk about both things in each sentence ("X is..., whereas Y is...").',
+    analyse: 'Break it into parts and show how they link. Use evidence or data.', assess: 'Weigh up how important or good something is, then give a judgement.',
+    evaluate: 'Give points for AND against, then a clear conclusion with a reason.', discuss: 'Give different sides of the argument, then a conclusion.',
+    justify: 'Give reasons and evidence for your answer or decision.', 'to what extent': 'Argue both sides, then decide how far you agree, with reasons.',
+    plan: 'Write a method someone else could follow: steps in order, equipment, what you keep the same.', sketch: 'Draw roughly, but show the key features and label them.',
+    complete: 'Fill in the missing parts.', show: 'Give every step so the answer is proven.', examine: 'Look closely at the parts and how they connect.',
+    'how far': 'Weigh up both sides, then give your judgement.',
+  };
+  function commandWord(question) {
+    const q = String(question || '').toLowerCase();
+    let best = null;
+    for (const w of Object.keys(COMMAND_WORDS)) {
+      const i = q.search(new RegExp(`\\b${w}\\b`));
+      if (i >= 0 && (!best || i < best.i)) best = { i, word: w };
+    }
+    return best ? { word: best.word, tip: COMMAND_WORDS[best.word] } : null;
+  }
+
+  // Cards -> Anki text export (tab-separated). Fields with a tab, newline or quote are quoted, as Anki does.
+  function ankiText(cards) {
+    const f = s => (/[\t\n"]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : String(s));
+    return ['#separator:tab', '#html:false', ...cards.map(c => `${f(c.front)}\t${f(c.back)}`)].join('\n') + '\n';
+  }
+
+  // Questions from a shared file: keep only complete, sensible ones, with plain-text fields of limited size.
+  function cleanQuestions(list) {
+    const txt = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    return (Array.isArray(list) ? list : []).slice(0, 2000).map(q => {
+      if (!q || typeof q !== 'object') return null;
+      const marks = Math.round(Number(q.marks));
+      const out = {
+        subject: txt(q.subject, 40), level: ['gcse', 'alevel', 'igcse'].includes(q.level) ? q.level : '', topic: txt(q.topic, 80) || 'General',
+        marks, type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : 'points', question: txt(q.question, 2000),
+        case_study: txt(q.case_study, 3000), mark_scheme: (Array.isArray(q.mark_scheme) ? q.mark_scheme : []).map(x => txt(x, 600)).filter(Boolean).slice(0, 40),
+        model_answer: txt(q.model_answer, 3000), source: 'mine',
+      };
+      if (!out.subject || !out.level || !out.question || !(marks >= 1 && marks <= 40) || !out.mark_scheme.length) return null;
+      const ok = out.type === 'levels' ? schemeBands(out.mark_scheme, marks) : schemePoints(out.mark_scheme).points.length;
+      return ok ? out : null;
+    }).filter(Boolean);
+  }
+
+  // A photo reading is no use if the AI said it couldn't read it, it is empty, or over a third of the words are [?].
+  function tooUnclear(r) {
+    const text = String(r?.transcription || '').trim();
+    if (r?.readable === false || !text) return true;
+    const words = text.split(/\s+/);
+    return words.filter(w => w.includes('[?]')).length / words.length > 1 / 3;
+  }
+
+  // ---------- Maths in text ----------
+  // Split text into plain parts and LaTeX parts: \( \), \[ \], $ $, and $ $ only when it holds maths (so "$5 and $10" stays money).
+  function mathSegments(text) {
+    // \frac or \beta saved with a broken escape (form feed / backspace character): put the backslash back.
+    text = String(text).replace(/\f/g, '\\f').replace(/\x08/g, '\\b');
+    const out = [], re =/\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$|\$([^$\n]{1,200}?)\$/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      const tex = m[1] ?? m[2] ?? m[3] ?? m[4];
+      // $..$ counts as maths only with LaTeX in it, or a single letter like $A$ ("$5 and $10" stays money).
+      if (m[4] !== undefined && (!(/[\\^_{]/.test(tex) || /^[A-Za-z]$/.test(tex)) || /^\s|\s$/.test(tex))) { re.lastIndex = m.index + 1; continue; }
+      if (m.index > last) out.push({ text: text.slice(last, m.index) });
+      out.push({ tex: tex.trim(), display: m[2] !== undefined || m[3] !== undefined });
+      last = re.lastIndex;
+    }
+    if (last < text.length) out.push({ text: text.slice(last) });
+    // Leftover $ signs from the AI (e.g. "\(x^2$\)" or an unpaired $): drop them; "$5" (money) stays.
+    return out.map(s => (s.tex !== undefined ? { ...s, tex: s.tex.replace(/(?<!\\)\$/g, '') } : { text: s.text.replace(/\$(?!\d)/g, '') }));
+  }
+  // LaTeX -> words for read-aloud.
+  function speakTex(tex) {
+    let t = String(tex);
+    for (let i = 0; i < 4; i++) t = t.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, ' $1 over $2 ').replace(/\\sqrt\{([^{}]*)\}/g, ' root of $1 ');
+    return t.replace(/\^\{?2\}?/g, ' squared ').replace(/\^\{?3\}?/g, ' cubed ').replace(/\^\{([^{}]*)\}|\^(-?\w)/g, ' to the power $1$2 ').replace(/_\{?([^{}\s]*)\}?/g, ' $1 ')
+      .replace(/\\(times|cdot)/g, ' times ').replace(/\\div/g, ' divided by ').replace(/\\pm/g, ' plus or minus ').replace(/\\(leq?|le)\b/g, ' less than or equal to ')
+      .replace(/\\(geq?|ge)\b/g, ' greater than or equal to ').replace(/\\neq?/g, ' not equal to ').replace(/\\int/g, ' integral of ').replace(/\\sum/g, ' sum of ')
+      .replace(/\\infty/g, ' infinity ').replace(/\\(left|right|displaystyle|,|;|!|quad)/g, ' ').replace(/\\([a-zA-Z]+)/g, ' $1 ')
+      .replace(/-/g, ' minus ').replace(/[+]/g, ' plus ').replace(/=/g, ' equals ').replace(/[{}]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  const speakable = text => mathSegments(String(text || '')).map(s => s.tex !== undefined ? ` ${speakTex(s.tex)} ` : s.text).join('');
+
+  // ---------- Multiple choice ----------
+  const fromMCQ = (m, i) => ({ id: 'm' + i, subject: m.s, level: m.l, topic: m.t, data: m.c || '', graph: m.g || null, question: m.q, options: m.o, answer: m.a, why: m.why, source: 'bank' });
+  // Check AI (or shared) multiple-choice questions: 4 different non-empty options, one valid answer.
+  // Catch AI answer keys that contradict their own working: for number answers, the marked option's number must
+  // appear in the explanation. Replies that correct themselves mid-way ("Wait! ... let us fix") are dropped too.
+  const numsIn = t => (String(t).replace(/\\[a-zA-Z]+/g, ' ').match(/\d[\d,]*(?:\.\d+)?/g) || []).map(n => Math.abs(Number(n.replace(/,/g, ''))));
+  function workingAgrees(options, answer, why) {
+    if (/\b(wait|let us fix|let me (re-?)?check|let us re-?(check|verify))\b/i.test(why)) return false;
+    if (!why || !options.every(o => numsIn(o).length)) return true; // not a number question: nothing to check
+    const w = numsIn(why);
+    return numsIn(options[answer]).some(n => w.includes(n));
+  }
+  function cleanMCQ(list, ctx = {}) {
+    const txt = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    return (Array.isArray(list) ? list : []).map(q => {
+      const options = Array.isArray(q?.options) ? q.options.map(o => txt(String(o ?? ''), 200)) : [];
+      const answer = Number(q?.answer);
+      if (!txt(q?.question, 600) || options.length !== 4 || options.some(o => !o) || new Set(options).size !== 4) return null;
+      if (!Number.isInteger(answer) || answer < 0 || answer > 3) return null;
+      if (!workingAgrees(options, answer, txt(q.explanation || q.why, 800))) return null;
+      return { id: 'q' + Math.random().toString(36).slice(2, 10), subject: ctx.subject || txt(q.subject, 40), level: ctx.level || txt(q.level, 10),
+        topic: txt(q.topic, 80) || ctx.topic || '', topics: (Array.isArray(q.topics) ? q.topics : []).map(t => txt(String(t ?? ''), 60)).filter(Boolean).slice(0, 5), data: txt(q.data, 600), graph: q.graph && typeof q.graph === 'object' ? q.graph : null, question: txt(q.question, 600), options, answer, why: txt(q.explanation || q.why, 800), source: 'ai' };
+    }).filter(Boolean);
+  }
+  function mcqMatch(list, { subject, level, topic }) {
+    const parts = topicParts(topic);
+    return list.filter(q => q.subject === subject && q.level === level && topicMatch(q, parts));
+  }
+  // Shuffle the options so the right answer is not always in the same place; keeps track of it.
+  function shuffleOptions(q, rnd = Math.random) {
+    const order = [0, 1, 2, 3].sort(() => rnd() - 0.5);
+    return { ...q, options: order.map(i => q.options[i]), answer: order.indexOf(q.answer) };
+  }
+
+  // Take item out of list and put it just before 'before' (or at the end). Returns a new array.
+  function moveBefore(list, item, before) {
+    const out = list.filter(x => x !== item);
+    const i = before && before !== item ? out.indexOf(before) : -1;
+    out.splice(i < 0 ? out.length : i, 0, item);
+    return out;
+  }
+
+  // Questions the student hasn't seen yet come first (shuffled), then the seen ones.
+  function unseenFirst(list, seen) {
+    const s = new Set(seen || []);
+    return [...list].sort(() => Math.random() - 0.5).sort((a, b) => s.has(a.id) - s.has(b.id));
+  }
+
+  // ---------- Estimated grades ----------
+  // shortcut: rough typical boundaries (percent of total marks); real ones change every year and paper.
+  const GRADES = {
+    gcse: [[80, '9'], [70, '8'], [60, '7'], [52, '6'], [44, '5'], [36, '4'], [27, '3'], [18, '2'], [9, '1']],
+    alevel: [[80, 'A*'], [70, 'A'], [60, 'B'], [50, 'C'], [40, 'D'], [30, 'E']],
+  };
+  function grade(pct, level) {
+    const g = GRADES[level === 'alevel' ? 'alevel' : 'gcse'].find(([min]) => Number(pct) >= min);
+    return g ? g[1] : 'U';
+  }
+
+  // ---------- Fill-the-gap cards: "Plants make {{glucose}} by photosynthesis" (Anki's {{c1::...}} works too) ----------
+  const CLOZE = /\{\{(?:c\d+::)?(.*?)(?:::(.*?))?\}\}/g;
+  const isCloze = t => /\{\{.+?\}\}/.test(String(t || ''));
+  function clozeSides(front, back) {
+    const f = String(front || '');
+    const q = f.replace(CLOZE, (_, a, hint) => (hint ? `[${hint}]` : '_____'));
+    const a = f.replace(CLOZE, '$1');
+    return [q, back ? `${a}\n\n${back}` : a];
+  }
+
+  // ---------- Focus reading: split text into sentences ----------
+  // Lines without a full stop (headings, list items, labels) are their own piece; very short ones join the next.
+  function sentences(text) {
+    const units = [];
+    for (const l of String(text || '').split(/\n+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean)) {
+      const last = units[units.length - 1];
+      if (last !== undefined && !/[.!?:]$/.test(last) && `${last} ${l}`.length <= 60) units[units.length - 1] = `${last} ${l}`;
+      else units.push(l);
+    }
+    // Don't split after "e.g." and similar.
+    return units.flatMap(t => t.replace(/\b(e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr|approx|no|fig)\./gi, m => m.replace(/\./g, '\u0000'))
+      .split(/(?<=[.!?])\s+(?=["'(£$\\A-Z0-9])/).map(s => s.replace(/\u0000/g, '.').trim()).filter(Boolean));
+  }
+
+  // ---------- Rewards ----------
+  function bestStreak(dates) {
+    let best = 0, run = 0, prev = null;
+    for (const d of [...new Set(dates)].sort()) {
+      const t = new Date(d + 'T12:00').getTime();
+      run = prev !== null && Math.round((t - prev) / DAY) === 1 ? run + 1 : 1;
+      best = Math.max(best, run); prev = t;
+    }
+    return best;
+  }
+  // theme: a background colour the badge unlocks.
+  const BADGES = [
+    { id: 'first', icon: '🌱', name: 'First step', need: 'Do any revision', test: s => s.days >= 1 },
+    { id: 'streak3', icon: '🔥', name: 'On a roll', need: 'Revise 3 days in a row', test: s => s.best >= 3, theme: 'lavender' },
+    { id: 'streak7', icon: '🏆', name: 'Whole week', need: 'Revise 7 days in a row', test: s => s.best >= 7, theme: 'sunset' },
+    { id: 'streak30', icon: '👑', name: '30-day legend', need: 'Revise 30 days in a row', test: s => s.best >= 30, theme: 'night' },
+    { id: 'blocks10', icon: '⏱️', name: 'Focused', need: 'Finish 10 focus blocks', test: s => s.blocks >= 10 },
+    { id: 'blocks50', icon: '🧠', name: 'Deep focus', need: 'Finish 50 focus blocks', test: s => s.blocks >= 50, theme: 'mint' },
+    { id: 'busy100', icon: '🐝', name: 'Busy bee', need: 'Do 100 revision actions (cards, questions, blocks)', test: s => s.actions >= 100 },
+    { id: 'mcq5', icon: '🔘', name: 'Quiz whizz', need: 'Finish 5 multiple-choice tests', test: s => s.mcq >= 5 },
+    { id: 'marked5', icon: '✍️', name: 'Exam writer', need: 'Get 5 answers marked', test: s => s.marked >= 5 },
+    { id: 'mock1', icon: '🎯', name: 'Mock ready', need: 'Finish a mock exam', test: s => s.mocks >= 1 },
+    { id: 'warm7', icon: '🌅', name: 'Warmed up', need: 'Do 7 daily warm-ups', test: s => s.warmups >= 7 },
+    { id: 'green10', icon: '🟢', name: 'Going green', need: 'Rate 10 topics green in your checklist', test: s => s.green >= 10 },
+  ];
+  const badges = stats => BADGES.map(({ test, ...b }) => ({ ...b, got: !!test(stats) }));
+
+  // ---------- Weekly summary ----------
+  const GENERIC_TOPIC = /^(mock exam|multiple choice)$/i;
+  const isoDay = (iso, add) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + add); return d.toLocaleDateString('en-CA'); };
+  function weekSummary({ focusLog = {}, activity = {}, results = [], exams = [], red = [] }, todayISO) {
+    const days = [...Array(7)].map((_, i) => isoDay(todayISO, i - 6));
+    const week = results.filter(r => r.date >= days[0] && r.date <= todayISO);
+    // Scores saved without a topic ("Mock exam", "Multiple choice") are not topics to revise.
+    const weak = weakTopics(results).filter(r => r.avg < 70 && !GENERIC_TOPIC.test(r.topic)).slice(0, 3);
+    const exam = exams.filter(e => e.date >= todayISO).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const plan = [
+      ...weak.map(w => `Practise "${w.topic}" (${w.subject}, ${w.avg}%): explain it, then 3 questions`),
+      ...red.filter(t => !weak.some(w => w.topic.toLowerCase() === t.topic.toLowerCase())).slice(0, Math.max(0, 3 - weak.length)).map(t => `Start on "${t.topic}" (${t.subject}): it is red in your checklist`),
+      exam ? `${exam.subject} exam in ${Math.round((new Date(exam.date + 'T12:00') - new Date(todayISO + 'T12:00')) / DAY)} days: do one timed mock exam` : '',
+      'Review your due flashcards on 4 different days',
+    ].filter(Boolean);
+    return {
+      blocks: days.reduce((n, d) => n + (focusLog[d] || 0), 0),
+      actions: days.reduce((n, d) => n + (activity[d] || 0), 0),
+      activeDays: days.filter(d => focusLog[d] || activity[d]).length,
+      scores: week.length,
+      avg: week.length ? Math.round(week.reduce((a, r) => a + r.pct, 0) / week.length) : null,
+      weak, plan,
+    };
+  }
+
+  // ---------- Exam revision plan ----------
+  // One task a day from tomorrow to the day before the exam: topics in the order given (weakest first),
+  // timed mocks in the last days, a light review the day before.
+  // shortcut: at most `max` days, so a far-off exam gets the next 8 weeks; make a new plan later.
+  function examPlan(exam, topics, todayISO, max = 56) {
+    const days = [];
+    for (let d = isoDay(todayISO, 1); d < exam.date && days.length < max; d = isoDay(d, 1)) days.push(d);
+    const list = topics.length ? topics : ['the whole course'];
+    const nearEnd = days.length && days[days.length - 1] === isoDay(exam.date, -1);
+    return days.map((day, i) => {
+      const left = days.length - i;
+      const text = nearEnd && left === 1 ? `Light review: flashcards and formula sheet. Early night before the ${exam.subject} exam!`
+        : nearEnd && left <= 3 && days.length > 5 ? `Timed mock exam for ${exam.subject}, then mark it`
+          : `${list[i % list.length]}: explain it, then do 3 practice questions`;
+      return { day, text, subject: exam.subject };
+    });
+  }
+
+  const api = { grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Logic = api;
+})(this);
