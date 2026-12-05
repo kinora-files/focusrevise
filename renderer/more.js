@@ -1,0 +1,129 @@
+/* global state, save, render, toast, esc, opts, actions, slots, views, hooks, current, cardsUI, mockUI, practiceUI, speak, Logic, Logic2, Logic3, $ */
+'use strict';
+// v1.6: memory timing fitted to the student's own reviews (FSRS), exam access arrangements in mocks
+// (extra time, rest breaks, reader), the beta update channel and a "what's new" screen after an update.
+(() => {
+  const S = state, A = window.api;
+  Object.assign(S.settings, { accessExtra: 0, accessRest: false, accessReader: false, beta: false, ...S.settings });
+  S.reviewLog ||= [];
+
+  // ---------- Personal memory timing ----------
+  // Logs the first real review of each new card (grade when learnt, gap in days, remembered or not). From 400 reviews
+  // the starting gaps are fitted to this student, and kept only if they predict their memory better than the defaults.
+  if (S.settings.fsrsStart) Logic2.setStart(S.settings.fsrsStart);
+  const G = { again: 1, hard: 2, good: 3, easy: 4 };
+  function refit(manual) {
+    const r = Logic3.fitFsrs(S.reviewLog, Logic2.W.slice());
+    if (!r) { if (manual) toast(`Needs 400 reviews first (you have ${S.reviewLog.length}).`); return; }
+    Logic2.setStart(null);
+    const fresh = Logic3.fitFsrs(S.reviewLog, Logic2.W.slice());
+    if (fresh && fresh.loss < fresh.before - 1e-4) { S.settings.fsrsStart = fresh.weights.slice(0, 4).map(x => +x.toFixed(3)); Logic2.setStart(S.settings.fsrsStart); if (manual) toast('✅ Card timing now fitted to your memory.'); }
+    else { S.settings.fsrsStart = null; if (manual) toast('The standard timing already fits you best. Nothing changed.'); }
+    S.settings.fsrsFitAt = S.reviewLog.length; save();
+  }
+  const oldGrade = actions.grade;
+  actions.grade = el => {
+    const deck = S.decks.find(d => d.id === cardsUI.studying), c0 = cardsUI.queue[0], cram = cardsUI.cram;
+    const prev = c0 && { fg: c0.fg, rn: c0.rn || 0, last: c0.last, s: c0.s, box: c0.box };
+    oldGrade(el);
+    if (!c0 || cram || !deck || !S.settings.smart) return;
+    const c = deck.cards.find(x => x.id === c0.id); if (!c) return;
+    const g = G[el.dataset.g] || 3;
+    if (!prev.fg) { if (!prev.s && (prev.box || 1) <= 1) { c.fg = g; c.rn = 0; save(); } return; } // only brand-new cards
+    const days = prev.last != null ? (Logic.today() - prev.last) / Logic.DAY : -1;
+    if (prev.rn === 0 && days >= 1) {
+      S.reviewLog.push({ first: prev.fg, days: +days.toFixed(2), ok: g > 1, n: 1 }); S.reviewLog = S.reviewLog.slice(-5000);
+      if (S.reviewLog.length >= 400 && S.reviewLog.length - (S.settings.fsrsFitAt || 0) >= 100) refit(false);
+    }
+    if (days >= 1) c.rn = prev.rn + 1;
+    c.fg = prev.fg; save();
+  };
+  actions['fsrs-fit'] = () => { refit(true); render(); };
+
+  // ---------- Access arrangements in mocks ----------
+  const pct = () => Number(S.settings.accessExtra) || 0;
+  hooks.render.push(() => {
+    if (mockUI.phase !== 'test') { mockUI.accX = 0; return; }
+    if (!mockUI.accX) {
+      mockUI.accX = 1;
+      if (pct()) { mockUI.ends += mockUI.mins * 60000 * pct() / 100; mockUI.mins = Math.round(mockUI.mins * (1 + pct() / 100)); render(); return; }
+    }
+  });
+  const oldMini = actions['mock-start'];
+  actions['mock-start'] = el => { if (pct()) el.dataset.mins = String(Math.round(Number(el.dataset.mins) * (1 + pct() / 100))); oldMini(el); };
+  // Rest break: the clock stops while the student rests.
+  let rest = 0;
+  actions['acc-rest'] = () => {
+    rest = Date.now();
+    const o = document.createElement('div'); o.id = 'calm'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Rest break');
+    o.innerHTML = '<div class="calm-box"><h2 style="margin-top:0">⏸ Rest break</h2><p>The clock is stopped. Look away from the page, stretch, breathe slowly. Come back when you are ready.</p><button class="btn big" data-r="go">Carry on</button></div>';
+    document.body.append(o);
+    o.querySelector('[data-r]').onclick = () => {
+      const gap = Date.now() - rest; o.remove();
+      if (mockUI.phase === 'test') mockUI.ends += gap;
+      if (practiceUI.mockEnd) practiceUI.mockEnd += gap;
+      render();
+    };
+    o.querySelector('[data-r]').focus();
+  };
+  actions['acc-read'] = el => speak(el.dataset.text || el.closest('.card')?.innerText || '');
+  hooks.render.push(() => {
+    const timed = (current === 'mock' && mockUI.phase === 'test') || (current === 'practice' && practiceUI.mockEnd);
+    if (!timed) return;
+    if (S.settings.accessRest) document.querySelectorAll('.mock-bar').forEach(b => { if (!b.querySelector('[data-act=acc-rest]')) b.insertAdjacentHTML('beforeend', '<button class="btn ghost small" data-act="acc-rest">⏸ Rest break</button>'); });
+    if (S.settings.accessReader) document.querySelectorAll('#view .card').forEach(c => {
+      const p = c.querySelector(':scope > p'); if (!p || c.querySelector('[data-act=acc-read]')) return;
+      const opts = [...c.querySelectorAll('.mcq-opt')].map(o => o.innerText).join('. ');
+      p.insertAdjacentHTML('afterend', `<div><button class="btn ghost small" data-act="acc-read" data-text="${esc(p.innerText + (opts ? `. ${opts}` : ''))}">🔊 Read the question</button></div>`);
+    });
+  });
+  const accessCard = () => `<div class="card stack"><h3 style="margin:0">♿ My access arrangements</h3>
+    <p class="muted" style="margin:0">Practise with what you get in the real exam (ask your SENCo if you're not sure).</p>
+    <label>Extra time <select data-act-change="set" name="accessExtra" style="width:auto">${opts([[0, 'None'], [10, '10%'], [25, '25%'], [50, '50%']], pct())}</select></label>
+    <label><input type="checkbox" data-act-change="set" name="accessRest" ${S.settings.accessRest ? 'checked' : ''}> Rest breaks (the clock stops)</label>
+    <label><input type="checkbox" data-act-change="set" name="accessReader" ${S.settings.accessReader ? 'checked' : ''}> Reader (a button reads each question aloud)</label></div>`;
+  const oldMock = views.mock;
+  views.mock = () => { const h = oldMock(); return mockUI.phase === 'setup' || !mockUI.phase ? h + accessCard() : h; };
+
+  // ---------- Settings: memory timing and test versions ----------
+  slots.settings = [...(slots.settings || []), () => {
+    const n = S.reviewLog.length;
+    return `<div class="card stack"><h3>🧪 Memory timing and test versions</h3>
+      <p style="margin:0">${S.settings.fsrsStart ? '✅ Flashcard timing is fitted to your own memory.' : n >= 400 ? 'You have enough reviews to fit the timing to your memory.' : `After 400 reviews of new cards, the timing fits itself to your memory (${n} so far).`}</p>
+      ${n >= 400 ? '<div class="row"><button class="btn ghost small" data-act="fsrs-fit">Fit it now</button></div>' : ''}
+      ${A?.updateBeta ? `<label><input type="checkbox" data-act-change="set" name="beta" ${S.settings.beta ? 'checked' : ''}> Get test versions early (beta). They have new things first, and sometimes bugs.</label>` : ''}
+      <div class="row"><button class="btn ghost small" data-act="whats-new">What's new in this version</button></div></div>`;
+  }];
+  let betaSent = null;
+  const syncBeta = () => { if (A?.updateBeta && betaSent !== !!S.settings.beta) { betaSent = !!S.settings.beta; A.updateBeta(betaSent); } };
+  hooks.render.push(syncBeta); syncBeta();
+
+  // ---------- What's new ----------
+  const NEWS = {
+    '1.6.0': ['🧠 An offline tutor: a small AI on your PC answers when there is no internet or the free AI is busy (optional 1.8 GB download).',
+      '➗ Maths lab: unlimited questions checked properly, a checker for every line of working, graph transformations and GeoGebra.',
+      '🔬 Science: periodic table, equation balancer, units and significant figures, all GCSE required practicals.',
+      '📖 English and humanities: set texts to read and search, a quote bank, essay marking skill by skill, unseen poems, history sources, climate graphs and maps.',
+      '▶ "Just start", study together on the same Wi-Fi, a distraction nudge, hyperfocus guard, rewards, coloured overlays and wind-down mode.',
+      '📤 Export to Anki, paste from Quizlet, specification PDF to checklist, calendar export, progress report PDF, copy to another PC, timer and tasks on your phone.',
+      '♿ Access arrangements in mocks: extra time, rest breaks and a reader.'],
+  };
+  function showNews(v) {
+    const items = NEWS[v] || Object.values(NEWS).pop();
+    const o = document.createElement('div'); o.id = 'calm'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', "What's new");
+    o.innerHTML = `<div class="calm-box" style="text-align:left;max-width:640px"><h2 style="margin-top:0">🎉 What's new in version ${esc(v)}</h2><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+      <div class="row"><button class="btn" data-n="x">Got it</button><button class="btn ghost" data-n="read">🔊 Read aloud</button></div></div>`;
+    document.body.append(o);
+    o.querySelector('[data-n=x]').onclick = () => o.remove();
+    o.querySelector('[data-n=read]').onclick = () => speak(items.join('\n'));
+    o.querySelector('[data-n=x]').focus();
+  }
+  actions['whats-new'] = () => A?.updateStatus?.().then(s => showNews(s.current)) ?? showNews(Object.keys(NEWS).pop());
+  A?.updateStatus?.().then(s => {
+    const v = s?.current; if (!v) return;
+    // Someone who used an older version (activity saved) sees the news once; brand-new students don't.
+    const before = S.settings.seenVersion || (Object.keys(S.activity || {}).length ? 'older' : '');
+    if (before && before !== v && NEWS[v]) setTimeout(() => showNews(v), 1500);
+    if (S.settings.seenVersion !== v) { S.settings.seenVersion = v; save(); }
+  }).catch(() => {});
+})();

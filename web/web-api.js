@@ -11,7 +11,9 @@
   const KEYS = 'focusrevise-web-keys';
   const keys = () => { try { return JSON.parse(localStorage.getItem(KEYS)) || {}; } catch { return {}; } };
   const only = what => Promise.resolve({ ok: false, error: `${what} works in the Windows app (free download from the Releases page).` });
-  const NET_OK = ['api.worldbank.org', 'api.dictionaryapi.dev', 'api.datamuse.com', 'pubchem.ncbi.nlm.nih.gov', 'en.wikipedia.org'];
+  // Project Gutenberg sends no CORS header, so set texts are Windows-app only.
+  const NET_OK = ['api.worldbank.org', 'api.dictionaryapi.dev', 'api.datamuse.com', 'pubchem.ncbi.nlm.nih.gov', 'en.wikipedia.org', 'poetrydb.org',
+    'commons.wikimedia.org', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'archive-api.open-meteo.com', 'geocoding-api.open-meteo.com'];
 
   function extractJson(text) {
     const fenced = String(text).match(/```(?:json)?\s*([\s\S]*?)```/i), body = fenced ? fenced[1] : String(text);
@@ -51,13 +53,14 @@
     updateStatus: async () => ({ state: 'web' }), updateCheck: async () => ({ state: 'web' }), updateInstall: async () => {},
     showLog: async () => {}, logTail: async () => '',
     transcribe: () => only('Voice typing (in the browser, press Windows + H or use your device\'s dictation)'),
-    savePdf: async () => { window.print(); return { ok: true }; },
+    // Opens the page in a new tab and prints it (choose "Save as PDF").
+    savePdf: async html => { const t = html && window.open('', '_blank'); if (!t) { window.print(); return { ok: true }; } t.document.write(html); t.document.close(); t.onload = () => t.print(); setTimeout(() => t.print(), 800); return { ok: true }; },
     aiUsage: async () => null,
     gemini: () => only('This'),
     netGet: async (url, as) => {
       try {
         const u = new URL(url); if (!NET_OK.includes(u.hostname)) return { ok: false, error: 'Not allowed' };
-        if (u.hostname === 'en.wikipedia.org') u.searchParams.set('origin', '*');
+        if (['en.wikipedia.org', 'commons.wikimedia.org'].includes(u.hostname)) u.searchParams.set('origin', '*');
         const r = await fetch(u); if (!r.ok) return { ok: false, status: r.status, error: r.status === 404 ? 'Not found' : `Error ${r.status}` };
         if (as === 'image') { const b = await r.blob(); return { ok: true, data: await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }) }; }
         return { ok: true, data: await r.text() };

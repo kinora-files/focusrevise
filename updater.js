@@ -19,7 +19,7 @@ function setup({ app, send }) {
   const auto = app.isPackaged && !portable;
   let status = { state: 'idle', current, page: PAGE, auto };
   const set = s => { status = { ...status, ...s }; send(status); };
-  let updater = null;
+  let updater = null, beta = false;
 
   if (auto) {
     try {
@@ -39,9 +39,11 @@ function setup({ app, send }) {
   async function manualCheck(afterError = false) {
     if (!afterError) set({ state: 'checking', error: '' });
     try {
-      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+      // Beta testers get test versions (GitHub pre-releases) too.
+      const r = await fetch(`https://api.github.com/repos/${REPO}/releases${beta ? '?per_page=10' : '/latest'}`, { headers: { Accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error(`GitHub replied ${r.status}`);
-      const v = String((await r.json()).tag_name || '').replace(/^v/, '');
+      const j = await r.json(), rel = beta ? (Array.isArray(j) ? j.find(x => !x.draft) : null) : j;
+      const v = String(rel?.tag_name || '').replace(/^v/, '');
       if (newer(v, current)) set({ state: afterError ? 'error' : 'available', version: v, manual: true, checked: Date.now() });
       else if (!afterError) set({ state: 'none', checked: Date.now() });
     } catch (err) {
@@ -59,6 +61,7 @@ function setup({ app, send }) {
   return {
     status: () => status,
     check,
+    setBeta(on) { beta = !!on; if (updater) updater.allowPrerelease = beta; },
     // Silent install, then reopen the app: no setup wizard for students to click through.
     install: () => { if (updater && status.state === 'ready') updater.quitAndInstall(true, true); },
     start() {

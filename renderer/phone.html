@@ -13,11 +13,14 @@
     .ans { border-top: 2px dashed #C9C2B0; margin-top: 14px; padding-top: 14px; }
     .row { display: flex; gap: 8px; margin-top: 16px; }
     button { flex: 1; font: inherit; font-size: 18px; padding: 16px 8px; border-radius: 12px; border: 0; background: #2E6DB4; color: #fff; }
+    nav { display: flex; gap: 8px; padding: 8px 16px 0; } nav button { padding: 10px; background: #C9C2B0; color: #222; } nav button.on { background: #2E6DB4; color: #fff; }
+    .task { display: flex; gap: 10px; align-items: center; background: #fff; border-radius: 12px; padding: 12px; margin-top: 8px; } .task button { flex: 0 0 auto; padding: 8px 14px; } .done { opacity: .5; text-decoration: line-through; }
     .bad { background: #B03A2E; } .warn { background: #B7791F; } .good { background: #2F7D4F; }
   </style>
 </head>
 <body>
   <header><span>🃏 FocusRevise</span><span id="n"></span></header>
+  <nav><button id="tc" class="on">🃏 Cards</button><button id="tt">✅ Today and timer</button></nav>
   <main id="m"><p>Loading…</p></main>
   <script>
     const t = new URLSearchParams(location.search).get('t');
@@ -26,6 +29,7 @@
     const plain = s => String(s).replace(/\\\(|\\\)|\\\[|\\\]/g, '').replace(/\{\{(?:c\d+::)?(.*?)(?:::.*?)?\}\}/g, '$1');
     const gap = s => String(s).replace(/\{\{(?:c\d+::)?(.*?)(?:::(.*?))?\}\}/g, (_, a, h) => h ? '[' + h + ']' : '_____');
     function draw() {
+      if (tab !== 'cards') return;
       n.textContent = cards.length ? `${Math.min(i + 1, cards.length)} / ${cards.length}` : '';
       m.textContent = '';
       if (i >= cards.length) { m.innerHTML = '<div class="card"><p>All done! 🎉</p><p>Your answers are saved in FocusRevise on your PC.</p></div>'; return; }
@@ -43,6 +47,28 @@
         row.append(b);
       });
       m.append(row);
+    }
+    let tab = 'cards', poll = null;
+    const tc = document.getElementById('tc'), tt = document.getElementById('tt');
+    tc.onclick = () => { tab = 'cards'; tc.className = 'on'; tt.className = ''; clearInterval(poll); draw(); };
+    tt.onclick = () => { tab = 'today'; tt.className = 'on'; tc.className = ''; today(); clearInterval(poll); poll = setInterval(today, 4000); };
+    const act = body => fetch('/act?t=' + encodeURIComponent(t), { method: 'POST', body: JSON.stringify(body) }).then(() => setTimeout(today, 600)).catch(() => {});
+    function today() {
+      fetch('/extra?t=' + encodeURIComponent(t)).then(r => r.json()).then(x => {
+        if (tab !== 'today') return;
+        n.textContent = ''; m.textContent = '';
+        const box = document.createElement('div'); box.className = 'card';
+        const p = document.createElement('p'); p.textContent = x.timer || 'Timer not started'; box.append(p);
+        const b = document.createElement('button'); b.textContent = x.running ? '⏸ Pause timer' : '▶ Start timer'; b.onclick = () => act({ kind: 'timer' }); box.append(b);
+        m.append(box);
+        const h = document.createElement('h3'); h.textContent = x.tasks.length ? "Today's tasks" : 'No tasks for today.'; m.append(h);
+        x.tasks.forEach(k => {
+          const row = document.createElement('div'); row.className = 'task';
+          const s = document.createElement('span'); s.style.flex = '1'; s.textContent = k.text; if (k.done) s.className = 'done';
+          const d = document.createElement('button'); d.textContent = k.done ? '↺' : '✓ Done'; d.onclick = () => act({ kind: 'task', id: k.id });
+          row.append(s, d); m.append(row);
+        });
+      }).catch(() => { m.textContent = 'Lost the link to your PC. Check FocusRevise is still open.'; });
     }
     fetch('/cards?t=' + encodeURIComponent(t)).then(r => r.json()).then(c => { cards = c; draw(); })
       .catch(() => { m.textContent = 'Could not load the cards. Open "Phone" in FocusRevise on your PC and scan the code again.'; });

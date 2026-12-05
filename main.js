@@ -3,10 +3,13 @@ const path = require('path');
 const fs = require('fs');
 const ai = require('./ai');
 const anki = require('./anki');
+const ankiExport = require('./anki-export');
 const keybox = require('./keybox');
 const updates = require('./updater');
 const storeLib = require('./store');
 const desk = require('./desk');
+const desk2 = require('./desk2');
+let deskMore = null;
 const localAi = require('./local-ai');
 let mainWin = null;
 
@@ -93,6 +96,8 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      // The focus timer, phone link and study room must keep running while the window is minimised or in the tray.
+      backgroundThrottling: false,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -115,7 +120,8 @@ function openSafe(url) {
 // One copy at a time: opening it again (or the reopen after an update) focuses the open window.
 const firstCopy = app.requestSingleInstanceLock();
 if (!firstCopy) app.quit();
-app.on('second-instance', () => {
+app.on('second-instance', (_e, argv) => {
+  deskMore?.fromArgs(argv);
   const w = mainWin;
   if (w && !w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
 });
@@ -132,7 +138,11 @@ app.whenReady().then(() => {
     const p = ai.PROVIDERS[cfg.provider];
     // The student's own key (or Ollama) is used alone; the built-in keys back each other up.
     const own = readSecrets()[cfg.provider] || !p?.needsKey;
-    const tries = own ? [] : builtinTries(cfg, messages);
+    let tries = own ? [] : builtinTries(cfg, messages);
+    // Easy jobs (flashcards, rewording) use the quicker lite model, so the daily limit of the main model lasts longer.
+    if (opts?.light && !cfg.model) tries = tries.map(t => (t.provider === 'gemini' && !t.model ? { ...t, model: 'gemini-flash-lite-latest' } : t));
+    // Second opinion on marking: start with a different provider than usual, so it is a genuinely different AI.
+    if (opts?.alt) { const other = tries.filter(t => t.provider !== tries[0].provider); if (!other.length) return { ok: false, error: 'No second AI available.' }; tries = other; }
     if (tries.length && builtinUse() >= DAILY_CAP) return { ok: false, limit: true, error: `You've used the free AI ${DAILY_CAP} times today, which is this PC's fair share of the shared free AI. It resets tomorrow. Everything that doesn't need the AI still works.` };
     if (!tries.length) tries.push({ ...cfg, key: getKey(cfg.provider) });
     const r = await ai.chatWithBackups(tries, messages, opts, log);
@@ -183,7 +193,8 @@ app.whenReady().then(() => {
     } catch (err) { log('gemini:', err.status || '', err.message.slice(0, 120)); return { ok: false, error: err.message, limit: err.status === 429 }; }
   });
   // Free public data the app reads (no keys, nothing personal sent). Only these sites.
-  const NET_OK = ['api.worldbank.org', 'api.dictionaryapi.dev', 'api.datamuse.com', 'pubchem.ncbi.nlm.nih.gov', 'en.wikipedia.org'];
+  const NET_OK = ['api.worldbank.org', 'api.dictionaryapi.dev', 'api.datamuse.com', 'pubchem.ncbi.nlm.nih.gov', 'en.wikipedia.org', 'www.gutenberg.org', 'poetrydb.org',
+    'commons.wikimedia.org', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'archive-api.open-meteo.com', 'geocoding-api.open-meteo.com'];
   ipcMain.handle('net:get', async (_e, url, as) => {
     try {
       const u = new URL(String(url));
@@ -247,6 +258,7 @@ app.whenReady().then(() => {
   const updater = updates.setup({ app, send: s => BrowserWindow.getAllWindows().forEach(w => w.webContents.send('update:status', s)) });
   ipcMain.handle('update:status', () => updater.status());
   ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:beta', (_e, on) => { updater.setBeta(on); return true; });
   ipcMain.handle('update:install', () => updater.install());
 
   ipcMain.handle('library:import', async () => {
@@ -264,6 +276,16 @@ app.whenReady().then(() => {
     try { return { ok: true, data: r.filePaths.flatMap(f => anki.importFile(f)) }; }
     catch (err) { return { ok: false, error: err.message }; }
   });
+  ipcMain.handle('cards:export', async (_e, decks, name) => {
+    try {
+      const { buf, count } = ankiExport.buildApkg(Array.isArray(decks) ? decks : []);
+      if (!count) return { ok: false, error: 'No cards to export.' };
+      const r = await dialog.showSaveDialog(mainWin, { defaultPath: `${String(name || 'FocusRevise').replace(/[\\/:*?"<>|]/g, '-')}.apkg`, filters: [{ name: 'Anki deck', extensions: ['apkg'] }] });
+      if (r.canceled || !r.filePath) return { ok: true, data: 0 };
+      fs.writeFileSync(r.filePath, buf);
+      return { ok: true, data: count };
+    } catch (err) { log('export:', err.message); return { ok: false, error: 'Could not make the Anki file.' }; }
+  });
   ipcMain.handle('library:open', (_e, file) => {
     const full = path.join(libraryDir(), path.basename(String(file)));
     return fs.existsSync(full) ? shell.openPath(full) : 'File missing';
@@ -276,6 +298,8 @@ app.whenReady().then(() => {
 
   createWindow();
   desk.setup({ mainWindow: () => mainWin, log });
+  deskMore = desk2.setup({ mainWindow: () => mainWin, log });
+  mainWin.webContents.once('did-finish-load', () => deskMore.fromArgs(process.argv));
   localAi.setup({ send: (ch, d) => mainWin?.webContents.send(ch, d), log });
   updater.start();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

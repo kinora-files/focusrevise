@@ -3,6 +3,7 @@ const assert = require('assert');
 const L = require('../renderer/logic.js');
 const { extractJson, chat } = require('../ai.js');
 require('./anki-test.js');
+require('./logic3-test.js');
 // Built-in key box: seals and opens, rejects tampering
 { const kb = require('../keybox.js'); const b = kb.seal('{"gemini":"k"}'); assert.strictEqual(kb.open(b), '{"gemini":"k"}'); b[b.length - 1] ^= 1; assert.throws(() => kb.open(b)); }
 

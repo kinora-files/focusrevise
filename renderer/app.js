@@ -79,7 +79,8 @@ function renderMath(root) {
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const n of nodes) {
     const segs = Logic.mathSegments(n.data);
-    if (segs.length === 1 && segs[0].text !== undefined && !/\^/.test(n.data)) continue;
+    // Only replace when something changes: a lone "^" left as text would re-trigger the observer forever.
+    if (segs.length === 1 && segs[0].text !== undefined && !/\^(?:\{[^{}]{1,12}\}|-?[\d.]+|-?[a-zA-Z])/.test(n.data)) continue;
     const frag = document.createDocumentFragment();
     for (const s of segs) {
       if (s.tex === undefined) { frag.append(...plainPowers(s.text)); continue; }
@@ -126,24 +127,28 @@ function readForm(form) {
 const aiToday = () => state.aiUse[todayStr()] || 0;
 // Saved AI answers (explanations): asking the same thing again is instant and uses no AI.
 const cacheKey = messages => { let h = 5381; for (const ch of JSON.stringify(messages)) h = (h * 33 + ch.charCodeAt(0)) | 0; return String(h >>> 0); };
-async function askAI(messages, { json = true, btn, cache = false } = {}) {
+async function askAI(messages, { json = true, btn, cache = false, light = false, alt = false } = {}) {
   const s = state.settings;
   const key = cache && `${s.provider}:${cacheKey(messages)}`;
   if (key && state.aiCache[key]) return state.aiCache[key].data;
+  // No internet: the offline tutor on this PC answers instead (if the student downloaded it).
+  if (!navigator.onLine && s.provider !== 'ollama' && !alt && window.localAsk?.ready()) return window.localAsk(messages, { json, btn });
   if (!navigator.onLine && s.provider !== 'ollama') throw new Error("You're offline. Flashcards, the question bank, multiple choice and marking it yourself still work without internet.");
   const cfg = { provider: s.provider, model: s.models[s.provider] || '' };
   const old = btn?.innerHTML;
   if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Thinking…'; }
   try {
-    const r = await window.api.chat(cfg, messages, { json });
+    const r = await window.api.chat(cfg, messages, { json, light, alt });
+    // Daily limit reached or the AI services are down: fall back to the offline tutor when it is downloaded.
+    if (!r.ok && !alt && window.localAsk?.ready() && (r.limit || /internet|down|busy|too long/i.test(r.error || ''))) return await window.localAsk(messages, { json, btn, note: true });
     if (!r.ok) throw Object.assign(new Error(r.error), { limit: r.limit });
     // Count uses (last 30 days only) so students on the shared key know when to get their own.
     state.aiUse = Object.fromEntries(Object.entries(state.aiUse).filter(([d]) => Logic.daysUntil(d) > -30));
     state.aiUse[todayStr()] = aiToday() + 1;
     if (key) {
       state.aiCache[key] = { t: Date.now(), data: r.data };
-      // Keep the 60 newest so saved data stays small.
-      state.aiCache = Object.fromEntries(Object.entries(state.aiCache).sort((x, y) => y[1].t - x[1].t).slice(0, 60));
+      // Keep the 300 newest (saved to a file now, so there is room).
+      state.aiCache = Object.fromEntries(Object.entries(state.aiCache).sort((x, y) => y[1].t - x[1].t).slice(0, 300));
     }
     save();
     return r.data;
@@ -1369,7 +1374,7 @@ const actions = {
     const step = explainUI.data.steps[el.dataset.i];
     const c = explainUI.ctx;
     try {
-      const r = await askAI(Logic.PROMPTS.breakdown(`${step.heading}: ${step.text}`, c.topic, c.subject, c.level), { btn: el, cache: true });
+      const r = await askAI(Logic.PROMPTS.breakdown(`${step.heading}: ${step.text}`, c.topic, c.subject, c.level), { btn: el, cache: true, light: true });
       const more = el.parentElement.querySelector('.more');
       more.innerHTML = `<div class="card" style="margin-top:10px">${list(r.mini_steps)}<p><b>Example:</b> ${esc(r.example)}</p>${speakBtn}</div>`;
       explainUI.html = $('#explain-out').innerHTML;
@@ -1507,6 +1512,8 @@ const actions = {
       if (!d.topic.trim()) markerUI.html += '<p class="muted">Tip: type the topic next time to track your weak spots in My progress.</p>';
     } catch (e) { markerUI.html = aiError(e); }
     if (current === 'marker') $('#mark-out').innerHTML = markerUI.html;
+    // A second, different AI marks it too (in the background); if the marks disagree, the student is told.
+    if (markerUI.last?.r && window.secondOpinion) window.secondOpinion(msgs, markerUI.last.r, d.marks, type, bands);
   },
 
   // library
@@ -1711,7 +1718,7 @@ view.addEventListener('submit', async e => {
     const d = Object.fromEntries(new FormData(f));
     try {
       const cloze = d.kind === 'cloze';
-      const r = await askAI(Logic.PROMPTS.flashcards(d.topic, deck.subject, state.settings.level, d.count, cloze), { btn });
+      const r = await askAI(Logic.PROMPTS.flashcards(d.topic, deck.subject, state.settings.level, d.count, cloze), { btn, light: true });
       const cards = (r.cards || []).filter(c => str(c.front) && (cloze ? Logic.isCloze(c.front) : str(c.back)));
       cards.forEach(c => deck.cards.push({ id: uid(), front: String(c.front), back: cloze ? '' : String(c.back), box: 1 })); cardsUI.open = deck.id;
       save(); render(); toast(`Added ${cards.length} cards`);

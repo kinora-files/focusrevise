@@ -353,7 +353,7 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
     const how = el.value; if (!how) return; el.value = '';
     out().innerHTML = '<div class="card"><span class="spinner"></span>Rewriting…</div>';
     try {
-      const t = await askAI([{ role: 'system', content: STYLE }, { role: 'user', content: `Rewrite this explanation to be ${how}. Keep it accurate for ${lvl(ctx().level)} ${ctx().subject}. Plain text, short paragraphs.\n\n${exText()}` }], { json: false, cache: true });
+      const t = await askAI([{ role: 'system', content: STYLE }, { role: 'user', content: `Rewrite this explanation to be ${how}. Keep it accurate for ${lvl(ctx().level)} ${ctx().subject}. Plain text, short paragraphs.\n\n${exText()}` }], { json: false, cache: true, light: true });
       out().innerHTML = `<div class="card"><div class="row"><h3 class="grow" style="margin:0">${esc(how[0].toUpperCase() + how.slice(1))}</h3><button class="btn ghost small" data-act="speak">🔊 Read aloud</button></div><p style="white-space:pre-wrap">${esc(t)}</p></div>`;
     } catch (e) { out().innerHTML = aiError(e); }
   };

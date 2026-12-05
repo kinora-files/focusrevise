@@ -33,6 +33,10 @@
     return { s: +s.toFixed(3), d: +d.toFixed(3), last: now, days };
   }
 
+  // Personal starting stabilities (fitted from the student's own reviews, v1.6). Null puts the defaults back.
+  const W0 = W.slice(0, 4);
+  function setStart(s4) { const ok = Array.isArray(s4) && s4.length === 4 && s4.every(x => Number.isFinite(x) && x >= 0.1 && x <= 100); W.splice(0, 4, ...(ok ? s4 : W0)); return ok; }
+
   // ---------- Streak freeze ----------
   // Missed exactly yesterday but revised the day before, with a freeze saved: yesterday counts (one freeze used).
   function autoFreeze(active, frozen, todayISO, tokens) {
@@ -195,6 +199,6 @@
       .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c).slice(0, 3);
   }
 
-  const api = { PURE, PURE_TOPICS, pureChapters, DAY, fsrs, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  const api = { PURE, PURE_TOPICS, pureChapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

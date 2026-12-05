@@ -395,7 +395,7 @@ const $$ = sel => [...document.querySelectorAll(sel)];
 actions.mindmap = async el => {
   const c = explainUI.ctx, r = explainUI.data, out = el.parentElement.querySelector('.mindmap-out');
   let spec;
-  try { spec = await askAI(Logic.PROMPTS.mindmap(c.topic, c.subject, c.level, c.board), { btn: el, cache: true }); }
+  try { spec = await askAI(Logic.PROMPTS.mindmap(c.topic, c.subject, c.level, c.board), { btn: el, cache: true, light: true }); }
   catch {
     // No AI: build the map from the explanation already on screen.
     spec = { centre: r.title || c.topic, branches: [...(r.steps || []).slice(0, 5).map(s => ({ label: s.heading, children: [] })), { label: 'Key words', children: (r.key_terms || []).slice(0, 4).map(k => k.term) }] };

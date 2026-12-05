@@ -74,7 +74,11 @@ function setup({ mainWindow, log }) {
   // ---------- Phone companion ----------
   // A small web page on this PC that a phone on the same Wi-Fi opens by scanning a QR code. Every request needs the random
   // token from the QR code, it only serves the cards the app hands over, and it stops when the student closes it.
-  const phone = { server: null, token: '', cards: [], url: '' };
+  const phone = { server: null, token: '', cards: [], url: '', extra: { timer: '', running: false, tasks: [] } };
+  // Today's tasks and the timer, for the phone's Today tab (sent by the app every few seconds).
+  ipcMain.on('phone:extra', (_e, x) => {
+    phone.extra = { timer: String(x?.timer || '').slice(0, 120), running: !!x?.running, tasks: (Array.isArray(x?.tasks) ? x.tasks : []).slice(0, 30).map(t => ({ id: String(t.id), text: String(t.text).slice(0, 200), done: !!t.done })) };
+  });
   const lanIp = () => Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal && !/^169\.254/.test(i.address))?.address;
   function phoneStop() { phone.server?.close(); phone.server = null; phone.token = ''; phone.cards = []; phone.url = ''; }
   ipcMain.handle('phone:start', async (_e, cards) => {
@@ -90,6 +94,20 @@ function setup({ mainWindow, log }) {
       if (u.searchParams.get('t') !== phone.token) { res.writeHead(403, head); res.end('Scan the QR code in FocusRevise again.'); return; }
       if (req.method === 'GET' && u.pathname === '/') { res.writeHead(200, { ...head, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'" }); res.end(page); return; }
       if (req.method === 'GET' && u.pathname === '/cards') { res.writeHead(200, { ...head, 'Content-Type': 'application/json' }); res.end(JSON.stringify(phone.cards)); return; }
+      if (req.method === 'GET' && u.pathname === '/extra') { res.writeHead(200, { ...head, 'Content-Type': 'application/json' }); res.end(JSON.stringify(phone.extra)); return; }
+      if (req.method === 'POST' && u.pathname === '/act') {
+        let body = '';
+        req.on('data', c => { body += c; if (body.length > 1000) req.destroy(); });
+        req.on('end', () => {
+          try {
+            const a = JSON.parse(body);
+            if (a.kind === 'timer') send('desk:cmd', 'timer');
+            else if (a.kind === 'task' && phone.extra.tasks.some(t => t.id === String(a.id))) send('phone:task', String(a.id));
+            res.writeHead(204, head); res.end();
+          } catch { res.writeHead(400, head); res.end(); }
+        });
+        return;
+      }
       if (req.method === 'POST' && u.pathname === '/grade') {
         let body = '';
         req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
