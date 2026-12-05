@@ -129,7 +129,7 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
   const img = [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:x' } }] }];
   await assert.rejects(chat({ provider: 'groq', key: 'k' }, img), /cannot read photos/);
 
-  // Busy server (503): retries, then falls back to another Gemini model
+  // Busy server (503): Gemini switches straight to the lite model
   const ai = require('../ai.js'); ai.retry.ms = 1;
   const realFetch = global.fetch, seen = [];
   const reply = (status, obj) => ({ ok: status < 400, status, text: async () => JSON.stringify(obj), json: async () => obj });
@@ -139,7 +139,7 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
     return model === 'gemini-flash-lite-latest' ? reply(200, { choices: [{ message: { content: '{"ok":1}' } }] }) : reply(503, { error: { message: 'high demand' } });
   };
   assert.deepStrictEqual(await chat({ provider: 'gemini', key: 'k' }, [], { json: true }), { ok: 1 });
-  assert.deepStrictEqual(seen, ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-lite-latest']);
+  assert.deepStrictEqual(seen, ['gemini-flash-latest', 'gemini-flash-lite-latest']);
   global.fetch = async () => reply(503, {});
   await assert.rejects(chat({ provider: 'groq', key: 'k' }, []), /very busy/);
   global.fetch = realFetch;

@@ -97,6 +97,11 @@ async function chat(cfg, messages, { json = false } = {}) {
   let r;
   try {
     r = await send();
+    // Gemini busy: switch to the lite model at once (separate capacity) instead of waiting.
+    const lite = 'gemini-flash-lite-latest';
+    if (!r.ok && busy(r.status) && cfg.provider === 'gemini' && body.model !== lite) {
+      body.model = lite; r = await send();
+    }
     // Server busy: wait a moment and try again (2 more tries).
     for (let i = 1; i <= 2 && !r.ok && busy(r.status); i++) {
       await new Promise(ok => setTimeout(ok, retry.ms * i));
