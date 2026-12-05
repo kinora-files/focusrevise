@@ -13,7 +13,6 @@ const DEFAULTS = {
   tasks: [], exams: [], decks: [], papers: [], focusLog: {}, results: [], toured: false, bank: [],
   activity: {}, marked: [], redo: [], seen: [], aiUse: {},
 };
-const SHARED_NUDGE = 25; // AI uses per day on the shared built-in key before we suggest a free key of their own
 let state = load();
 function load() {
   try {
@@ -66,7 +65,6 @@ function readForm(form) {
   return d;
 }
 
-const sharedKey = () => settingsUI.providers?.[state.settings.provider]?.ownKey === false && state.settings.provider !== 'ollama';
 const aiToday = () => state.aiUse[todayStr()] || 0;
 async function askAI(messages, { json = true, btn } = {}) {
   const s = state.settings;
@@ -80,16 +78,13 @@ async function askAI(messages, { json = true, btn } = {}) {
     // Count uses (last 30 days only) so students on the shared key know when to get their own.
     state.aiUse = Object.fromEntries(Object.entries(state.aiUse).filter(([d]) => Logic.daysUntil(d) > -30));
     state.aiUse[todayStr()] = aiToday() + 1; save();
-    if (sharedKey() && aiToday() === SHARED_NUDGE) toast(`You've used the shared free AI ${SHARED_NUDGE} times today. Get your own free key in Settings so it never runs out.`);
     return r.data;
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = old; }
   }
 }
 function aiError(e) {
-  const tip = sharedKey() && /busy|limit|quota|429/i.test(e.message)
-    ? '<p><b>Tip:</b> everyone shares the built-in key. A free key of your own (2 minutes, in Settings) gives you your own daily limit.</p>' : '';
-  return `<div class="card bad-box"><b>Something went wrong.</b><p>${esc(e.message)}</p>${tip}
+  return `<div class="card bad-box"><b>Something went wrong.</b><p>${esc(e.message)}</p>
     <button class="btn ghost small" data-act="go" data-view="settings">Open Settings</button></div>`;
 }
 
@@ -588,7 +583,7 @@ const views = {
     return `<h1>Settings</h1>
       <div class="card stack"><h2 style="margin-top:0">Free AI helper</h2>
         <p>Used for marking photos, explanations, practice questions and making flashcards. All options below are free.</p>
-        <p class="${p.ownKey === false && p.needsKey && aiToday() >= SHARED_NUDGE ? 'warn-box card' : 'muted'}">AI used today: <b>${aiToday()}</b> ${aiToday() === 1 ? 'time' : 'times'}. ${p.needsKey ? (p.ownKey ? 'Using your own key.' : 'Using the shared built-in key: everyone using this app shares its daily limit. Add your own free key below so you never run out.') : ''}</p>
+        <p class="muted">AI used today: <b>${aiToday()}</b> ${aiToday() === 1 ? 'time' : 'times'}. ${p.needsKey ? (p.ownKey ? 'Using your own key.' : 'The AI is ready to use: no key needed. (Optional: add your own key below.)') : ''}</p>
         <div><label>Provider</label><select data-act-change="set-provider">${opts(Object.entries(P).map(([id, x]) => [id, x.name]), s.provider)}</select></div>
         ${p.needsKey ? `<div><label>API key ${p.hasKey ? '<span class="tag">saved ✔</span>' : ''}</label>
           <div class="row"><div class="grow"><input id="key" type="password" placeholder="${p.hasKey ? 'Saved. Paste a new key to replace it.' : 'Paste your free key'}"></div>

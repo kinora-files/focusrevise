@@ -5,7 +5,7 @@ A free Windows revision app for GCSE and A-level students with ADHD and dyslexia
 ## Download
 Get `FocusRevise Setup 1.0.0.exe` (installer) or `FocusRevise 1.0.0.exe` (portable, no install) from the [Releases page](../../releases). Windows will warn that the app is from an unknown publisher, because it is not code-signed (signing costs money): click **More info → Run anyway**.
 
-The download comes with a shared free AI key, so it works straight away. Everyone shares its daily limit, so for reliable use get your own free Gemini key (Settings shows how).
+The AI works straight away: no key to enter.
 
 ## Features
 - **Focus timer**: short focus blocks (default 15 min) with breaks, a "one thing I'm doing" box, chime and notifications. It keeps running in the sidebar when you change page. Optional background sound (brown, pink or white noise, made in the app, works offline) and "keep going" mode that skips the forced break.
@@ -21,7 +21,7 @@ The download comes with a shared free AI key, so it works straight away. Everyon
 - **Search and tour**: a search box finds tasks, flashcards, papers and topics. A short welcome tour runs the first time.
 - **Focus stats**: a 7-day chart of focus blocks, and a break idea (move, water, breathe) each break.
 - **Reading tools**: A−/A+ text size buttons and a reading ruler (Alt+R) in the sidebar; press ? for keyboard shortcuts.
-- **AI use**: Settings shows how often the AI was used today. On the shared built-in key, the app suggests getting a free key of your own after 25 uses a day. When offline, the app says so and points to what still works.
+- **AI use**: Settings shows how often the AI was used today. When offline, the app says so and points to what still works.
 - **Reading comfort**: font, size, line and letter spacing, background tint (including dark mode), reduce motion, and read-aloud speed.
 
 ## Cost: free
