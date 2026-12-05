@@ -1,0 +1,70 @@
+// App updates from GitHub releases.
+// Installed copy: electron-updater downloads the new version in the background and installs it on restart.
+// Portable copy, running from source, or when the automatic update fails: ask GitHub for the latest
+// version and offer the download page instead.
+const REPO = 'kinora-files/focusrevise';
+const PAGE = `https://github.com/${REPO}/releases/latest`;
+
+// true when version a is newer than b ("1.10.0" > "1.9.2").
+function newer(a, b) {
+  const p = v => String(v || '').replace(/^v/, '').split(/[.-]/).slice(0, 3).map(n => parseInt(n, 10) || 0);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+function setup({ app, send }) {
+  const current = app.getVersion();
+  const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+  const auto = app.isPackaged && !portable;
+  let status = { state: 'idle', current, page: PAGE, auto };
+  const set = s => { status = { ...status, ...s }; send(status); };
+  let updater = null;
+
+  if (auto) {
+    try {
+      updater = require('electron-updater').autoUpdater;
+      updater.autoDownload = true;
+      updater.autoInstallOnAppQuit = true;
+      updater.on('checking-for-update', () => set({ state: 'checking', error: '' }));
+      updater.on('update-not-available', () => set({ state: 'none', checked: Date.now() }));
+      updater.on('update-available', i => set({ state: 'downloading', version: i.version, percent: 0 }));
+      updater.on('download-progress', p => set({ state: 'downloading', percent: Math.round(p.percent || 0) }));
+      updater.on('update-downloaded', i => set({ state: 'ready', version: i.version }));
+      updater.on('error', err => { set({ state: 'error', error: String(err?.message || err).split('\n')[0] }); manualCheck(true); });
+    } catch { updater = null; }
+  }
+
+  // Ask GitHub directly. After a failed automatic update this tells the student a download is waiting.
+  async function manualCheck(afterError = false) {
+    if (!afterError) set({ state: 'checking', error: '' });
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error(`GitHub replied ${r.status}`);
+      const v = String((await r.json()).tag_name || '').replace(/^v/, '');
+      if (newer(v, current)) set({ state: afterError ? 'error' : 'available', version: v, manual: true, checked: Date.now() });
+      else if (!afterError) set({ state: 'none', checked: Date.now() });
+    } catch (err) {
+      if (!afterError) set({ state: 'error', error: `Couldn't reach the update server (${err.message}). Check your internet.` });
+    }
+  }
+
+  function check() {
+    if (status.state === 'downloading' || status.state === 'ready') return status;
+    if (updater) updater.checkForUpdates().catch(() => { /* reported by the error event */ });
+    else manualCheck();
+    return status;
+  }
+
+  return {
+    status: () => status,
+    check,
+    install: () => { if (updater && status.state === 'ready') updater.quitAndInstall(false, true); },
+    start() {
+      setTimeout(check, 5000);
+      setInterval(check, 4 * 60 * 60 * 1000);
+    },
+  };
+}
+
+module.exports = { setup, newer, PAGE };

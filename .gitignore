@@ -5,3 +5,4 @@ dist-new/
 builtin-keys.json
 builtin-keys.enc
 research/
+dist-test/

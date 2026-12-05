@@ -633,6 +633,7 @@ const views = {
         <p>Get a Windows notification at this time each day with what to revise. It works while FocusRevise is open (it can be minimised).</p>
         <div class="row"><label>Remind me at <input type="time" data-act-change="set" name="remindAt" value="${esc(s.remindAt)}" style="width:auto"></label>
         ${s.remindAt ? '<button class="btn ghost small" data-act="remind-off">Turn off</button>' : ''}</div></div>
+      <div class="card stack" id="updates"><h2 style="margin-top:0">App updates</h2>${updateInfo()}</div>
       <div class="card stack"><h2 style="margin-top:0">Your data</h2>
         <p>Everything is saved on this PC only. Make a backup now and then.</p>
         <div class="row"><button class="btn ghost" data-act="export">Save backup file</button>
@@ -737,6 +738,41 @@ function studyView() {
 const cardSides = c => (state.settings.cardReverse ? [c.back, c.front] : [c.front, c.back]);
 
 // ---------- Render ----------
+// ---------- App updates (status comes from updater.js in the main process) ----------
+let upd = { state: 'idle' };
+const updWhen = t => t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+function updateInfo() {
+  const s = upd, v = esc(s.version || ''), page = `<button class="btn" data-act="ext" data-url="${esc(s.page || '')}">Download from the website</button>`;
+  const msg = {
+    idle: 'Updates are checked automatically when the app starts.',
+    checking: 'Checking for updates…',
+    none: `You have the latest version.${s.checked ? ` (Checked at ${updWhen(s.checked)}.)` : ''}`,
+    downloading: `Downloading version ${v}… ${s.percent || 0}%. You can keep revising.`,
+    ready: `Version ${v} is ready.`,
+    available: `Version ${v} is out.${s.auto ? '' : ' This copy cannot update itself: download the new version and use it in place of this one. Your work is kept.'}`,
+    error: s.version ? `The automatic update didn't work, but version ${v} is out. Download it from the website. Your work is kept.` : `The update check didn't work. ${esc(s.error || '')}`,
+  }[s.state] || '';
+  const btns = [
+    s.state === 'ready' ? '<button class="btn" data-act="update-install">Restart and update</button>' : '',
+    s.state === 'available' || (s.state === 'error' && s.version) ? page : '',
+    s.state === 'downloading' || s.state === 'ready' ? '' : `<button class="btn ghost" data-act="update-check" ${s.state === 'checking' ? 'disabled' : ''}>Check for updates</button>`,
+  ].join('');
+  return `<div id="update-info" class="stack"><p>This is version <b>${esc(s.current || '?')}</b>. ${msg}</p><div class="row">${btns}</div></div>`;
+}
+// Banner on every page once there is something to do.
+function updateBar() {
+  const s = upd, v = esc(s.version || '');
+  const page = `<button class="btn small" data-act="ext" data-url="${esc(s.page || '')}">Download</button>`;
+  const html = s.state === 'ready' ? `🎉 Version ${v} of FocusRevise is ready. <button class="btn small" data-act="update-install">Restart and update</button>`
+    : s.state === 'available' || (s.state === 'error' && s.version) ? `🎉 Version ${v} of FocusRevise is out. ${page} <button class="link" data-act="go" data-view="settings">More</button>` : '';
+  return `<div id="update-bar" class="update-bar" role="status" ${html ? '' : 'hidden'}>${html}</div>`;
+}
+function showUpdate(s) {
+  upd = s || upd;
+  $('#update-bar')?.replaceWith(document.createRange().createContextualFragment(updateBar()));
+  $('#update-info')?.replaceWith(document.createRange().createContextualFragment(updateInfo()));
+}
+
 let current = 'home';
 function go(name) {
   if (markerUI.stream && name !== 'marker') stopCamera();
@@ -750,7 +786,7 @@ function go(name) {
 }
 function render() {
   if (current === 'marker') syncMarkerForm();
-  view.innerHTML = views[current]();
+  view.innerHTML = updateBar() + views[current]();
   drawTimer();
   if (current === 'marker') wordCount();
   // Due-card count on the Flashcards button.
@@ -1025,6 +1061,8 @@ const actions = {
   },
   go: el => go(el.dataset.view),
   ext: el => window.api.openExternal(el.dataset.url),
+  'update-check': () => window.api.updateCheck().then(showUpdate),
+  'update-install': () => window.api.updateInstall(),
   'weak-go': el => {
     const ui = el.dataset.to === 'explain' ? explainUI : practiceUI;
     Object.assign(ui, { topic: el.dataset.topic, html: '', data: null });
@@ -1632,4 +1670,6 @@ function showTour() {
 applySettings();
 go('home');
 window.api?.providers().then(p => { settingsUI.providers = p; }).catch(() => {});
+window.api?.onUpdate?.(showUpdate);
+window.api?.updateStatus?.().then(showUpdate).catch(() => {});
 if (!state.toured) showTour();

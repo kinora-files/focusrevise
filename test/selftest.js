@@ -6,6 +6,9 @@ require('./anki-test.js');
 // Built-in key box: seals and opens, rejects tampering
 { const kb = require('../keybox.js'); const b = kb.seal('{"gemini":"k"}'); assert.strictEqual(kb.open(b), '{"gemini":"k"}'); b[b.length - 1] ^= 1; assert.throws(() => kb.open(b)); }
 
+// Update versions compare as numbers, not text
+{ const { newer } = require('../updater.js'); assert(newer('1.10.0', '1.9.2')); assert(newer('v1.1.0', '1.0.0')); assert(!newer('1.0.0', '1.0.0')); assert(!newer('1.0.9', '1.1.0')); assert(!newer('', '1.0.0')); }
+
 // Spaced repetition
 const now = L.today();
 let c = { id: 1, box: 1 };

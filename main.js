@@ -4,6 +4,7 @@ const fs = require('fs');
 const ai = require('./ai');
 const anki = require('./anki');
 const keybox = require('./keybox');
+const updates = require('./updater');
 
 const dataDir = () => app.getPath('userData');
 const libraryDir = () => path.join(dataDir(), 'library');
@@ -79,6 +80,11 @@ app.whenReady().then(() => {
 
   ipcMain.handle('open:external', (_e, url) => openSafe(url));
 
+  const updater = updates.setup({ app, send: s => BrowserWindow.getAllWindows().forEach(w => w.webContents.send('update:status', s)) });
+  ipcMain.handle('update:status', () => updater.status());
+  ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:install', () => updater.install());
+
   ipcMain.handle('library:import', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Papers', extensions: ['pdf'] }] });
     if (r.canceled) return [];
@@ -105,6 +111,7 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  updater.start();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
