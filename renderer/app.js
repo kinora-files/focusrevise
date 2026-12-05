@@ -1,4 +1,4 @@
-/* global Logic, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK */
+/* global Logic, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ */
 'use strict';
 
 // ---------- State (saved in localStorage on this PC) ----------
@@ -11,7 +11,7 @@ const DEFAULTS = {
   },
   timing: { again: 0, hard: 1, boxes: [1, 3, 7, 21] },
   tasks: [], exams: [], decks: [], papers: [], focusLog: {}, results: [], toured: false, bank: [],
-  activity: {}, marked: [], redo: [], seen: [], aiUse: {},
+  activity: {}, marked: [], redo: [], seen: [], aiUse: {}, mcqBank: [], mcqSeen: [],
 };
 let state = load();
 function load() {
@@ -139,7 +139,7 @@ function showHelp() {
   const box = document.createElement('div'); box.id = 'help'; box.className = 'overlay'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
   const rows = [['?', 'Show or hide this list'], ['Alt + R', 'Reading ruler on/off'], ['A− / A+ (sidebar)', 'Smaller / bigger text'],
     ['Space', 'Focus timer: start or pause. Flashcards: flip the card'], ['1 / 2 / 3', "Flashcards: Didn't know / Hard / Knew it"],
-    ['U or Ctrl + Z', 'Flashcards: undo the last answer'], ['Enter', 'Flashcards (type mode): check your answer'], ['Windows + H', 'Speak instead of typing (built into Windows)'], ['Esc', 'Close this box']];
+    ['U or Ctrl + Z', 'Flashcards: undo the last answer'], ['1-4 or A-D', 'Multiple choice: pick an answer (Enter = next)'], ['Enter', 'Flashcards (type mode): check your answer'], ['Windows + H', 'Speak instead of typing (built into Windows)'], ['Esc', 'Close this box']];
   box.innerHTML = `<div class="card tour-card"><h2 style="margin-top:0">Keyboard shortcuts</h2>
     ${rows.map(([k, t]) => `<div class="task"><kbd>${esc(k)}</kbd><span>${esc(t)}</span></div>`).join('')}
     <div class="row" style="margin-top:12px"><button class="btn" data-close>Close</button></div></div>`;
@@ -424,22 +424,16 @@ const views = {
         <button class="btn" type="submit">Create</button></form>
         <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="anki-import">⬆ Import Anki deck (.apkg) or text file (.txt)</button></div>
         <p class="muted">Text files use Anki's format: one card per line, front and back separated by a <b>tab</b> (or set <code>#separator:</code> at the top, like Anki). Cloze cards work too.</p></div>
-      <details class="card"><summary><b>When do cards come back?</b> (change the timings)</summary>
-        <form id="timing-form" class="stack" style="margin-top:10px">
-          <div class="row"><label>"Didn't know" comes back in <select name="again">${opts([[0, 'this session'], [1, '1 day'], [2, '2 days']], state.timing.again)}</select></label>
-          <label>"Hard" comes back in <input name="hard" type="number" min="0" max="30" value="${state.timing.hard}" style="width:80px"> days</label></div>
-          <div><label>"Knew it" waits (days), as you keep getting it right</label>
-          <div class="row">${state.timing.boxes.map((n, i) => `<label>${['1st', '2nd', '3rd', '4th+'][i]} time <input name="b${i}" type="number" min="0" max="365" value="${n}" style="width:80px"></label>`).join('')}</div></div>
-          <div class="row"><button class="btn" type="submit">Save timings</button><button class="btn ghost" type="button" data-act="timing-reset">Reset to default</button></div>
-          <p class="muted">0 days = it comes back the same day. Not confident? Use shorter gaps.</p></form></details>
+      <p class="muted">Change when "Didn't know", "Hard" and "Knew it" cards come back: <button class="link" data-act="go" data-view="settings">Settings → Flashcard timings</button></p>
       ${state.decks.length ? `<div class="card row"><b>When studying:</b>
         <label><input type="checkbox" data-act-change="set" name="cardReverse" ${state.settings.cardReverse ? 'checked' : ''}> Show the answer side first (test it backwards)</label>
         <label><input type="checkbox" data-act-change="set" name="cardType" ${state.settings.cardType ? 'checked' : ''}> Type my answer before I flip</label></div>` : ''}
-      ${state.decks.map(d => {
+      ${state.decks.length > 1 ? '<p class="muted">Tip: drag a deck by its name to reorder it or drop it on a group. Drag a card to reorder it or drop it on another deck. Put decks in a group with the Group box under "Add or see cards".</p>' : ''}
+      ${deckGroups().map(([g, decks]) => (deckGroups().length > 1 || g ? `<h2 class="group-head" data-group-drop="${esc(g)}">${g ? '📁 ' + esc(g) : 'Not in a group'} <span class="muted">(${decks.length})</span></h2>` : '') + decks.map(d => {
         const due = d.cards.filter(c => Logic.isDue(c)).length;
         const known = d.cards.filter(c => (c.box || 1) >= 4).length, tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
         const pct = d.cards.length ? Math.round((known / d.cards.length) * 100) : 0;
-        return `<div class="card"><div class="row"><div class="grow"><h2 style="margin:0">${esc(d.name)}</h2>
+        return `<div class="card" data-deck-drop="${d.id}"><div class="row"><div class="grow drag-handle" draggable="true" data-drag-deck="${d.id}" title="Drag to move this deck"><h2 style="margin:0">⠿ ${esc(d.name)}</h2>
           <span class="muted">${esc(d.subject)} · ${d.cards.length} cards · <b>${due} due</b> · ${pct}% known well${tricky ? ` · <b>${tricky} tricky</b>` : ''}</span>
           <span class="bar"><span style="width:${pct}%" class="good"></span></span></div>
           <button class="btn" data-act="study" data-id="${d.id}" ${due ? '' : 'disabled'}>Study ${due}</button>
@@ -448,7 +442,8 @@ const views = {
           <details style="margin-top:10px" data-deck-open="${d.id}" ${cardsUI.open === d.id ? 'open' : ''}><summary>Add or see cards</summary>
             <form class="row deck-edit" data-id="${d.id}" style="margin-top:10px"><div class="grow"><input name="name" required value="${esc(d.name)}" aria-label="Deck name"></div>
               <div class="grow"><select name="subject" aria-label="Subject">${opts(SUBJECTS.map(x => [x, x]), d.subject)}</select></div>
-              <button class="btn ghost small" type="submit">Rename</button>
+              <div class="grow"><input name="group" list="group-list" value="${esc(d.group || '')}" placeholder="Group (optional), e.g. Paper 1" aria-label="Group"></div>
+              <button class="btn ghost small" type="submit">Save</button>
               <button class="btn ghost small" type="button" data-act="deck-export" data-id="${d.id}">⬇ Export for Anki (.txt)</button>
               <button class="btn ghost small" type="button" data-act="deck-del" data-id="${d.id}">Delete deck</button></form>
             <form class="stack add-card" data-id="${d.id}" style="margin-top:10px">
@@ -460,12 +455,13 @@ const views = {
               <div class="grow"><input name="topic" required placeholder="✨ Topic to make cards from, e.g. Mitosis"></div>
               <select name="count" style="width:auto">${opts([5, 10, 15].map(n => [n, n + ' cards']), 10)}</select>
               <button class="btn ghost" type="submit">Make cards</button></form>
-            ${d.cards.map(c => `<div class="task"><span>${c.img ? '🖼️ ' : ''}<b>${esc(c.front)}</b> — ${esc(c.back)}</span>
+            ${d.cards.map(c => `<div class="task drag-handle" draggable="true" data-drag-card="${c.id}" data-deck="${d.id}" title="Drag to reorder, or drop on another deck"><span>⠿ ${c.img ? '🖼️ ' : ''}<b>${esc(c.front)}</b> — ${esc(c.back)}</span>
               ${(c.lapses || 0) >= Logic.TRICKY ? '<span class="tag tag-bad">tricky</span>' : ''}<span class="tag">box ${c.box || 1}</span>
               <button class="btn ghost small" data-act="card-edit" data-deck="${d.id}" data-id="${c.id}" aria-label="Edit">✎</button>
               <button class="btn ghost small" data-act="card-del" data-deck="${d.id}" data-id="${c.id}" aria-label="Delete">✕</button></div>`).join('')}
           </details></div>`;
-      }).join('')}`;
+      }).join('')).join('')}
+      <datalist id="group-list">${[...new Set(state.decks.map(d => d.group).filter(Boolean))].map(g => `<option value="${esc(g)}">`).join('')}</datalist>`;
   },
 
   explain() {
@@ -498,6 +494,21 @@ const views = {
         <button class="btn small" data-act="redo-go">Redo them</button></div>` : ''}
       ${mockBar()}
       <div id="practice-out" class="${practiceUI.mockEnd ? 'mocking' : ''}">${practiceUI.data ? renderQuestions(practiceUI.data.questions, 'practice') : practiceUI.html || ''}</div>`;
+  },
+
+  mcq() {
+    const m = mcqUI, s = state.settings;
+    if (m.phase === 'test') return mcqTestView();
+    if (m.phase === 'done') return mcqDoneView();
+    const banked = Logic.mcqMatch(mcqPool(), { subject: s.subject, level: s.level, topic: '' }).length;
+    return `<h1>Multiple choice</h1>
+      <p class="lead">Exam-style multiple choice: calculations, data and close options, like the real papers. Not simple flashcard questions.</p>
+      <form id="mcq-form" class="card stack">${ctxFields()}
+        <div><label>Topic (optional: leave empty for a mix)</label><input name="topic" placeholder="e.g. Elasticity" value="${esc(m.topic || '')}"></div>
+        <div class="row"><label>Questions <select name="count">${opts([5, 10, 15, 20, 30].map(n => [n, n]), Number(m.count) || 10)}</select></label>
+        <label>Mode <select name="mode">${opts([['learn', 'Learn: see the answer after each question'], ['exam', 'Exam: timed, answers at the end']], m.mode || 'learn')}</select></label></div>
+        <button class="btn" type="submit">Start</button>
+        <p class="muted">${banked} built-in question${banked === 1 ? '' : 's'} for ${esc(s.subject)} (${esc(Logic.LEVEL_NAMES[s.level] || s.level)}). Questions you haven't seen come first. If there aren't enough, the AI writes more and saves them. AI questions can be wrong: check odd ones with your teacher.</p></form>`;
   },
 
   marker() {
@@ -600,6 +611,15 @@ const views = {
         ${s.provider === 'gemini' ? '<p class="muted">Gemini\'s free plan has daily limits. Google may use free-plan requests to improve its products, so don\'t send personal details. Google\'s terms may require you to be 18+: ask a parent to create the key if needed.</p>' : ''}
         ${s.provider === 'groq' ? '<p class="muted">Groq cannot read photos. Use it for explanations and questions only.</p>' : ''}
       </div>
+      <div class="card stack" id="timings"><h2 style="margin-top:0">Flashcard timings</h2>
+        <p>When each button sends a card back. These show on the buttons while you study.</p>
+        <form id="timing-form" class="stack">
+          <div class="row"><label>1 · "Didn't know" comes back <select name="again">${opts([[0, 'straight away (this session)'], [1, 'in 1 day'], [2, 'in 2 days'], [3, 'in 3 days']], state.timing.again)}</select></label></div>
+          <div class="row"><label>2 · "Hard" comes back in <input name="hard" type="number" min="0" max="30" value="${state.timing.hard}" style="width:80px"> days</label></div>
+          <div><label>3 · "Knew it" waits (days), getting longer each time you know it in a row</label>
+          <div class="row">${state.timing.boxes.map((n, i) => `<label>${['1st', '2nd', '3rd', '4th+'][i]} time <input name="b${i}" type="number" min="0" max="365" value="${n}" style="width:80px"></label>`).join('')}</div></div>
+          <div class="row"><button class="btn" type="submit">Save timings</button><button class="btn ghost" type="button" data-act="timing-reset">Reset to default</button></div>
+          <p class="muted">0 days = it comes back the same day. Not confident? Use shorter gaps.</p></form></div>
       <div class="card stack"><h2 style="margin-top:0">Reading comfort</h2>
         <div class="row"><div class="grow"><label>Font</label><select data-act-change="set" name="font">${opts(fonts, s.font)}</select></div>
         <div class="grow"><label>Background colour</label><select data-act-change="set" name="tint">${opts([['cream', 'Cream'], ['blue', 'Soft blue'], ['green', 'Soft green'], ['peach', 'Peach'], ['grey', 'Grey'], ['dark', 'Dark']], s.tint)}</select></div></div>
@@ -908,7 +928,101 @@ async function snap() {
 }
 
 // ---------- Actions ----------
+// ---------- Multiple choice ----------
+const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
+const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...state.mcqBank];
+const LETTERS = ['A', 'B', 'C', 'D'];
+function mcqTestView() {
+  const m = mcqUI, q = m.qs[m.i], pick = m.picks[m.i], learn = m.mode === 'learn', shown = learn && pick != null;
+  const opt = (o, j) => {
+    let cls = 'mcq-opt';
+    if (shown) cls += j === q.answer ? ' right' : j === pick ? ' wrong' : '';
+    else if (j === pick) cls += ' picked';
+    return `<button class="${cls}" data-act="mcq-pick" data-j="${j}" ${shown ? 'disabled' : ''} aria-pressed="${j === pick}"><b>${LETTERS[j]}</b> ${esc(o)}</button>`;
+  };
+  const last = m.i === m.qs.length - 1;
+  return `<h1>Multiple choice <span class="muted" style="font-size:.6em">Question ${m.i + 1} of ${m.qs.length}</span></h1>
+    ${learn ? '' : `<div class="card row"><span class="grow">⏱️ Time left: <b id="mcq-clock">${mcqClock()}</b></span><span class="muted">${m.picks.filter(x => x != null).length} of ${m.qs.length} answered</span></div>`}
+    <div class="card stack">${q.topic ? `<span class="tag">${esc(q.topic)}</span>` : ''}
+      ${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}
+      <p style="font-size:1.1em"><b>${esc(q.question)}</b> ${speakBtn}</p>
+      <div class="stack">${q.options.map(opt).join('')}</div>
+      ${shown ? `<div class="card ${pick === q.answer ? 'good-box' : 'bad-box'}"><b>${pick === q.answer ? '✅ Correct' : `❌ The answer is ${LETTERS[q.answer]}`}</b><p>${esc(q.why)}</p></div>` : ''}
+      <div class="row">${!learn && m.i ? '<button class="btn ghost" data-act="mcq-move" data-d="-1">← Back</button>' : ''}
+        ${learn && !shown ? '<span class="muted">Pick A, B, C or D (keys 1-4 work too).</span>'
+          : last ? '<button class="btn" data-act="mcq-finish">Finish and see my score</button>' : '<button class="btn" data-act="mcq-move" data-d="1">Next →</button>'}
+        <button class="btn ghost small" data-act="mcq-quit">Stop</button></div></div>`;
+}
+function mcqClock() {
+  const left = Math.max(0, Math.round((mcqUI.ends - Date.now()) / 1000));
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+}
+setInterval(() => {
+  if (current !== 'mcq' || mcqUI.phase !== 'test' || mcqUI.mode !== 'exam') return;
+  if (Date.now() >= mcqUI.ends) { toast("Time's up!"); actions['mcq-finish'](); return; }
+  const c = $('#mcq-clock'); if (c) c.textContent = mcqClock();
+}, 1000);
+function mcqDoneView() {
+  const m = mcqUI, right = m.qs.filter((q, i) => m.picks[i] === q.answer).length, pct = Math.round((right / m.qs.length) * 100);
+  return `<h1>Multiple choice: results</h1>
+    <div class="card"><h2 style="margin:0">${right} / ${m.qs.length} ${pctTag(pct)}</h2>
+      <p>${pct >= 80 ? 'Excellent work.' : pct >= 50 ? 'Good effort. Look at the ones you got wrong below.' : 'Keep going: read the explanations below, then try again.'}</p>
+      <div class="row"><button class="btn" data-act="mcq-new">New test</button>
+        <button class="btn ghost" data-act="mcq-again">Try these again</button>
+        ${right < m.qs.length ? '<button class="btn ghost" data-act="mcq-cards">🃏 Turn my mistakes into flashcards</button>' : ''}</div></div>
+    ${m.qs.map((q, i) => { const p = m.picks[i], ok = p === q.answer; return `<div class="card ${ok ? '' : 'bad-box'}">
+      <b>${ok ? '✅' : '❌'} ${i + 1}. ${esc(q.question)}</b>${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}
+      <p>Your answer: <b>${p == null ? 'none' : LETTERS[p] + ' ' + esc(q.options[p])}</b>${ok ? '' : `<br>Right answer: <b>${LETTERS[q.answer]} ${esc(q.options[q.answer])}</b>`}</p>
+      <p class="muted">${esc(q.why)}</p></div>`; }).join('')}`;
+}
+async function mcqStart(ctx, btn) {
+  const pool = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen);
+  let qs = pool.slice(0, ctx.count);
+  const need = ctx.count - qs.length;
+  if (need > 0) {
+    try {
+      const r = await askAI(Logic.PROMPTS.mcq(ctx.topic, ctx.subject, ctx.level, ctx.board, Math.min(need, 10)), { btn });
+      const fresh = Logic.cleanMCQ(r.questions, ctx);
+      state.mcqBank = [...state.mcqBank, ...fresh].slice(-500); save();
+      qs = [...qs, ...fresh];
+    } catch (e) {
+      if (!qs.length) { toast(e.message); return; }
+      toast(`Only ${qs.length} question${qs.length === 1 ? '' : 's'} available (${e.message})`);
+    }
+  }
+  if (!qs.length) { toast('No questions found. Try another topic or leave the topic empty.'); return; }
+  Object.assign(mcqUI, { phase: 'test', qs: qs.map(q => Logic.shuffleOptions(q)), i: 0, picks: [], ctx,
+    ends: Date.now() + Math.ceil(qs.length * (ctx.level === 'gcse' ? 1 : 1.25)) * 60000 });
+  render();
+}
+
 const actions = {
+  'mcq-pick': el => {
+    const m = mcqUI; if (m.mode === 'learn' && m.picks[m.i] != null) return;
+    m.picks[m.i] = Number(el.dataset.j); render();
+  },
+  'mcq-move': el => { const m = mcqUI; m.i = Math.max(0, Math.min(m.qs.length - 1, m.i + Number(el.dataset.d))); render(); },
+  'mcq-quit': () => { mcqUI.phase = 'setup'; render(); },
+  'mcq-finish': () => {
+    const m = mcqUI;
+    if (m.phase !== 'test') return;
+    const unanswered = m.qs.length - m.picks.filter(x => x != null).length;
+    if (unanswered && Date.now() < m.ends && !confirm(`${unanswered} question${unanswered === 1 ? ' is' : 's are'} not answered. Finish anyway?`)) return;
+    const right = m.qs.filter((q, i) => m.picks[i] === q.answer).length;
+    record(m.ctx.subject, m.ctx.topic || 'Multiple choice', (right / m.qs.length) * 100, 'mcq');
+    state.mcqSeen = [...new Set([...m.qs.map(q => q.id), ...state.mcqSeen])].slice(0, 2000); save();
+    m.phase = 'done'; render(); view.scrollTop = 0;
+  },
+  'mcq-new': () => { mcqUI.phase = 'setup'; render(); },
+  'mcq-again': () => { Object.assign(mcqUI, { phase: 'test', i: 0, picks: [], qs: mcqUI.qs.map(q => Logic.shuffleOptions(q)), ends: Date.now() + Math.ceil(mcqUI.qs.length * (mcqUI.ctx.level === 'gcse' ? 1 : 1.25)) * 60000 }); render(); },
+  'mcq-cards': () => {
+    const m = mcqUI, name = `Multiple choice mistakes: ${m.ctx.subject}`;
+    let deck = state.decks.find(d => d.name === name);
+    if (!deck) { deck = { id: uid(), name, subject: m.ctx.subject, cards: [] }; state.decks.push(deck); }
+    const wrong = m.qs.filter((q, i) => m.picks[i] !== q.answer);
+    for (const q of wrong) deck.cards.push({ id: uid(), front: (q.data ? q.data + '\n' : '') + q.question, back: `${q.options[q.answer]}. ${q.why}`, box: 1 });
+    save(); toast(`Added ${wrong.length} card${wrong.length === 1 ? '' : 's'} to "${name}"`);
+  },
   go: el => go(el.dataset.view),
   ext: el => window.api.openExternal(el.dataset.url),
   'weak-go': el => {
@@ -999,6 +1113,7 @@ const actions = {
       <div class="grow"><input name="front" required value="${esc(c.front)}" aria-label="Front"></div>
       <div class="grow"><input name="back" required value="${esc(c.back)}" aria-label="Back"></div>
       ${c.img ? '<label class="muted"><input type="checkbox" name="noimg"> Remove picture</label>' : ''}
+      ${state.decks.length > 1 ? `<label>Deck <select name="deck">${opts(state.decks.map(x => [x.id, x.name]), el.dataset.deck)}</select></label>` : ''}
       <button class="btn small" type="submit">Save</button></form>`;
   },
   'notes-cards': el => chooseImages(async imgs => {
@@ -1151,6 +1266,7 @@ const actions = {
     msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...markerUI.answer.map(url => ({ type: 'image_url', image_url: { url } }))];
     try {
       const r = await askAI(msgs, { btn: el });
+      if (Logic.tooUnclear(r)) { toast("The photo couldn't be read clearly. Take a new photo in good light, close up and in focus, or type your answer."); return; }
       markerUI.typed = str(r.transcription) || String(r.transcription || '');
       // Fill the box directly: render() would re-read the (still empty) form and wipe the text.
       const box = $('#mark-form [name=typed]');
@@ -1282,6 +1398,56 @@ view.addEventListener('change', e => {
 view.addEventListener('input', e => {
   if (e.target.id === 't-intent') timer.intention = e.target.value;
 });
+// ---------- Drag and drop: reorder decks and cards, move cards between decks, put decks in groups ----------
+function deckGroups() {
+  const groups = [...new Set(['', ...state.decks.map(d => d.group || '')])];
+  // Keep an empty "Not in a group" heading while groups exist, so decks can be dragged out of a group.
+  return groups.map(g => [g, state.decks.filter(d => (d.group || '') === g)]).filter(([g, ds]) => ds.length || g || groups.length > 1);
+}
+function moveCard(fromId, cardId, toId, beforeId) {
+  const from = state.decks.find(d => d.id === fromId), to = state.decks.find(d => d.id === toId);
+  const card = from?.cards.find(c => c.id === cardId);
+  if (!card || !to) return;
+  from.cards = from.cards.filter(c => c !== card);
+  to.cards = Logic.moveBefore(to.cards, card, to.cards.find(c => c.id === beforeId));
+}
+let dragging = null;
+const dropTarget = e => dragging?.type === 'card'
+  ? e.target.closest?.('[data-drag-card],[data-deck-drop]')
+  : e.target.closest?.('[data-deck-drop],[data-group-drop]');
+view.addEventListener('dragstart', e => {
+  const c = e.target.closest?.('[data-drag-card]'), d = e.target.closest?.('[data-drag-deck]');
+  dragging = c ? { type: 'card', id: c.dataset.dragCard, deck: c.dataset.deck } : d ? { type: 'deck', id: d.dataset.dragDeck } : null;
+  if (!dragging) return;
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragging.id);
+});
+view.addEventListener('dragover', e => {
+  const t = dropTarget(e); if (!t) return;
+  e.preventDefault();
+  document.querySelectorAll('.drop-over').forEach(x => x !== t && x.classList.remove('drop-over'));
+  t.classList.add('drop-over');
+});
+view.addEventListener('dragend', () => { dragging = null; document.querySelectorAll('.drop-over').forEach(x => x.classList.remove('drop-over')); });
+view.addEventListener('drop', e => {
+  const t = dropTarget(e); if (!t || !dragging) return;
+  e.preventDefault();
+  if (dragging.type === 'card') {
+    const toDeck = t.dataset.deck || t.dataset.deckDrop;
+    if (t.dataset.dragCard !== dragging.id) moveCard(dragging.deck, dragging.id, toDeck, t.dataset.dragCard || null);
+    cardsUI.open = toDeck;
+  } else {
+    const deck = state.decks.find(d => d.id === dragging.id);
+    if (t.dataset.deckDrop && t.dataset.deckDrop !== deck.id) {
+      const target = state.decks.find(d => d.id === t.dataset.deckDrop);
+      deck.group = target.group || '';
+      state.decks = Logic.moveBefore(state.decks, deck, target);
+    } else if ('groupDrop' in t.dataset) {
+      deck.group = t.dataset.groupDrop;
+      state.decks = Logic.moveBefore(state.decks, deck, null);
+    }
+  }
+  dragging = null; save(); render();
+});
 view.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, btn = f.querySelector('[type=submit]');
@@ -1298,14 +1464,18 @@ view.addEventListener('submit', async e => {
       question: d.question.trim(), case_study: d.case_study.trim(), mark_scheme: scheme, source: 'mine' });
     Object.assign(bankUI, { subject: d.subject, level: d.level, q: d.topic.trim(), maxMarks: 40 });
     save(); render(); toast('Saved to your bank');
+  } else if (f.id === 'mcq-form') {
+    const d = readForm(f);
+    Object.assign(mcqUI, { topic: d.topic.trim(), count: Number(d.count), mode: d.mode });
+    await mcqStart({ subject: d.subject, level: d.level, board: d.board, topic: d.topic.trim(), count: Number(d.count) }, btn);
   } else if (f.id === 'timing-form') {
     const d = Object.fromEntries(new FormData(f));
     const num = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
-    state.timing = { again: num(d.again, 2), hard: num(d.hard, 30), boxes: [0, 1, 2, 3].map(i => num(d['b' + i], 365)) };
+    state.timing = { again: num(d.again, 3), hard: num(d.hard, 30), boxes: [0, 1, 2, 3].map(i => num(d['b' + i], 365)) };
     save(); render(); toast('Timings saved');
   } else if (f.classList.contains('deck-edit')) {
     const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.id);
-    deck.name = d.name.trim() || deck.name; deck.subject = d.subject; cardsUI.open = deck.id; save(); render(); toast('Deck saved');
+    deck.name = d.name.trim() || deck.name; deck.subject = d.subject; deck.group = (d.group || '').trim().slice(0, 40); cardsUI.open = deck.id; save(); render(); toast('Deck saved');
   } else if (f.classList.contains('edit-card')) {
     const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.deck);
     deck.cards = deck.cards.map(c => {
@@ -1314,7 +1484,8 @@ view.addEventListener('submit', async e => {
       if (d.noimg) delete n.img;
       return n;
     });
-    cardsUI.open = deck.id; save(); render(); toast('Card saved');
+    if (d.deck && d.deck !== deck.id) moveCard(deck.id, f.dataset.id, d.deck, null);
+    cardsUI.open = d.deck || deck.id; save(); render(); toast('Card saved');
   } else if (f.id === 'deck-form') {
     const d = readForm(f); state.decks.push({ id: uid(), name: d.name.trim(), subject: d.subject, cards: [] }); save(); render();
   } else if (f.classList.contains('add-card')) {
@@ -1409,6 +1580,11 @@ document.addEventListener('keydown', e => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
   if (e.key === '?') { showHelp(); return; }
   if (current === 'focus' && e.code === 'Space') { e.preventDefault(); actions['t-toggle'](); }
+  if (current === 'mcq' && mcqUI.phase === 'test') {
+    const j = '1234'.indexOf(e.key) >= 0 ? '1234'.indexOf(e.key) : 'abcd'.indexOf(e.key.toLowerCase());
+    if (j >= 0 && e.key.length === 1) { e.preventDefault(); actions['mcq-pick']({ dataset: { j } }); return; }
+    if (e.key === 'Enter') { const b = $('[data-act="mcq-move"][data-d="1"],[data-act="mcq-finish"]'); if (b) { e.preventDefault(); b.click(); } return; }
+  }
   if (current === 'cards' && cardsUI.studying) {
     if ((e.key === 'u' || (e.ctrlKey && e.key === 'z')) && cardsUI.history.length) { e.preventDefault(); actions['card-undo'](); return; }
     if (!cardsUI.queue.length) return;

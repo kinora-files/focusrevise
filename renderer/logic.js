@@ -70,6 +70,17 @@ Reply with ONLY JSON: {"questions": [{"question": string, "marks": number, "type
  "mark_scheme": ["one creditworthy point per item, written like an official mark scheme, with (1) marks"],
  "model_answer": string}]}` },
     ],
+    mcq: (topic, subject, level, board, count) => [
+      { role: 'system', content: `You are a senior ${board} examiner who writes the multiple-choice sections of ${LEVEL_NAMES[level] || level} ${subject} papers.
+${STYLE}` },
+      { role: 'user', content: `Write ${count} original multiple-choice questions${topic ? ` on "${topic}"` : ''} for ${board} ${LEVEL_NAMES[level] || level} ${subject}, exactly like the multiple-choice questions in real ${board} papers.
+These are NOT flashcard or simple recall questions. Each question must make the student apply knowledge: a calculation from given figures, interpreting data or a described graph/table, applying a concept to a short scenario, or "Which of the following is correct?" with close options.
+Exactly 4 options and exactly one correct answer. The 3 wrong options must be plausible: base each on a common mistake (formula the wrong way round, wrong unit conversion, missed ratio or factor, a common misconception).
+Put any figures or scenario the question needs in "data" (max 60 words), else "".
+Work out every calculation yourself and check the correct option really is correct before you reply. Vary which position (0-3) holds the correct answer.
+"explanation": show the working or reasoning, then say why the tempting wrong options are wrong (max 60 words).
+Reply with ONLY JSON: {"questions": [{"topic": string, "data": string, "question": string, "options": [string, string, string, string], "answer": 0, "explanation": string}]}` },
+    ],
     flashcards: (topic, subject, level, count) => [
       { role: 'system', content: `You make accurate revision flashcards for UK ${LEVEL_NAMES[level] || level} ${subject}.\n${STYLE}` },
       { role: 'user', content: `Make ${count} flashcards on "${topic}". Front: a short question. Back: a short, exact answer (max 25 words).
@@ -95,8 +106,8 @@ Task: "${task}"
 Reply with ONLY JSON: {"steps": [string] (3-8 steps)}` },
     ],
     transcribe: () => [
-      { role: 'system', content: 'You transcribe handwritten exam answers exactly, word for word. Never correct spelling, grammar or science. Never add or improve anything. Keep line breaks. Write [?] for any word you cannot read.' },
-      { role: 'user', content: 'Transcribe the student answer in the photo(s). Reply with ONLY JSON: {"transcription": string, "unclear": ["words or lines you could not read"]}' },
+      { role: 'system', content: 'You transcribe handwritten exam answers exactly, word for word. Never correct spelling, grammar or science. Never add or improve anything. Keep line breaks. Write [?] for any word you cannot read. Never guess or invent words: if the photo is too blurry, dark or small to read most of it, set "readable" to false and leave "transcription" empty.' },
+      { role: 'user', content: 'Transcribe the student answer in the photo(s). Reply with ONLY JSON: {"readable": boolean, "transcription": string, "unclear": ["words or lines you could not read"]}' },
     ],
     mark: ({ subject, level, board, question, marks, type, bands, markScheme, caseStudy, hasCaseImages, hasSchemeImages, answer }) => {
       const L = LEVEL_NAMES[level] || level;
@@ -297,13 +308,54 @@ Reply with ONLY JSON:
     }).filter(Boolean);
   }
 
+  // A photo reading is no use if the AI said it couldn't read it, it is empty, or over a third of the words are [?].
+  function tooUnclear(r) {
+    const text = String(r?.transcription || '').trim();
+    if (r?.readable === false || !text) return true;
+    const words = text.split(/\s+/);
+    return words.filter(w => w.includes('[?]')).length / words.length > 1 / 3;
+  }
+
+  // ---------- Multiple choice ----------
+  const fromMCQ = (m, i) => ({ id: 'm' + i, subject: m.s, level: m.l, topic: m.t, data: m.c || '', question: m.q, options: m.o, answer: m.a, why: m.why, source: 'bank' });
+  // Check AI (or shared) multiple-choice questions: 4 different non-empty options, one valid answer.
+  function cleanMCQ(list, ctx = {}) {
+    const txt = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    return (Array.isArray(list) ? list : []).map(q => {
+      const options = Array.isArray(q?.options) ? q.options.map(o => txt(String(o ?? ''), 200)) : [];
+      const answer = Number(q?.answer);
+      if (!txt(q?.question, 600) || options.length !== 4 || options.some(o => !o) || new Set(options).size !== 4) return null;
+      if (!Number.isInteger(answer) || answer < 0 || answer > 3) return null;
+      return { id: 'q' + Math.random().toString(36).slice(2, 10), subject: ctx.subject || txt(q.subject, 40), level: ctx.level || txt(q.level, 10),
+        topic: txt(q.topic, 80) || ctx.topic || '', data: txt(q.data, 600), question: txt(q.question, 600), options, answer, why: txt(q.explanation || q.why, 800), source: 'ai' };
+    }).filter(Boolean);
+  }
+  function mcqMatch(list, { subject, level, topic }) {
+    const want = words(topic);
+    return list.filter(q => q.subject === subject && q.level === level
+      && (!want.length || words(`${q.topic} ${q.question}`).some(w => want.some(x => w.startsWith(x) || x.startsWith(w)))));
+  }
+  // Shuffle the options so the right answer is not always in the same place; keeps track of it.
+  function shuffleOptions(q, rnd = Math.random) {
+    const order = [0, 1, 2, 3].sort(() => rnd() - 0.5);
+    return { ...q, options: order.map(i => q.options[i]), answer: order.indexOf(q.answer) };
+  }
+
+  // Take item out of list and put it just before 'before' (or at the end). Returns a new array.
+  function moveBefore(list, item, before) {
+    const out = list.filter(x => x !== item);
+    const i = before && before !== item ? out.indexOf(before) : -1;
+    out.splice(i < 0 ? out.length : i, 0, item);
+    return out;
+  }
+
   // Questions the student hasn't seen yet come first (shuffled), then the seen ones.
   function unseenFirst(list, seen) {
     const s = new Set(seen || []);
     return [...list].sort(() => Math.random() - 0.5).sort((a, b) => s.has(a.id) - s.has(b.id));
   }
 
-  const api = { DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

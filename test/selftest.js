@@ -106,6 +106,25 @@ const A = require('../anki.js');
 const exp = [{ front: 'Tab\there', back: 'He said "hi"\nnext line' }, { front: 'plain', back: 'card' }];
 assert.deepStrictEqual(A.parseText(L.ankiText(exp), 'd')[0].cards, exp);
 // Unseen questions first
+// Multiple-choice bank: 4 different options and a valid answer each
+require('../renderer/mcq.js');
+const mcq = global.window.MCQ.map(L.fromMCQ);
+assert.ok(mcq.length >= 40);
+for (const q of mcq) assert.strictEqual(L.cleanMCQ([{ ...q, explanation: q.why }]).length, 1, 'bad MCQ: ' + q.question);
+assert.ok(new Set(mcq.map(q => q.answer)).size === 4, 'right answers should not all be in one position');
+assert.strictEqual(L.cleanMCQ([{ question: 'q', options: ['a', 'a', 'b', 'c'], answer: 0 }]).length, 0);
+assert.strictEqual(L.cleanMCQ([{ question: 'q', options: ['a', 'b', 'c', 'd'], answer: 4 }]).length, 0);
+assert.strictEqual(L.cleanMCQ([{ question: 'q', options: ['a', 'b', 'c'], answer: 0 }]).length, 0);
+for (let i = 0; i < 20; i++) { const q = L.shuffleOptions({ options: ['w', 'x', 'right', 'z'], answer: 2 }); assert.strictEqual(q.options[q.answer], 'right'); }
+assert.ok(L.mcqMatch(mcq, { subject: 'Economics', level: 'alevel', topic: 'elasticity' }).length >= 3);
+assert.ok(L.mcqMatch(mcq, { subject: 'Economics', level: 'alevel', topic: '' }).length >= 12);
+assert.deepStrictEqual(L.moveBefore(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b']);
+assert.deepStrictEqual(L.moveBefore(['a', 'b', 'c'], 'a', null), ['b', 'c', 'a']);
+assert.deepStrictEqual(L.moveBefore(['a', 'b'], 'x', 'b'), ['a', 'x', 'b']);
+assert.strictEqual(L.tooUnclear({ readable: false, transcription: 'x' }), true);
+assert.strictEqual(L.tooUnclear({ transcription: '' }), true);
+assert.strictEqual(L.tooUnclear({ transcription: 'The [?] [?]\n[?] goes' }), true);
+assert.strictEqual(L.tooUnclear({ readable: true, transcription: 'The villi have a [?] wall' }), false);
 for (let i = 0; i < 5; i++) assert.strictEqual(L.unseenFirst([{ id: 'a' }, { id: 'b' }, { id: 'c' }], ['a', 'b'])[0].id, 'c');
 // Shared question files: bad entries dropped, fields trimmed
 const cq = L.cleanQuestions([
