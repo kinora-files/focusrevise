@@ -62,7 +62,16 @@ function openSafe(url) {
   if (/^https:\/\//i.test(url)) shell.openExternal(url);
 }
 
+// One copy at a time: opening it again (or the reopen after an update) focuses the open window.
+const firstCopy = app.requestSingleInstanceLock();
+if (!firstCopy) app.quit();
+app.on('second-instance', () => {
+  const w = BrowserWindow.getAllWindows()[0];
+  if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
+});
+
 app.whenReady().then(() => {
+  if (!firstCopy) return;
   fs.mkdirSync(libraryDir(), { recursive: true });
   // Camera for photographing answers and timer notifications; deny everything else.
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media' || perm === 'notifications'));
