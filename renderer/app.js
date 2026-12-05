@@ -1,4 +1,4 @@
-/* global Logic, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ */
+/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ */
 'use strict';
 
 // ---------- State (saved in a file on this PC; older versions used localStorage) ----------
@@ -20,6 +20,8 @@ const hooks = { render: [], tick: [], key: [] };
 const slots = {};
 const slot = name => (slots[name] || []).map(f => { try { return f() || ''; } catch (e) { console.error(e); return ''; } }).join('');
 let state = load();
+// v1.7: typed flashcard answers with a match score are on by default (once; the student can turn them off).
+if (!state.settings.typeOn17) Object.assign(state.settings, { cardType: true, typeOn17: true });
 function load(text) {
   try {
     const s = JSON.parse(text ?? window.api?.store?.load() ?? localStorage.getItem(KEY));
@@ -765,7 +767,7 @@ const views = {
 };
 
 // ---------- Sub-state for views ----------
-const cardsUI = { studying: null, queue: [], flipped: false, cram: false, history: [], typed: '', open: null };
+const cardsUI = { studying: null, queue: [], flipped: false, cram: false, history: [], typed: '', open: null, ai: null };
 const explainUI = { topic: '', html: '', data: null, ctx: null };
 const practiceUI = { topic: '', html: '', data: null, ctx: null };
 const markerUI = { topic: '', question: '', marks: '', qtype: 'auto', bands: '', caseText: '', scheme: '', typed: '', answer: [], caseImg: [], schemeImg: [], html: '', camKey: null, stream: null };
@@ -842,8 +844,8 @@ function studyView() {
       <div class="row"><button class="btn" data-act="study-exit">Back to decks</button>${undo}</div></div>`;
   }
   const [q, a] = cardSides(card);
-  const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const typed = cardsUI.typed.trim(), right = typed && (norm(typed) === norm(a) || (norm(typed).length > 3 && norm(a).includes(norm(typed))));
+  const typed = cardsUI.typed.trim(), pct = typed ? Logic3.answerScore(typed, a) : 0, ai = cardsUI.ai?.id === card.id ? cardsUI.ai : null;
+  const shownPct = ai && Number.isFinite(ai.score) ? ai.score : pct, tip = shownPct >= 80 ? 'Knew it' : shownPct >= 40 ? 'Hard' : "Didn't know";
   const typeBox = state.settings.cardType && !cardsUI.flipped
     ? `<div class="row"><div class="grow"><input id="type-ans" placeholder="Type your answer, then press Enter" value="${esc(cardsUI.typed)}" aria-label="Your answer"></div></div>` : '';
   const tricky = (card.lapses || 0) >= Logic.TRICKY && !cardsUI.flipped
@@ -852,7 +854,7 @@ function studyView() {
     <p class="lead">${cardsUI.queue.length} left. Click the card or press Space to flip.</p>
     <div class="card flash" data-act="flip"><div>${card.img && /^data:image\//.test(card.img) ? `<img class="card-img" src="${esc(card.img)}" alt="">` : ''}${cardsUI.flipped
       ? `<div class="muted">${esc(q)}</div><div class="back" style="margin-top:12px">${esc(a)}</div>
-         ${state.settings.cardType ? `<div class="muted" style="margin-top:12px">You typed: ${typed ? `${esc(typed)} ${right ? '✅' : '— compare with the answer'}` : '(nothing)'}</div>` : ''}`
+         ${state.settings.cardType ? typedResult(typed, shownPct, ai, tip) : ''}`
       : `<div>${esc(q)}</div>`}</div></div>
     ${tricky}${typeBox}
     ${listen.on ? `<div class="card good-box row"><b class="grow">🎧 Listening, hands-free. Each card is read, then its answer.</b>
@@ -862,8 +864,14 @@ function studyView() {
          <button class="btn good" data-act="grade" data-g="good">3 · Knew it <small>(${cardsUI.cram ? 'next' : when(card, 'good')})</small></button>`
       : '<button class="btn" data-act="flip">Show answer</button>'}
       <button class="btn ghost small" data-act="say-card">🔊 Read aloud</button>${undo}
+      <button class="btn ghost small" data-act="card-type" aria-pressed="${!!state.settings.cardType}">⌨️ Type answers: ${state.settings.cardType ? 'on' : 'off'}</button>
       <div class="grow"></div><button class="btn ghost small" data-act="study-exit">Stop</button></div>`}`;
 }
+// After flipping a typed card: how much of the answer it matched (offline), or the AI's mark if asked for.
+const typedResult = (typed, pct, ai, tip) => typed ? `<div class="typed-res" style="margin-top:12px"><div class="muted">You typed: ${esc(typed)}</div>
+  <p style="margin:6px 0"><b>${pct}%</b> ${ai ? 'AI mark' : 'match with the answer'} ${pct >= 80 ? '✅' : pct >= 40 ? '🟡' : '❌'} · suggested: <b>${tip}</b></p>
+  <span class="bar"><span style="width:${pct}%" class="${pct >= 80 ? 'good' : pct >= 40 ? 'warn' : 'bad'}"></span></span>
+  ${ai?.feedback ? `<p class="muted" style="margin:6px 0 0">${esc(ai.feedback)}</p>` : `<button class="btn ghost small" data-act="card-ai" style="margin-top:6px">🤖 How well do I know it? (AI)</button>`}</div>` : '<div class="muted" style="margin-top:12px">You typed nothing.</div>';
 // Question and answer sides, swapped when "show the answer side first" is on. Gap cards always show the gap first.
 const cardSides = c => (Logic.isCloze(c.front) ? Logic.clozeSides(c.front, c.back) : state.settings.cardReverse ? [c.back, c.front] : [c.front, c.back]);
 
@@ -1303,7 +1311,19 @@ const actions = {
       if (Logic.isDue(updated)) cardsUI.queue.push(updated); // due today: see it again this session
     }
     cardsUI.history = [...cardsUI.history.slice(-19), before];
-    cardsUI.flipped = false; cardsUI.typed = ''; logActivity(); render();
+    cardsUI.flipped = false; cardsUI.typed = ''; cardsUI.ai = null; logActivity(); render();
+  },
+  'card-type': () => { state.settings.cardType = !state.settings.cardType; save(); render(); if (state.settings.cardType) $('#type-ans')?.focus(); },
+  'card-ai': async el => {
+    const card = cardsUI.queue[0]; if (!card) return;
+    const [q, a] = cardSides(card);
+    try {
+      const r = await askAI([{ role: 'system', content: 'You mark a UK GCSE/A-level student\'s flashcard answer. Judge the meaning, not the exact words: a correct idea in their own words scores high. Ignore spelling. Be kind and brief (under 25 words of feedback). Reply as JSON: {"score": 0-100 for how well they know and can convey the idea, "feedback": "what was right and what was missing"}' },
+        { role: 'user', content: `Card: ${q}
+Correct answer: ${a}
+Student typed: ${cardsUI.typed.slice(0, 2000)}` }], { btn: el, light: true });
+      cardsUI.ai = { id: card.id, score: Math.max(0, Math.min(100, Math.round(Number(r.score)))), feedback: str(r.feedback || '') }; render();
+    } catch (e) { toast(e.message); }
   },
   'card-undo': () => {
     const h = cardsUI.history.pop(); if (!h) return;

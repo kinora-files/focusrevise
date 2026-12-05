@@ -1,5 +1,5 @@
 /* global state, save, render, toast, esc, opts, actions, changeActions, views, slots, hooks, current, go, Logic, Logic2, askAI, aiError, speak:writable,
-   explainUI, markerUI, allBank, todayStr, uid, record, logActivity, ctxFields, readForm, $, view, str, renderMath, searchUI, LEVELS, SUBJECTS */
+   explainUI, markerUI, Logic3, allBank, todayStr, uid, record, logActivity, ctxFields, readForm, $, view, str, renderMath, searchUI, LEVELS, SUBJECTS */
 'use strict';
 // v1.5 AI features: voice tutor, natural offline voices, offline speech-to-text, answers checked with web sources, Ask my notes,
 // search by meaning, cut out a question from the screen, step-by-step method marks, YouTube notes, audio lessons,
@@ -175,63 +175,65 @@
     return false;
   });
 
-  // ---------- Brain dump ----------
-  const dump = { topic: '', end: 0, text: '', result: null, ctx: null };
-  views.dump = () => `<h1>🧠 Brain dump</h1>
-    <p class="lead">Write (or say) everything you know about a topic in 5 minutes, without looking. Then see what you remembered and what you missed. Remembering is what makes it stick.</p>
-    ${dump.end ? `<div class="card stack"><div class="row"><h2 class="grow" style="margin:0">${esc(dump.topic)}</h2><b id="dump-left"></b></div>
+  // ---------- Notes and brain dump (one page) ----------
+  // Notes are typed here (or on the phone app, kept in step by Sync) or added from PDF/text files.
+  // A brain dump is checked against the notes you pick, not the AI's own knowledge.
+  S.noteTomb ||= [];
+  const dump = { topic: '', end: 0, text: '', result: null, ctx: null, notes: '', names: [] };
+  const notesUI = { q: '', answer: null, hits: [], sel: new Set(), edit: null, filter: '' };
+  const noteText = n => (n.typed ? n.text : n.pages.join('\n\n')) || '';
+  const touch = n => { n.updated = Date.now(); n.pages = [n.text]; n.chunks = Logic2.chunkPages(n.pages); };
+  views.dump = () => views.notes();
+  const editor = n => `<form id="note-edit" class="card stack" data-id="${esc(n.id)}"><div class="row">
+      <div class="grow"><label>Title</label><input name="name" required value="${esc(n.name)}" placeholder="e.g. Elasticity"></div>
+      <div><label>Subject</label><select name="subject">${opts(SUBJECTS.map(x => [x, x]), n.subject || S.settings.subject)}</select></div></div>
+    <label>Notes</label><textarea name="text" rows="14" placeholder="Type your notes. Short lines are fine.">${esc(n.text)}</textarea>
+    <div class="row"><button class="btn" type="submit">💾 Save</button><button class="btn ghost small" type="button" data-act="dictate" data-target="#note-edit textarea">🎤 Say it</button>
+      <div class="grow"></div><button class="btn ghost small" type="button" data-act="note-cancel">Cancel</button></div></form>`;
+  const dumpCard = () => dump.end ? `<div class="card stack" id="dump-card"><div class="row"><h2 class="grow" style="margin:0">🧠 ${esc(dump.topic)}</h2><b id="dump-left"></b></div>
+      <p class="muted">Checked against: ${esc(dump.names.join(', '))}. Don't look at them now!</p>
       <textarea id="dump-text" rows="12" placeholder="Everything you remember: key words, facts, examples, diagrams in words…">${esc(dump.text)}</textarea>
-      <div class="row"><button class="btn" data-act="dump-check">✔ Check what I remembered</button><button class="btn ghost small" data-act="dictate" data-target="#dump-text">🎤 Say it</button></div></div>`
-    : `<form id="dump-form" class="card stack">${ctxFields()}<div><label>Topic</label><input name="topic" required value="${esc(dump.topic)}" placeholder="e.g. The heart"></div>
-      <button class="btn" type="submit">⏱ Start 5 minutes</button></form>`}
-    <div id="dump-out">${dump.result ? dumpResult() : ''}</div>`;
+      <div class="row"><button class="btn" data-act="dump-check">✔ Check against my notes</button><button class="btn ghost small" data-act="dictate" data-target="#dump-text">🎤 Say it</button>
+        <div class="grow"></div><button class="btn ghost small" data-act="dump-stop">Stop</button></div></div>`
+    : `<form id="dump-form" class="card stack"><h3 style="margin:0">🧠 Brain dump from my notes</h3>
+      <p class="muted" style="margin:0">${notesUI.sel.size ? `Using the ${notesUI.sel.size} note${notesUI.sel.size === 1 ? '' : 's'} you ticked.` : 'Tick notes above, or leave them all unticked to use the parts of your notes about this topic.'} You get 5 minutes to write everything you remember, then it shows what you missed from your notes.</p>
+      ${ctxFields()}<div><label>Topic</label><input name="topic" value="${esc(dump.topic)}" placeholder="e.g. Price elasticity of demand (optional if you ticked notes)"></div>
+      <button class="btn" type="submit">⏱ Start 5 minutes</button></form>`;
   const dumpResult = () => {
     const r = dump.result;
-    return `<div class="card"><h2 style="margin-top:0">You remembered ${r.score ?? '?'}% of the key points ${Number.isFinite(r.score) ? '' : ''}</h2>
-      <h3>✅ You remembered</h3><ul>${(r.covered || []).map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>
-      <h3>❌ You missed</h3><ul>${(r.missed || []).map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>
-      ${(r.wrong || []).length ? `<h3>⚠️ Check these (they look wrong)</h3><ul>${r.wrong.map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>` : ''}
+    return `<div class="card"><h2 style="margin-top:0">You remembered ${r.score ?? '?'}% of the key points in your notes</h2>${r.offline ? '<p class="muted">Checked on this device by matching key words (AI was not available).</p>' : ''}
+      <h3>✅ You remembered</h3><ul>${(r.covered || []).map(x => `<li>${esc(str(x))}</li>`).join('') || '<li>Nothing yet: that\'s fine, try again.</li>'}</ul>
+      <h3>❌ You missed</h3><ul>${(r.missed || []).map(x => `<li>${esc(str(x))}</li>`).join('') || '<li>Nothing. Great work!</li>'}</ul>
+      ${(r.wrong || []).length ? `<h3>⚠️ Check these (they don't match your notes)</h3><ul>${r.wrong.map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>` : ''}
       <div class="row"><button class="btn ghost" data-act="dump-cards">🃏 Make flashcards for what I missed</button><button class="btn ghost" data-act="dump-again">Try again</button></div></div>`;
+  };
+  views.notes = () => {
+    if (notesUI.edit) return `<h1>📒 ${notesUI.edit.name ? 'Edit note' : 'New note'}</h1>${editor(notesUI.edit)}`;
+    const shown = S.notes.filter(n => !notesUI.filter || `${n.name} ${n.subject || ''}`.toLowerCase().includes(notesUI.filter.toLowerCase()));
+    return `<h1>📒 Notes and brain dump</h1>
+    <p class="lead">Write notes here or on your phone. Tick some notes, then do a brain dump: it is checked against your own notes.</p>
+    <div class="card row"><button class="btn" data-act="note-new">✏️ New note</button><button class="btn ghost" data-act="notes-add">➕ Add a PDF or text file</button>
+      ${window.api?.syncInfo || window.FR_MOBILE ? '<button class="btn ghost" data-act="go" data-view="settings" title="Phone app sync">📱 Phone sync</button>' : ''}
+      <div class="grow"></div>${S.notes.length > 6 ? `<input data-act-change="note-filter" value="${esc(notesUI.filter)}" placeholder="Find a note…" style="width:180px" aria-label="Find a note">` : ''}</div>
+    ${S.notes.length ? `<div class="card">${shown.map(n => `<div class="task"><label class="grow"><input type="checkbox" data-act-change="note-sel" data-id="${esc(n.id)}" ${notesUI.sel.has(n.id) ? 'checked' : ''}>
+        ${n.typed ? '✏️' : '📄'} ${esc(n.name)} <span class="muted">· ${esc(n.subject || '')}${n.typed ? ` · ${noteText(n).split(/\s+/).filter(Boolean).length} words` : ` · ${n.pages.length} page${n.pages.length === 1 ? '' : 's'}`}</span></label>
+        ${n.typed ? `<button class="btn ghost small" data-act="note-open" data-id="${esc(n.id)}">Edit</button>` : ''}
+        <button class="btn ghost small" data-act="notes-del" data-id="${esc(n.id)}" aria-label="Delete ${esc(n.name)}">✕</button></div>`).join('')}
+        ${notesUI.sel.size ? `<p class="muted">${notesUI.sel.size} ticked · <button class="link" data-act="note-unsel">Untick all</button></p>` : ''}</div>`
+      : '<div class="card"><p>No notes yet. Press <b>New note</b> to write one.</p></div>'}
+    ${S.notes.length ? dumpCard() : ''}
+    <div id="dump-out">${dump.result ? dumpResult() : ''}</div>
+    ${S.notes.length ? `<form id="notes-form" class="card stack"><label>Ask your notes</label><div class="row"><div class="grow"><input name="q" required value="${esc(notesUI.q)}" placeholder="e.g. What are the stages of mitosis?"></div>
+        <button class="btn" type="submit">Ask</button></div>
+        <label><input type="checkbox" name="offline"> Just show the matching parts (no AI)</label></form>` : ''}
+    <div id="notes-out">${notesUI.answer ? `<div class="card"><div class="row"><h3 class="grow" style="margin:0">Answer</h3><button class="btn ghost small" data-act="speak">🔊 Read aloud</button></div><p style="white-space:pre-wrap">${esc(notesUI.answer)}</p></div>` : ''}
+      ${notesUI.hits.length ? `<h3>From your notes</h3>${notesUI.hits.map((h, i) => `<details class="card" ${i ? '' : 'open'}><summary>[${i + 1}] ${esc(h.name)}, page ${h.page}</summary><p>${esc(h.text)}</p></details>`).join('')}` : ''}</div>`;
   };
   setInterval(() => {
     if (!dump.end) return;
     const left = Math.round((dump.end - Date.now()) / 1000), el = $('#dump-left');
     if (el) el.textContent = left > 0 ? `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : "⏱ Time's up: check it when ready";
   }, 1000);
-  Object.assign(actions, {
-    'dump-check': async el => {
-      dump.text = $('#dump-text').value.trim();
-      if (dump.text.length < 10) { toast('Write a little more first.'); return; }
-      const c = dump.ctx;
-      try {
-        dump.result = await askAI([{ role: 'system', content: `You are a strict but kind UK examiner. ${STYLE}` },
-          { role: 'user', content: `Topic: ${dump.topic} (${c.subject}, ${lvl(c.level)}, ${c.board}). List the 8-12 most important points a student must know for the exam on this topic, then compare with what the student remembered (below). Reply as JSON: {"covered": [points they got], "missed": [important points they missed, each a short fact], "wrong": [anything they wrote that is wrong, with the correct version], "score": percent of the key points covered}.\n\nStudent's brain dump:\n"""${dump.text.slice(0, 6000)}"""` }], { btn: el });
-        record(c.subject, dump.topic, Number(dump.result.score) || 0, 'dump');
-        dump.end = 0; render();
-      } catch (e) { $('#dump-out').innerHTML = aiError(e); }
-    },
-    'dump-cards': () => {
-      const missed = (dump.result?.missed || []).map(str).filter(Boolean);
-      const deck = { id: uid(), name: `Brain dump: ${dump.topic}`.slice(0, 60), subject: dump.ctx.subject, cards: missed.map(m => ({ id: uid(), front: `${dump.topic}: what's the key point about "${m.split(/\s+/).slice(0, 4).join(' ')}…"?`, back: m, box: 1 })) };
-      S.decks.push(deck); save(); toast(`${deck.cards.length} cards added to "${deck.name}".`);
-    },
-    'dump-again': () => { Object.assign(dump, { result: null, text: '', end: Date.now() + 300000 }); render(); },
-  });
-  view.addEventListener('input', e => { if (e.target.id === 'dump-text') dump.text = e.target.value; });
-
-  // ---------- My notes: import PDFs, ask questions, answers point to the page ----------
-  const notesUI = { q: '', answer: null, hits: [] };
-  views.notes = () => `<h1>📒 My notes</h1>
-    <p class="lead">Add your class notes or revision guides (PDF or text). Then ask questions: answers come from your notes, with the page to look at.</p>
-    <div class="card row"><button class="btn" data-act="notes-add">➕ Add notes (PDF or text)</button>
-      <span class="muted grow">Read on this PC. Scanned PDFs (photos of pages) have no text to read: use "Mark my answer → Read my handwriting" for those.</span></div>
-    ${S.notes.length ? `<div class="card">${S.notes.map(n => `<div class="task"><span class="grow">📄 ${esc(n.name)} <span class="muted">· ${n.pages.length} page${n.pages.length === 1 ? '' : 's'}</span></span>
-        <button class="btn ghost small" data-act="notes-del" data-id="${n.id}" aria-label="Remove">✕</button></div>`).join('')}</div>
-      <form id="notes-form" class="card stack"><label>Ask your notes</label><div class="row"><div class="grow"><input name="q" required value="${esc(notesUI.q)}" placeholder="e.g. What are the stages of mitosis?"></div>
-        <button class="btn" type="submit">Ask</button></div>
-        <label><input type="checkbox" name="offline"> Just show the matching parts (no AI)</label></form>` : ''}
-    <div id="notes-out">${notesUI.answer ? `<div class="card"><div class="row"><h3 class="grow" style="margin:0">Answer</h3><button class="btn ghost small" data-act="speak">🔊 Read aloud</button></div><p style="white-space:pre-wrap">${esc(notesUI.answer)}</p></div>` : ''}
-      ${notesUI.hits.length ? `<h3>From your notes</h3>${notesUI.hits.map((h, i) => `<details class="card" ${i ? '' : 'open'}><summary>[${i + 1}] ${esc(h.name)}, page ${h.page}</summary><p>${esc(h.text)}</p></details>`).join('')}` : ''}</div>`;
   const allChunks = () => S.notes.flatMap(n => (n.chunks || []).map(c => ({ ...c, name: n.name })));
   async function findChunks(q, top = 5) {
     const chunks = allChunks();
@@ -244,7 +246,44 @@
     }
     return hits.slice(0, top);
   }
+  async function startDump(d) {
+    const picked = S.notes.filter(n => notesUI.sel.has(n.id));
+    let text, names;
+    if (picked.length) { text = picked.map(n => `## ${n.name}\n${noteText(n)}`).join('\n\n'); names = picked.map(n => n.name); }
+    else {
+      if (!d.topic.trim()) { toast('Tick some notes, or type a topic.'); return; }
+      const hits = await findChunks(d.topic, 8);
+      if (!hits.length) { toast("Your notes don't seem to cover that topic. Tick the notes to use instead."); return; }
+      text = hits.map(h => h.text).join('\n'); names = [...new Set(hits.map(h => h.name))];
+    }
+    Object.assign(dump, { topic: d.topic.trim() || names.join(', ').slice(0, 80), ctx: d, end: Date.now() + 300000, text: '', result: null, notes: text.slice(0, 14000), names });
+    render(); $('#dump-text')?.focus();
+  }
   Object.assign(actions, {
+    'dump-check': async el => {
+      dump.text = $('#dump-text').value.trim();
+      if (dump.text.length < 10) { toast('Write a little more first.'); return; }
+      const c = dump.ctx;
+      try {
+        dump.result = await askAI([{ role: 'system', content: `You are a strict but kind UK examiner. Use ONLY the student's own notes as the answer key: never add facts that are not in the notes. ${STYLE}` },
+          { role: 'user', content: `Topic: ${dump.topic} (${c.subject}, ${lvl(c.level)}). From the NOTES below, list the 8-12 most important points (each one short, in the notes' own words where possible). Then compare them with the student's brain dump. Reply as JSON: {"covered": [key points they remembered], "missed": [key points from the notes they missed], "wrong": [anything in the brain dump that contradicts the notes, with what the notes say], "score": percent of the key points covered}.\n\nNOTES:\n"""${dump.notes}"""\n\nBRAIN DUMP:\n"""${dump.text.slice(0, 6000)}"""` }], { btn: el });
+      } catch (e) {
+        dump.result = { ...Logic3.dumpCheck(dump.notes, dump.text), offline: true };
+      }
+      record(c.subject, dump.topic, Number(dump.result.score) || 0, 'dump');
+      dump.end = 0; render();
+    },
+    'dump-stop': () => { dump.end = 0; render(); },
+    'dump-cards': () => {
+      const missed = (dump.result?.missed || []).map(str).filter(Boolean);
+      const deck = { id: uid(), name: `Brain dump: ${dump.topic}`.slice(0, 60), subject: dump.ctx.subject, cards: missed.map(m => ({ id: uid(), front: `${dump.topic}: what's the key point about "${m.split(/\s+/).slice(0, 4).join(' ')}…"?`, back: m, box: 1 })) };
+      S.decks.push(deck); save(); toast(`${deck.cards.length} cards added to "${deck.name}".`);
+    },
+    'dump-again': () => { Object.assign(dump, { result: null, text: '', end: Date.now() + 300000 }); render(); },
+    'note-new': () => { notesUI.edit = { id: uid(), name: '', text: '', subject: S.settings.subject, typed: true, isNew: true }; render(); $('#note-edit input')?.focus(); },
+    'note-open': el => { const n = S.notes.find(x => x.id === el.dataset.id); if (n) { notesUI.edit = { ...n }; render(); } },
+    'note-cancel': () => { notesUI.edit = null; render(); },
+    'note-unsel': () => { notesUI.sel.clear(); render(); },
     'notes-add': async () => {
       const r = await window.api.notesPick();
       if (!r.ok) { toast(r.error); return; }
@@ -252,12 +291,44 @@
         if (f.error) { toast(`${f.name}: ${f.error}`); continue; }
         const pages = f.pages.map(p => String(p).replace(/\s+/g, ' ').trim());
         if (!pages.join('').trim()) { toast(`${f.name} has no text (it may be scanned).`); continue; }
-        S.notes.push({ id: uid(), name: f.name, pages: pages.map(p => p.slice(0, 20000)), chunks: Logic2.chunkPages(pages) });
+        S.notes.push({ id: uid(), name: f.name, subject: S.settings.subject, pages: pages.map(p => p.slice(0, 20000)), chunks: Logic2.chunkPages(pages) });
       }
       save(); render();
     },
-    'notes-del': el => { S.notes = S.notes.filter(n => n.id !== el.dataset.id); save(); render(); },
+    'notes-del': el => {
+      const n = S.notes.find(x => x.id === el.dataset.id);
+      if (!n || !confirm(`Delete "${n.name}"?`)) return;
+      S.notes = S.notes.filter(x => x.id !== n.id); notesUI.sel.delete(n.id);
+      if (n.typed) S.noteTomb = [...S.noteTomb.filter(t => t.id !== n.id), { id: n.id, deleted: true, updated: Date.now() }].slice(-500);
+      save(); render(); window.noteSync?.();
+    },
   });
+  Object.assign(changeActions, {
+    'note-sel': el => { if (el.checked) notesUI.sel.add(el.dataset.id); else notesUI.sel.delete(el.dataset.id); render(); },
+    'note-filter': el => { notesUI.filter = el.value; render(); },
+  });
+  view.addEventListener('input', e => { if (e.target.id === 'dump-text') dump.text = e.target.value; });
+  view.addEventListener('submit', e => {
+    if (e.target.id !== 'note-edit') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const d = Object.fromEntries(new FormData(e.target)), n = { ...notesUI.edit, name: d.name.trim().slice(0, 120), subject: d.subject, text: d.text.slice(0, 100000), typed: true };
+    delete n.isNew; touch(n);
+    S.notes = S.notes.some(x => x.id === n.id) ? S.notes.map(x => (x.id === n.id ? n : x)) : [n, ...S.notes];
+    notesUI.edit = null; save(); render(); toast('Note saved.'); window.noteSync?.();
+  }, true);
+  // Notes typed on the phone arrive here (see sync in desk.js / the phone app).
+  window.noteMerge = incoming => {
+    const typed = S.notes.filter(n => n.typed).map(n => ({ id: n.id, name: n.name, subject: n.subject, text: n.text, updated: n.updated || 0 }));
+    const merged = Logic3.mergeNotes([...typed, ...S.noteTomb], incoming);
+    const live = merged.filter(n => !n.deleted), dead = merged.filter(n => n.deleted);
+    const files = S.notes.filter(n => !n.typed && !dead.some(t => t.id === n.id));
+    const byId = new Map(S.notes.map(n => [n.id, n]));
+    S.notes = [...live.map(n => { const o = byId.get(n.id); if (o && o.updated === n.updated) return o; const x = { ...n, typed: true }; x.pages = [x.text]; x.chunks = Logic2.chunkPages(x.pages); return x; }), ...files];
+    S.noteTomb = dead.slice(-500);
+    save(); if (current === 'notes' && !notesUI.edit) render();
+    return merged;
+  };
+
   view.addEventListener('submit', async e => {
     const f = e.target;
     if (!['notes-form', 'tutor-form', 'dump-form', 'yt-form'].includes(f.id)) return;
@@ -286,7 +357,7 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
         await tutorSay(first);
       } catch (err) { tutor.msgs = []; tutor.state = 'idle'; render(); toast(err.message); }
     } else if (f.id === 'dump-form') {
-      const d = readForm(f); Object.assign(dump, { topic: d.topic.trim(), ctx: d, end: Date.now() + 300000, text: '', result: null }); render(); $('#dump-text')?.focus();
+      await startDump(readForm(f));
     } else if (f.id === 'yt-form') {
       await ytLearn(new FormData(f).get('url'), btn);
     }

@@ -309,7 +309,42 @@
       .filter(x => x.n >= 3).sort((a, b) => b.rate - a.rate || b.n - a.n);
   }
 
-  const api = { atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
+  // ---------- How well a typed answer matches (offline, no AI) ----------
+  const STOP = new Set('a an the of to in on at for and or but is are was were be been it its this that these those with by as from into than then so which who what when where why how do does did can could will would should may might there their they them he she his her we our you your i not no'.split(' '));
+  const stem = w => w.replace(/(ies)$/, 'y').replace(/(ing|ed|es|ly|s)$/, '');
+  const keyWords = s => String(s || '').toLowerCase().replace(/[^a-z0-9.%\s-]+/g, ' ').split(/[\s-]+/).map(w => w.replace(/\.$/, '')).filter(w => w && !STOP.has(w)).map(w => (/^\d/.test(w) ? w : stem(w))).filter(w => w.length > 1 || /\d/.test(w));
+  function near(a, b) {
+    if (a === b) return true;
+    if (/\d/.test(a) || /\d/.test(b) || Math.min(a.length, b.length) < 4) return false;
+    if (a.slice(0, 5) === b.slice(0, 5) && Math.min(a.length, b.length) >= 5) return true;
+    if (Math.abs(a.length - b.length) > 1) return false; // one typo allowed
+    let i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++edits > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+    return edits + (a.length - i) + (b.length - j) <= 1;
+  }
+  // Percent of the answer's key words that the student's text contains (spelling slips allowed).
+  function answerScore(typed, answer) {
+    const want = [...new Set(keyWords(answer))], got = keyWords(typed);
+    if (!want.length) return String(typed).trim().toLowerCase() === String(answer).trim().toLowerCase() ? 100 : 0;
+    const hit = want.filter(w => got.some(g => near(g, w)));
+    return Math.round((hit.length / want.length) * 100);
+  }
+  // Offline brain dump check: the key sentences of the notes, and which ones the dump covers.
+  function dumpCheck(notes, dump, max = 15) {
+    const sents = String(notes).split(/(?<=[.!?])\s+|\n+/).map(s => s.replace(/^[#*\-•\d.)\s]+/, '').trim()).filter(s => keyWords(s).length >= 3);
+    const pick = [...new Set(sents)].sort((a, b) => keyWords(b).length - keyWords(a).length).slice(0, max);
+    const covered = [], missed = [];
+    for (const s of sents.filter(x => pick.includes(x))) (answerScore(dump, s) >= 50 ? covered : missed).push(s);
+    return { covered, missed, wrong: [], score: pick.length ? Math.round((covered.length / pick.length) * 100) : 0 };
+  }
+  // Notes sync: newest edit of each note wins; deleted notes travel as { id, deleted: true, updated }.
+  function mergeNotes(a, b) {
+    const m = new Map();
+    for (const n of [...(a || []), ...(b || [])]) { if (!n || !n.id) continue; const o = m.get(n.id); if (!o || (Number(n.updated) || 0) > (Number(o.updated) || 0)) m.set(n.id, n); }
+    return [...m.values()];
+  }
+
+  const api = { answerScore, dumpCheck, mergeNotes, keyWords, atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

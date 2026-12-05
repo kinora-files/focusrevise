@@ -1,0 +1,7 @@
+{
+  "appId": "app.focusrevise",
+  "appName": "FocusRevise",
+  "webDir": "www",
+  "server": { "androidScheme": "https", "cleartext": true },
+  "android": { "allowMixedContent": true }
+}

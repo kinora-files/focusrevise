@@ -299,6 +299,7 @@ app.whenReady().then(() => {
   createWindow();
   desk.setup({ mainWindow: () => mainWin, log });
   deskMore = desk2.setup({ mainWindow: () => mainWin, log });
+  require('./sync').setup({ mainWindow: () => mainWin, log });
   mainWin.webContents.once('did-finish-load', () => deskMore.fromArgs(process.argv));
   localAi.setup({ send: (ch, d) => mainWin?.webContents.send(ch, d), log });
   updater.start();

@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('api', {
     onMini: fn => ipcRenderer.on('desk:mini', (_e, on) => fn(on)),
     phoneStart: cards => ipcRenderer.invoke('phone:start', cards),
     phoneStop: () => ipcRenderer.invoke('phone:stop'),
+    syncInfo: () => ipcRenderer.invoke('sync:info'),
+    syncReset: () => ipcRenderer.invoke('sync:reset'),
     onPhoneGrade: fn => ipcRenderer.on('phone:grade', (_e, g) => fn(g)),
     phoneExtra: x => ipcRenderer.send('phone:extra', x),
     onPhoneTask: fn => ipcRenderer.on('phone:task', (_e, id) => fn(id)),

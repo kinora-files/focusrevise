@@ -7,3 +7,6 @@ builtin-keys.enc
 research/
 dist-test/
 web-dist/
+dist-mobile/
+mobile/www/
+mobile/node_modules/

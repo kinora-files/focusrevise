@@ -1,0 +1,49 @@
+// Builds the Android app (APK) into dist-mobile/: the web version's pages inside a Capacitor shell, plus
+// phone-only extras (notes sync with the PC, built-in AI keys). Run: npm run mobile
+// Needs: JDK 17, the Android SDK (ANDROID_HOME) and the signing key in %USERPROFILE%\.focusrevise (never in the repo).
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { execSync } = require('child_process');
+
+const root = path.join(__dirname, '..');
+const mob = path.join(root, 'mobile');
+const www = path.join(mob, 'www');
+const { version } = require('../package.json');
+const run = (cmd, cwd) => execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env, JAVA_HOME: process.env.JAVA_HOME || 'C:/dev/jdk-17.0.20.1+1' } });
+
+require('./build-web.js'); // fills web-dist/
+fs.rmSync(www, { recursive: true, force: true });
+fs.cpSync(path.join(root, 'web-dist'), www, { recursive: true });
+
+// Built-in AI keys: hidden from casual looks only, like the Windows app (see scripts/pack-key.js). Never in web-dist.
+let k = '';
+try {
+  const keys = JSON.parse(fs.readFileSync(path.join(root, 'builtin-keys.json'), 'utf8'));
+  const pick = { gemini: [].concat(keys.gemini || [])[0], groq: [].concat(keys.groq || [])[0] };
+  k = Buffer.from(JSON.stringify(pick).split('').reverse().join('')).toString('base64');
+} catch { console.log('No builtin-keys.json: the phone app will need its own AI key.'); }
+fs.writeFileSync(path.join(www, 'mobile-flag.js'), `window.FR_MOBILE = ${JSON.stringify({ version, k })};\n`);
+
+let html = fs.readFileSync(path.join(www, 'index.html'), 'utf8');
+html = html.replace('<script src="web-api.js"></script>', '<script src="mobile-flag.js"></script>\n  <script src="web-api.js"></script>')
+  .replace(/connect-src /, 'connect-src http: https://api.github.com ')
+  .replace('<title>FocusRevise (web)</title>', '<title>FocusRevise</title>');
+if (!html.includes('mobile-flag.js') || !html.includes('connect-src http:')) throw new Error('index.html changed: could not add the phone extras');
+fs.writeFileSync(path.join(www, 'index.html'), html);
+
+run('npx cap sync android', mob);
+const sign = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.focusrevise', 'signing.json'), 'utf8'));
+const [a, b, c] = version.split('.').map(Number);
+// Signing details go in as environment variables (Gradle reads ORG_GRADLE_PROJECT_*), so they never show in a command line or log.
+const P = 'ORG_GRADLE_PROJECT_android.injected.signing.';
+execSync(`${process.platform === 'win32' ? '.\\gradlew.bat' : './gradlew'} assembleRelease -PfrName=${version} -PfrCode=${a * 10000 + b * 100 + c}`, {
+  cwd: path.join(mob, 'android'), stdio: 'inherit',
+  env: { ...process.env, JAVA_HOME: process.env.JAVA_HOME || 'C:/dev/jdk-17.0.20.1+1', [`${P}store.file`]: sign.store, [`${P}store.password`]: sign.password, [`${P}key.alias`]: sign.alias, [`${P}key.password`]: sign.password },
+});
+
+const out = path.join(root, 'dist-mobile');
+fs.mkdirSync(out, { recursive: true });
+const apk = path.join(out, `FocusRevise-Android-${version}.apk`);
+fs.copyFileSync(path.join(mob, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'), apk);
+console.log('Android app built:', apk);

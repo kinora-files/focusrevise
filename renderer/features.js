@@ -229,7 +229,8 @@ Object.assign(actions, {
 // ---------- Topic checklist (red / amber / green) ----------
 const ckKey = (s = state.settings) => `${s.subject}|${s.level}|${s.board}`;
 const RAG = { r: 'Red: not confident', a: 'Amber: getting there', g: 'Green: confident' };
-const bankTopics = (subject, level) => [...new Set([...allBank(), ...mcqPool()].filter(q => q.subject === subject && q.level === level).map(q => String(q.topic).trim()).filter(Boolean))];
+const bankTopics = (subject, level) => [...new Set([...((window.TOPIC_LIST?.[subject] || {})[level === 'alevel' ? 'alevel' : 'gcse'] || []),
+  ...[...allBank(), ...mcqPool()].filter(q => q.subject === subject && q.level === level).map(q => String(q.topic).trim()).filter(Boolean)])];
 function addTopics(key, names) {
   const list = state.checklist[key] ||= [], have = new Set(list.map(t => t.t.toLowerCase()));
   let n = 0;
@@ -256,7 +257,7 @@ views.checklist = () => {
     : `<div class="card"><p>No topics yet for ${esc(s.subject)} (${esc(Logic.LEVEL_NAMES[s.level] || s.level)}, ${esc(s.board)}). Add them below.</p></div>`}
     <div class="card stack"><h3 style="margin-top:0">Add topics</h3>
       <div class="row"><button class="btn" data-act="ck-ai">✨ Get my exam board's topic list (AI)</button>
-        <button class="btn ghost" data-act="ck-bank">Add topics from the question bank (offline)</button></div>
+        <button class="btn ghost" data-act="ck-bank">Add the common topics list (offline)</button></div>
       <form id="ck-form" class="row"><div class="grow"><input name="t" required placeholder="Type a topic, e.g. Monopoly"></div><button class="btn ghost" type="submit">Add</button></form>
       <p class="muted">AI lists can be wrong or out of date: check them against your exam board's specification (free on their website).</p>
       ${list.length ? '<button class="link" data-act="ck-clear">Remove all topics</button>' : ''}</div>`;
@@ -265,7 +266,7 @@ Object.assign(actions, {
   'ck-rag': el => { const t = state.checklist[ckKey()][el.dataset.i]; t.rag = t.rag === el.dataset.c ? '' : el.dataset.c; save(); render(); },
   'ck-del': el => { state.checklist[ckKey()].splice(Number(el.dataset.i), 1); save(); render(); },
   'ck-clear': () => { if (confirm('Remove every topic from this checklist?')) { delete state.checklist[ckKey()]; save(); render(); } },
-  'ck-bank': () => { const s = state.settings, n = addTopics(ckKey(), bankTopics(s.subject, s.level)); render(); toast(n ? `Added ${n} topics.` : 'No new topics in the question bank for this subject.'); },
+  'ck-bank': () => { const s = state.settings, n = addTopics(ckKey(), bankTopics(s.subject, s.level)); render(); toast(n ? `Added ${n} topics.` : 'No new topics for this subject.'); },
   'ck-ai': async el => {
     const s = state.settings;
     try {

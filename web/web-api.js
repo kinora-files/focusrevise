@@ -9,7 +9,10 @@
     openrouter: { name: 'OpenRouter (free models)', baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/keys', needsKey: true, vision: true, defaultModel: '' },
   };
   const KEYS = 'focusrevise-web-keys';
-  const keys = () => { try { return JSON.parse(localStorage.getItem(KEYS)) || {}; } catch { return {}; } };
+  // The Android app (only) carries the built-in keys, lightly hidden like the Windows app's (see scripts/build-mobile.js).
+  const builtin = () => { try { return JSON.parse(atob(window.FR_MOBILE?.k || '').split('').reverse().join('')); } catch { return {}; } };
+  const stored = () => { try { return JSON.parse(localStorage.getItem(KEYS)) || {}; } catch { return {}; } };
+  const keys = () => ({ ...builtin(), ...stored() });
   const only = what => Promise.resolve({ ok: false, error: `${what} works in the Windows app (free download from the Releases page).` });
   // Project Gutenberg sends no CORS header, so set texts are Windows-app only.
   const NET_OK = ['api.worldbank.org', 'api.dictionaryapi.dev', 'api.datamuse.com', 'pubchem.ncbi.nlm.nih.gov', 'en.wikipedia.org', 'poetrydb.org',
@@ -22,7 +25,13 @@
     // Double lone backslashes (LaTeX) that would break JSON.parse.
     return JSON.parse(body.slice(a, b + 1).replace(/\\(?!["\\/bfnrtu])/g, '\\\\'));
   }
+  // Phone app: when the first AI is busy or out of free uses, try the backup (Groq), as the Windows app does.
   async function chat(cfg, messages, opts = {}) {
+    const r = await chatOnce(cfg, messages, opts);
+    if (!r.ok && window.FR_MOBILE && cfg.provider !== 'groq' && builtin().groq && !/internet/.test(r.error)) return chatOnce({ ...cfg, provider: 'groq', model: '' }, messages, opts);
+    return r;
+  }
+  async function chatOnce(cfg, messages, opts = {}) {
     const p = PROVIDERS[cfg.provider] || PROVIDERS.gemini, key = keys()[cfg.provider in PROVIDERS ? cfg.provider : 'gemini'];
     if (!key) return { ok: false, error: 'The web version needs your own free AI key: Settings → Free AI helper. (The Windows app works without one.)' };
     const body = { model: cfg.model || p.defaultModel, messages, temperature: 0.2 };
@@ -39,8 +48,8 @@
 
   window.api = {
     web: true,
-    providers: async () => Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!keys()[id], ownKey: !!keys()[id] }])),
-    setKey: async (provider, key) => { const k = keys(); if (key) k[provider] = key; else delete k[provider]; localStorage.setItem(KEYS, JSON.stringify(k)); return true; },
+    providers: async () => Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!keys()[id], ownKey: !!stored()[id] }])),
+    setKey: async (provider, key) => { const k = stored(); if (key) k[provider] = key; else delete k[provider]; localStorage.setItem(KEYS, JSON.stringify(k)); return true; },
     chat,
     models: async cfg => {
       const p = PROVIDERS[cfg.provider], key = keys()[cfg.provider];

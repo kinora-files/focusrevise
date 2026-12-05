@@ -1,0 +1,12 @@
+{
+  "name": "focusrevise-mobile",
+  "private": true,
+  "description": "Android app: the FocusRevise web pages in a Capacitor shell. Build with: npm run mobile (in the main folder).",
+  "dependencies": {
+    "@capacitor/android": "6.2.4",
+    "@capacitor/core": "6.2.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.4"
+  }
+}

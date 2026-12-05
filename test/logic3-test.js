@@ -44,3 +44,14 @@ assert.strictEqual(L3.bestHours([...Array(4)].map(() => ({ hour: 9, done: 1 })).
   const { buf, count } = buildApkg([{ name: 'Bio', cards: [{ front: 'Osmosis?', back: 'Water <moves>' }] }]);
   assert.strictEqual(count, 1);
   const back = parseApkg(buf, 'x'); assert.strictEqual(back[0].cards[0].back, 'Water <moves>'); }
+
+// Typed answers, brain dump against notes, notes sync merge.
+assert.strictEqual(L3.answerScore('mitochondria', 'Mitochondria'), 100);
+assert.strictEqual(L3.answerScore('The cost of the next best alternative given up', 'the next best alternative forgone'), 75);
+assert.strictEqual(L3.answerScore('mitocondria', 'mitochondria'), 100);
+assert.strictEqual(L3.answerScore('', 'osmosis'), 0);
+assert.ok(L3.answerScore('water moves across a membrane', 'Osmosis is the movement of water across a partially permeable membrane') >= 40);
+const dc = L3.dumpCheck('Osmosis is the diffusion of water across a membrane. Active transport needs energy from respiration.', 'osmosis is water diffusing across a membrane');
+assert.deepStrictEqual([dc.covered.length, dc.missed.length, dc.score], [1, 1, 50]);
+const mg = L3.mergeNotes([{ id: 'a', text: 'old', updated: 1 }, { id: 'b', text: 'pc', updated: 5 }], [{ id: 'a', text: 'new', updated: 2 }, { id: 'b', deleted: true, updated: 3 }]);
+assert.deepStrictEqual(mg.map(n => n.text || 'del'), ['new', 'pc']);
