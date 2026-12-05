@@ -213,7 +213,7 @@ Object.assign(actions, {
   'warm-flip': () => { warmUI.flipped = !warmUI.flipped; render(); },
   'warm-grade': el => {
     const step = warmUI.steps[warmUI.i], deck = state.decks.find(d => d.id === step.deck);
-    if (step.review && deck) deck.cards = deck.cards.map(c => (c.id === step.card.id ? Logic.review(c, el.dataset.g, Logic.today(), state.timing) : c));
+    if (step.review && deck) deck.cards = deck.cards.map(c => (c.id === step.card.id ? nextCard(c, el.dataset.g) : c));
     logActivity(); actions['warm-next']();
   },
   'warm-pick': el => {
@@ -588,7 +588,6 @@ async function dictate(target) {
   if (mic.rec) { mic.rec.stop(); return; }
   target = target || lastField;
   if (!target || !document.contains(target)) { toast('Click in a text box first, then press 🎤.'); return; }
-  if (!navigator.onLine) { toast('Voice typing needs the internet. Offline, click in the box and press Windows + H.'); return; }
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked.'); return; }
   const chunks = [], rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
@@ -599,7 +598,7 @@ async function dictate(target) {
     const blob = new Blob(chunks, { type: 'audio/webm' });
     if (blob.size < 1500) { toast("I didn't hear anything. Try again, a bit closer to the microphone."); return; }
     toast('Turning your speech into text…');
-    const r = await window.api.transcribe(await blob.arrayBuffer(), 'audio/webm');
+    const r = await window.speechToText(blob); // voice.js: Groq online, or the on-device model
     if (!r.ok) { toast(r.error); return; }
     insertText(mic.target, r.text);
   };
@@ -681,10 +680,3 @@ view.addEventListener('submit', async e => {
   }
 });
 
-// ---------- Start the app ----------
-applySettings();
-go('home');
-window.api?.providers().then(p => { settingsUI.providers = p; }).catch(() => {});
-window.api?.onUpdate?.(showUpdate);
-window.api?.updateStatus?.().then(showUpdate).catch(() => {});
-if (!state.toured) showTour();

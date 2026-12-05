@@ -104,9 +104,13 @@ async function chat(cfg, messages, { json = false } = {}) {
   const busy = s => s >= 500; // 503 "high demand" and other temporary server errors
   let r;
   try {
-    r = await send();
-    // Gemini busy or out of quota: switch to the lite model at once (separate capacity and limit) instead of waiting.
     const lite = 'gemini-flash-lite-latest';
+    // Gemini too slow to answer: the lite model is much quicker, so try it once before giving up on this key.
+    try { r = await send(); } catch (e) {
+      if (e.name !== 'TimeoutError' || cfg.provider !== 'gemini' || body.model === lite) throw e;
+      body.model = lite; r = await send();
+    }
+    // Gemini busy or out of quota: switch to the lite model at once (separate capacity and limit) instead of waiting.
     if (!r.ok && (busy(r.status) || r.status === 429) && cfg.provider === 'gemini' && body.model !== lite) {
       body.model = lite; r = await send();
     }
@@ -147,10 +151,19 @@ async function chat(cfg, messages, { json = false } = {}) {
     throw Object.assign(new Error(friendlyError(r.status, r.text, cfg.provider)), { status: badKey ? 401 : r.status, model: body.model });
   }
 
-  const data = JSON.parse(r.text);
-  const content = data.choices?.[0]?.message?.content;
-  const text = Array.isArray(content) ? content.map(c => c.text || '').join('') : content;
-  return json ? extractJson(text) : text;
+  const read = res => {
+    const content = JSON.parse(res.text).choices?.[0]?.message?.content;
+    return Array.isArray(content) ? content.map(c => c.text || '').join('') : content;
+  };
+  const text = read(r);
+  if (!json) return text;
+  try { return extractJson(text); } catch (e) {
+    // Broken JSON: ask once more, saying exactly what went wrong, instead of failing the student's request.
+    body.messages = [...messages, { role: 'assistant', content: String(text || '').slice(0, 4000) }, { role: 'user', content: `That reply was not valid JSON (${e.message}). Send the same answer again as one valid JSON object only, with backslashes in LaTeX doubled.` }];
+    const again = await post(url, cfg.key, body).catch(() => null);
+    if (!again?.ok) throw e;
+    return extractJson(read(again));
+  }
 }
 
 // Try each provider+key in turn. Out of quota, key refused or server down: try the next one.
@@ -199,4 +212,38 @@ async function transcribe(keys, audio, mime = 'audio/webm') {
   throw last || new Error('Voice typing needs the free Groq AI.');
 }
 
-module.exports = { transcribe, fixTexEscapes, PROVIDERS, chat, listModels, extractJson, retry, friendlyError, chatWithBackups };
+// Gemini's own API (not the OpenAI-style one) for things only it does: answers checked with Google Search
+// (with the web pages used) and summaries of public YouTube videos. Tries each key, then a second model.
+async function gemini(keys, parts, { search = false, models = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3-flash-preview'] } = {}) {
+  let last;
+  for (const model of models) {
+    for (const key of keys) {
+      const body = { contents: [{ parts }], generationConfig: { temperature: 0.2 } };
+      if (search) body.tools = [{ google_search: {} }];
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(retry.timeout * 2) });
+        const text = await r.text();
+        if (r.ok) {
+          const c = JSON.parse(text).candidates?.[0];
+          const out = (c?.content?.parts || []).map(p => p.text || '').join('').trim();
+          if (!out) throw Object.assign(new Error('The AI gave an empty answer. Try again.'), { status: 500 });
+          const sources = (c.groundingMetadata?.groundingChunks || []).map(g => g.web).filter(w => w?.uri).map(w => ({ title: String(w.title || ''), uri: String(w.uri) }));
+          return { text: out, sources, queries: c.groundingMetadata?.webSearchQueries || [] };
+        }
+        last = Object.assign(new Error(friendlyError(r.status, text, 'gemini')), { status: r.status });
+        if (![401, 403, 429, 404].includes(r.status) && r.status < 500 && !(r.status === 400 && /api[ _]?key/i.test(text))) {
+          if (r.status === 400) break; // this model can't do it (e.g. no search on the free plan): try the next model
+          throw last;
+        }
+      } catch (e) {
+        if (e.name === 'TimeoutError') last = Object.assign(new Error('The AI took too long to answer. Try again.'), { status: 504 });
+        else if (e.status) last = e; else last = new Error('No internet connection, or the AI service is down.');
+        if (!e.status && e.name !== 'TimeoutError') throw last;
+      }
+    }
+  }
+  throw last || new Error('This needs the free Gemini AI.');
+}
+
+module.exports = { gemini, transcribe, fixTexEscapes, PROVIDERS, chat, listModels, extractJson, retry, friendlyError, chatWithBackups };

@@ -1,0 +1,70 @@
+// Web version: stands in for the Windows app's window.api (preload.js) in a normal browser.
+// Data stays in this browser (localStorage). There are no built-in AI keys on the web: a key stays in this browser only.
+// Desktop-only parts (PDF files, screen cut-out, tray, phone link, on-device voices) say so instead of failing.
+'use strict';
+(() => {
+  const PROVIDERS = {
+    gemini: { name: 'Google Gemini (free key)', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyUrl: 'https://aistudio.google.com/app/apikey', needsKey: true, vision: true, defaultModel: 'gemini-flash-latest' },
+    groq: { name: 'Groq (free, text only)', baseUrl: 'https://api.groq.com/openai/v1', keyUrl: 'https://console.groq.com/keys', needsKey: true, vision: false, defaultModel: 'openai/gpt-oss-120b' },
+    openrouter: { name: 'OpenRouter (free models)', baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/keys', needsKey: true, vision: true, defaultModel: '' },
+  };
+  const KEYS = 'focusrevise-web-keys';
+  const keys = () => { try { return JSON.parse(localStorage.getItem(KEYS)) || {}; } catch { return {}; } };
+  const only = what => Promise.resolve({ ok: false, error: `${what} works in the Windows app (free download from the Releases page).` });
+  const NET_OK = ['api.worldbank.org', 'api.dictionaryapi.dev', 'api.datamuse.com', 'pubchem.ncbi.nlm.nih.gov', 'en.wikipedia.org'];
+
+  function extractJson(text) {
+    const fenced = String(text).match(/```(?:json)?\s*([\s\S]*?)```/i), body = fenced ? fenced[1] : String(text);
+    const a = body.indexOf('{'), b = body.lastIndexOf('}');
+    if (a < 0 || b <= a) throw new Error('The AI did not return the expected format. Try again.');
+    // Double lone backslashes (LaTeX) that would break JSON.parse.
+    return JSON.parse(body.slice(a, b + 1).replace(/\\(?!["\\/bfnrtu])/g, '\\\\'));
+  }
+  async function chat(cfg, messages, opts = {}) {
+    const p = PROVIDERS[cfg.provider] || PROVIDERS.gemini, key = keys()[cfg.provider in PROVIDERS ? cfg.provider : 'gemini'];
+    if (!key) return { ok: false, error: 'The web version needs your own free AI key: Settings → Free AI helper. (The Windows app works without one.)' };
+    const body = { model: cfg.model || p.defaultModel, messages, temperature: 0.2 };
+    if (opts.json) body.response_format = { type: 'json_object' };
+    try {
+      const r = await fetch(`${p.baseUrl}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+      const t = await r.text();
+      if (!r.ok) return { ok: false, limit: r.status === 429, error: r.status === 429 ? 'The free AI has reached its limit for now. Try again later.' : r.status === 401 || r.status === 403 ? 'Your API key was rejected. Check it in Settings.' : `AI error (${r.status}).` };
+      const c = JSON.parse(t).choices?.[0]?.message?.content;
+      const text = Array.isArray(c) ? c.map(x => x.text || '').join('') : c;
+      return { ok: true, data: opts.json ? extractJson(text) : text };
+    } catch (e) { return { ok: false, error: e instanceof SyntaxError ? 'The AI did not return the expected format. Try again.' : 'No internet connection, or the AI service is down.' }; }
+  }
+
+  window.api = {
+    web: true,
+    providers: async () => Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!keys()[id], ownKey: !!keys()[id] }])),
+    setKey: async (provider, key) => { const k = keys(); if (key) k[provider] = key; else delete k[provider]; localStorage.setItem(KEYS, JSON.stringify(k)); return true; },
+    chat,
+    models: async cfg => {
+      const p = PROVIDERS[cfg.provider], key = keys()[cfg.provider];
+      try { const r = await fetch(`${p.baseUrl}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} }); const d = await r.json(); return { ok: true, data: (d.data || []).map(m => String(m.id).replace(/^models\//, '')) }; }
+      catch (e) { return { ok: false, error: e.message }; }
+    },
+    openExternal: async url => { if (/^https:\/\//i.test(url)) window.open(url, '_blank', 'noopener'); },
+    libraryImport: async () => [], libraryOpen: async () => 'Only in the Windows app', libraryRemove: async () => true,
+    cardsImport: () => only('Importing Anki decks'),
+    updateStatus: async () => ({ state: 'web' }), updateCheck: async () => ({ state: 'web' }), updateInstall: async () => {},
+    showLog: async () => {}, logTail: async () => '',
+    transcribe: () => only('Voice typing (in the browser, press Windows + H or use your device\'s dictation)'),
+    savePdf: async () => { window.print(); return { ok: true }; },
+    aiUsage: async () => null,
+    gemini: () => only('This'),
+    netGet: async (url, as) => {
+      try {
+        const u = new URL(url); if (!NET_OK.includes(u.hostname)) return { ok: false, error: 'Not allowed' };
+        if (u.hostname === 'en.wikipedia.org') u.searchParams.set('origin', '*');
+        const r = await fetch(u); if (!r.ok) return { ok: false, status: r.status, error: r.status === 404 ? 'Not found' : `Error ${r.status}` };
+        if (as === 'image') { const b = await r.blob(); return { ok: true, data: await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }) }; }
+        return { ok: true, data: await r.text() };
+      } catch { return { ok: false, error: 'No internet connection.' }; }
+    },
+    notesPick: () => only('Adding notes files'),
+    screenGrab: () => only('Cutting out from the screen'),
+    onUpdate: () => {},
+  };
+})();

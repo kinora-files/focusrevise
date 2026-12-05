@@ -1,0 +1,119 @@
+// Desktop extras in the main process: tray icon, quick-add hotkey, start with Windows, real idle time,
+// taskbar progress, an always-on-top mini timer, and the phone companion (flashcards over home Wi-Fi).
+const { app, BrowserWindow, Tray, Menu, globalShortcut, powerMonitor, ipcMain, nativeImage } = require('electron');
+const path = require('path');
+const http = require('http');
+const os = require('os');
+const crypto = require('crypto');
+const fs = require('fs');
+
+function setup({ mainWindow, log }) {
+  const send = (ch, ...a) => { const w = mainWindow(); if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
+  const show = () => { const w = mainWindow(); if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); };
+  let tray = null, mini = null, status = { text: 'FocusRevise', running: false };
+
+  // ---------- Tray ----------
+  app.getFileIcon(process.execPath, { size: 'small' }).catch(() => nativeImage.createEmpty()).then(img => {
+    try {
+      tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img);
+      tray.on('click', show);
+      drawTray();
+    } catch (e) { log('tray:', e.message); }
+  });
+  function drawTray() {
+    if (!tray) return;
+    tray.setToolTip(status.text.slice(0, 120));
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: status.text.slice(0, 60), enabled: false },
+      { type: 'separator' },
+      { label: status.running ? '⏸ Pause timer' : '▶ Start focus timer', click: () => send('desk:cmd', 'timer') },
+      { label: '➕ Quick add (Ctrl+Alt+N)', click: () => { show(); send('desk:cmd', 'quick'); } },
+      { label: '⏱ Mini timer on top', type: 'checkbox', checked: !!mini, click: () => toggleMini() },
+      { label: 'Open FocusRevise', click: show },
+      { type: 'separator' },
+      { label: 'Quit', click: () => app.quit() },
+    ]));
+  }
+
+  // ---------- Hotkey: add a card or task from anywhere ----------
+  try { globalShortcut.register('CommandOrControl+Alt+N', () => { show(); send('desk:cmd', 'quick'); }); } catch (e) { log('hotkey:', e.message); }
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+
+  // ---------- System: idle time, sleep, start with Windows, taskbar progress ----------
+  ipcMain.handle('sys:idle', () => powerMonitor.getSystemIdleTime());
+  powerMonitor.on('suspend', () => send('desk:cmd', 'suspend'));
+  powerMonitor.on('lock-screen', () => send('desk:cmd', 'suspend'));
+  ipcMain.handle('sys:login', (_e, on) => {
+    if (typeof on === 'boolean' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+    return app.isPackaged ? app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin : null;
+  });
+  ipcMain.on('desk:status', (_e, s) => {
+    status = { text: String(s?.text || 'FocusRevise'), running: !!s?.running, time: String(s?.time || ''), phase: String(s?.phase || ''), frac: Number(s?.frac) };
+    const w = mainWindow();
+    if (w && !w.isDestroyed()) w.setProgressBar(status.running && status.frac >= 0 ? Math.min(1, status.frac) : -1, { mode: status.running ? 'normal' : 'none' });
+    if (mini && !mini.isDestroyed()) mini.webContents.send('mini:status', status);
+    drawTray();
+  });
+
+  // ---------- Mini timer that stays on top of other windows ----------
+  function toggleMini(on = !mini) {
+    if (!on) { mini?.destroy(); mini = null; drawTray(); send('desk:mini', false); return; }
+    if (mini) return;
+    mini = new BrowserWindow({ width: 230, height: 96, alwaysOnTop: true, frame: false, resizable: false, skipTaskbar: true, minimizable: false, maximizable: false,
+      backgroundColor: '#FBF5E6', title: 'FocusRevise timer',
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    mini.setAlwaysOnTop(true, 'floating');
+    mini.loadFile(path.join(__dirname, 'renderer', 'mini.html'));
+    mini.webContents.on('did-finish-load', () => mini?.webContents.send('mini:status', status));
+    mini.on('closed', () => { mini = null; drawTray(); send('desk:mini', false); });
+    drawTray(); send('desk:mini', true);
+  }
+  ipcMain.handle('mini:toggle', (_e, on) => { toggleMini(on); return !!mini; });
+  ipcMain.on('mini:cmd', (_e, cmd) => { if (cmd === 'close') toggleMini(false); else if (cmd === 'open') show(); else send('desk:cmd', 'timer'); });
+
+  // ---------- Phone companion ----------
+  // A small web page on this PC that a phone on the same Wi-Fi opens by scanning a QR code. Every request needs the random
+  // token from the QR code, it only serves the cards the app hands over, and it stops when the student closes it.
+  const phone = { server: null, token: '', cards: [], url: '' };
+  const lanIp = () => Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal && !/^169\.254/.test(i.address))?.address;
+  function phoneStop() { phone.server?.close(); phone.server = null; phone.token = ''; phone.cards = []; phone.url = ''; }
+  ipcMain.handle('phone:start', async (_e, cards) => {
+    phoneStop();
+    const ip = lanIp();
+    if (!ip) return { ok: false, error: 'This PC is not on a Wi-Fi or wired network.' };
+    phone.token = crypto.randomBytes(12).toString('hex');
+    phone.cards = (Array.isArray(cards) ? cards : []).slice(0, 300).map(c => ({ id: String(c.id), deck: String(c.deck), front: String(c.front).slice(0, 2000), back: String(c.back).slice(0, 4000) }));
+    const page = fs.readFileSync(path.join(__dirname, 'renderer', 'phone.html'), 'utf8');
+    phone.server = http.createServer((req, res) => {
+      const u = new URL(req.url, 'http://x');
+      const head = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
+      if (u.searchParams.get('t') !== phone.token) { res.writeHead(403, head); res.end('Scan the QR code in FocusRevise again.'); return; }
+      if (req.method === 'GET' && u.pathname === '/') { res.writeHead(200, { ...head, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'" }); res.end(page); return; }
+      if (req.method === 'GET' && u.pathname === '/cards') { res.writeHead(200, { ...head, 'Content-Type': 'application/json' }); res.end(JSON.stringify(phone.cards)); return; }
+      if (req.method === 'POST' && u.pathname === '/grade') {
+        let body = '';
+        req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
+        req.on('end', () => {
+          try {
+            const g = JSON.parse(body);
+            if (phone.cards.some(c => c.id === String(g.id)) && ['again', 'hard', 'good'].includes(g.grade)) send('phone:grade', { id: String(g.id), grade: g.grade });
+            res.writeHead(204, head); res.end();
+          } catch { res.writeHead(400, head); res.end(); }
+        });
+        return;
+      }
+      res.writeHead(404, head); res.end();
+    });
+    await new Promise((ok, bad) => { phone.server.once('error', bad); phone.server.listen(0, ip, ok); }).catch(e => { log('phone:', e.message); phoneStop(); });
+    if (!phone.server) return { ok: false, error: 'Could not start the phone link.' };
+    phone.url = `http://${ip}:${phone.server.address().port}/?t=${phone.token}`;
+    const qr = await require('qrcode').toDataURL(phone.url, { margin: 1, width: 260 });
+    return { ok: true, url: phone.url, qr, count: phone.cards.length };
+  });
+  ipcMain.handle('phone:stop', () => { phoneStop(); return true; });
+  app.on('will-quit', phoneStop);
+
+  return { show, startedHidden: process.argv.includes('--hidden') };
+}
+
+module.exports = { setup };

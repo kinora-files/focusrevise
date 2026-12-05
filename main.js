@@ -5,6 +5,10 @@ const ai = require('./ai');
 const anki = require('./anki');
 const keybox = require('./keybox');
 const updates = require('./updater');
+const storeLib = require('./store');
+const desk = require('./desk');
+const localAi = require('./local-ai');
+let mainWin = null;
 
 const dataDir = () => app.getPath('userData');
 const libraryDir = () => path.join(dataDir(), 'library');
@@ -34,8 +38,28 @@ function builtinKeys() {
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'builtin-keys.json'), 'utf8')); } catch { return {}; }
 }
 // A provider may have one key or a list of keys: {"gemini": ["key1", "key2"], "groq": "key3"}.
+// Each install starts at a different key, so all students don't use up the first key together.
 function builtinList(provider) {
-  return [].concat(builtinKeys()[provider] || []).map(k => String(k).trim()).filter(k => k && !k.startsWith('PASTE'));
+  const keys = [].concat(builtinKeys()[provider] || []).map(k => String(k).trim()).filter(k => k && !k.startsWith('PASTE'));
+  const start = keys.length ? installSeed() % keys.length : 0;
+  return [...keys.slice(start), ...keys.slice(0, start)];
+}
+function installSeed() {
+  const f = path.join(dataDir(), 'install-id');
+  let id = '';
+  try { id = fs.readFileSync(f, 'utf8'); } catch { id = require('crypto').randomBytes(8).toString('hex'); try { fs.writeFileSync(f, id); } catch { /* read-only */ } }
+  return parseInt(id.slice(0, 8), 16) || 0;
+}
+// Fair use of the shared built-in keys: each install gets a daily number of AI uses. A student's own key has no cap.
+const DAILY_CAP = 80;
+const usageFile = () => path.join(dataDir(), 'usage.json');
+function builtinUse(add = 0) {
+  const day = new Date().toLocaleDateString('en-CA');
+  let u = {};
+  try { u = JSON.parse(fs.readFileSync(usageFile(), 'utf8')); } catch { /* first use */ }
+  if (u.day !== day) u = { day, n: 0 };
+  if (add) { u.n += add; try { fs.writeFileSync(usageFile(), JSON.stringify(u)); } catch { /* ignore */ } }
+  return u.n;
 }
 const builtinKey = provider => builtinList(provider)[0] || '';
 // Built-in keys to try in order: the chosen provider's keys first, then the other providers' as backup.
@@ -58,7 +82,8 @@ function setKey(provider, key) {
 }
 
 function createWindow() {
-  const win = new BrowserWindow({
+  const win = mainWin = new BrowserWindow({
+    show: !process.argv.includes('--hidden'), // started with Windows: wait in the tray
     width: 1280,
     height: 860,
     minWidth: 900,
@@ -91,8 +116,8 @@ function openSafe(url) {
 const firstCopy = app.requestSingleInstanceLock();
 if (!firstCopy) app.quit();
 app.on('second-instance', () => {
-  const w = BrowserWindow.getAllWindows()[0];
-  if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
+  const w = mainWin;
+  if (w && !w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
 });
 
 app.whenReady().then(() => {
@@ -108,8 +133,11 @@ app.whenReady().then(() => {
     // The student's own key (or Ollama) is used alone; the built-in keys back each other up.
     const own = readSecrets()[cfg.provider] || !p?.needsKey;
     const tries = own ? [] : builtinTries(cfg, messages);
+    if (tries.length && builtinUse() >= DAILY_CAP) return { ok: false, limit: true, error: `You've used the free AI ${DAILY_CAP} times today, which is this PC's fair share of the shared free AI. It resets tomorrow. Everything that doesn't need the AI still works.` };
     if (!tries.length) tries.push({ ...cfg, key: getKey(cfg.provider) });
-    return ai.chatWithBackups(tries, messages, opts, log);
+    const r = await ai.chatWithBackups(tries, messages, opts, log);
+    if (r.ok && !own) builtinUse(1);
+    return r;
   });
   ipcMain.handle('ai:models', async (_e, cfg) => {
     try { return { ok: true, data: await ai.listModels({ ...cfg, key: getKey(cfg.provider) }) }; }
@@ -140,6 +168,80 @@ app.whenReady().then(() => {
     finally { w.destroy(); fs.rmSync(tmp, { force: true }); }
   });
   ipcMain.handle('open:external', (_e, url) => openSafe(url));
+  // Search-checked answers and YouTube summaries (Gemini only). Counts towards the daily fair-use cap like other AI use.
+  ipcMain.handle('ai:gemini', async (_e, parts, opts) => {
+    const own = !!readSecrets().gemini;
+    const keys = own ? [getKey('gemini')] : builtinList('gemini');
+    if (!keys.length) return { ok: false, error: 'This needs the free Gemini AI.' };
+    if (!own && builtinUse() >= DAILY_CAP) return { ok: false, limit: true, error: `You've used the free AI ${DAILY_CAP} times today. It resets tomorrow.` };
+    const clean = (Array.isArray(parts) ? parts : []).slice(0, 4).map(p => (p?.file_data?.file_uri && /^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(p.file_data.file_uri)
+      ? { file_data: { file_uri: String(p.file_data.file_uri) } } : { text: String(p?.text || '').slice(0, 20000) }));
+    try {
+      const data = await ai.gemini(keys, clean, { search: !!opts?.search });
+      if (!own) builtinUse(1);
+      return { ok: true, data };
+    } catch (err) { log('gemini:', err.status || '', err.message.slice(0, 120)); return { ok: false, error: err.message, limit: err.status === 429 }; }
+  });
+  // Free public data the app reads (no keys, nothing personal sent). Only these sites.
+  const NET_OK = ['api.worldbank.org', 'api.dictionaryapi.dev', 'api.datamuse.com', 'pubchem.ncbi.nlm.nih.gov', 'en.wikipedia.org'];
+  ipcMain.handle('net:get', async (_e, url, as) => {
+    try {
+      const u = new URL(String(url));
+      if (u.protocol !== 'https:' || !NET_OK.includes(u.hostname)) return { ok: false, error: 'Not allowed' };
+      const r = await fetch(u, { signal: AbortSignal.timeout(20000), headers: { 'User-Agent': 'FocusRevise (revision app)' } });
+      if (!r.ok) return { ok: false, status: r.status, error: r.status === 404 ? 'Not found' : `Error ${r.status}` };
+      if (as === 'image') return { ok: true, data: `data:${r.headers.get('content-type') || 'image/png'};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}` };
+      const text = await r.text();
+      return { ok: true, data: text.length > 3e6 ? text.slice(0, 3e6) : text };
+    } catch { return { ok: false, error: 'No internet connection.' }; }
+  });
+  // Text out of a PDF the student picks (for "Ask my notes"). Read on this PC only.
+  ipcMain.handle('notes:pick', async () => {
+    const r = await dialog.showOpenDialog({ title: 'Choose notes (PDF or text)', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Notes', extensions: ['pdf', 'txt', 'md'] }] });
+    if (r.canceled) return { ok: true, data: [] };
+    const out = [];
+    for (const f of r.filePaths.slice(0, 10)) {
+      try {
+        if (/\.pdf$/i.test(f)) {
+          const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+          const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(f)), useSystemFonts: true, isEvalSupported: false }).promise;
+          const pages = [];
+          for (let i = 1; i <= Math.min(doc.numPages, 400); i++) pages.push((await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' '));
+          out.push({ name: path.basename(f), pages });
+        } else out.push({ name: path.basename(f), pages: fs.readFileSync(f, 'utf8').split(/\f|\n{3,}/).slice(0, 400) });
+      } catch (e) { log('notes:', e.message); out.push({ name: path.basename(f), error: 'Could not read this file. If it is a scanned PDF, it has no text to read.' }); }
+    }
+    return { ok: true, data: out };
+  });
+  // Grab the screen (with this window hidden) so the student can cut out a question from a PDF or website.
+  ipcMain.handle('screen:grab', async () => {
+    const { desktopCapturer, screen } = require('electron');
+    const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const size = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
+    const w = mainWin;
+    w?.hide(); await new Promise(ok => setTimeout(ok, 350));
+    try {
+      const srcs = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+      const src = srcs.find(s => s.display_id === String(d.id)) || srcs[0];
+      return { ok: !!src, data: src?.thumbnail.toDataURL() };
+    } catch (e) { log('grab:', e.message); return { ok: false, error: e.message }; }
+    finally { w?.show(); w?.focus(); }
+  });
+  ipcMain.handle('ai:usage',() => ({ used: builtinUse(), cap: DAILY_CAP, own: Object.keys(readSecrets()).length > 0 }));
+  ipcMain.handle('log:tail', () => { try { return fs.readFileSync(logFile(), 'utf8').split(/\r?\n/).slice(-40).join('\n'); } catch { return ''; } });
+
+  // Saved data lives in a file (see store.js). load/flush are synchronous so the page has its data before it draws.
+  const store = storeLib.setup(dataDir(), log);
+  ipcMain.on('store:load', e => { e.returnValue = store.load(); });
+  ipcMain.on('store:save', (_e, text) => store.save(text));
+  ipcMain.on('store:flush', (e, text) => { e.returnValue = store.save(text); });
+  ipcMain.handle('store:folder', () => store.folder());
+  ipcMain.handle('store:pickFolder', async () => {
+    const r = await dialog.showOpenDialog({ title: 'Choose a folder for daily backups (e.g. OneDrive)', properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? store.folder() : store.setFolder(r.filePaths[0]);
+  });
+  ipcMain.handle('store:clearFolder', () => store.setFolder(''));
+  ipcMain.handle('store:openBackups', () => { fs.mkdirSync(store.backups, { recursive: true }); shell.openPath(store.backups); });
   ipcMain.handle('log:show', () => { if (!fs.existsSync(logFile())) log('log opened'); shell.showItemInFolder(logFile()); });
 
   const updater = updates.setup({ app, send: s => BrowserWindow.getAllWindows().forEach(w => w.webContents.send('update:status', s)) });
@@ -173,6 +275,8 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  desk.setup({ mainWindow: () => mainWin, log });
+  localAi.setup({ send: (ch, d) => mainWin?.webContents.send(ch, d), log });
   updater.start();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

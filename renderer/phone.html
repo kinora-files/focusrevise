@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FocusRevise flashcards</title>
+  <style>
+    body { margin: 0; font-family: Verdana, Tahoma, sans-serif; background: #FBF5E6; color: #222; font-size: 20px; line-height: 1.6; letter-spacing: .03em; }
+    header { padding: 12px 16px; background: #2E6DB4; color: #fff; font-weight: bold; display: flex; justify-content: space-between; }
+    main { padding: 16px; }
+    .card { background: #fff; border: 2px solid #C9C2B0; border-radius: 16px; min-height: 200px; padding: 20px; display: flex; flex-direction: column; justify-content: center; white-space: pre-wrap; }
+    .deck { font-size: 14px; color: #666; }
+    .ans { border-top: 2px dashed #C9C2B0; margin-top: 14px; padding-top: 14px; }
+    .row { display: flex; gap: 8px; margin-top: 16px; }
+    button { flex: 1; font: inherit; font-size: 18px; padding: 16px 8px; border-radius: 12px; border: 0; background: #2E6DB4; color: #fff; }
+    .bad { background: #B03A2E; } .warn { background: #B7791F; } .good { background: #2F7D4F; }
+  </style>
+</head>
+<body>
+  <header><span>🃏 FocusRevise</span><span id="n"></span></header>
+  <main id="m"><p>Loading…</p></main>
+  <script>
+    const t = new URLSearchParams(location.search).get('t');
+    const m = document.getElementById('m'), n = document.getElementById('n');
+    let cards = [], i = 0, flipped = false;
+    const plain = s => String(s).replace(/\\\(|\\\)|\\\[|\\\]/g, '').replace(/\{\{(?:c\d+::)?(.*?)(?:::.*?)?\}\}/g, '$1');
+    const gap = s => String(s).replace(/\{\{(?:c\d+::)?(.*?)(?:::(.*?))?\}\}/g, (_, a, h) => h ? '[' + h + ']' : '_____');
+    function draw() {
+      n.textContent = cards.length ? `${Math.min(i + 1, cards.length)} / ${cards.length}` : '';
+      m.textContent = '';
+      if (i >= cards.length) { m.innerHTML = '<div class="card"><p>All done! 🎉</p><p>Your answers are saved in FocusRevise on your PC.</p></div>'; return; }
+      const c = cards[i], box = document.createElement('div'); box.className = 'card';
+      const d = document.createElement('div'); d.className = 'deck'; d.textContent = c.deck;
+      const f = document.createElement('div'); f.textContent = plain(gap(c.front));
+      box.append(d, f);
+      if (flipped) { const a = document.createElement('div'); a.className = 'ans'; a.textContent = plain(c.front.includes('{{') ? c.front + (c.back ? '\n\n' + c.back : '') : c.back); box.append(a); }
+      m.append(box);
+      const row = document.createElement('div'); row.className = 'row';
+      if (!flipped) { const b = document.createElement('button'); b.textContent = 'Show answer'; b.onclick = () => { flipped = true; draw(); }; row.append(b); }
+      else [['again', "Didn't know", 'bad'], ['hard', 'Hard', 'warn'], ['good', 'Knew it', 'good']].forEach(([g, label, cls]) => {
+        const b = document.createElement('button'); b.textContent = label; b.className = cls;
+        b.onclick = () => { fetch('/grade?t=' + encodeURIComponent(t), { method: 'POST', body: JSON.stringify({ id: c.id, grade: g }) }).catch(() => {}); if (g === 'again') cards.push(c); i++; flipped = false; draw(); };
+        row.append(b);
+      });
+      m.append(row);
+    }
+    fetch('/cards?t=' + encodeURIComponent(t)).then(r => r.json()).then(c => { cards = c; draw(); })
+      .catch(() => { m.textContent = 'Could not load the cards. Open "Phone" in FocusRevise on your PC and scan the code again.'; });
+  </script>
+</body>
+</html>

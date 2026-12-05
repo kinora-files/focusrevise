@@ -1,13 +1,13 @@
 /* global Logic, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ */
 'use strict';
 
-// ---------- State (saved in localStorage on this PC) ----------
+// ---------- State (saved in a file on this PC; older versions used localStorage) ----------
 const KEY = 'focusrevise-v1';
 const DEFAULTS = {
   settings: {
     font: 'Verdana, Tahoma, sans-serif', size: 18, lh: 1.7, ls: 0.03, tint: 'cream', reduceMotion: false,
     voiceRate: 0.95, work: 15, brk: 5, remindAt: '', lastRemind: '', sound: 'off', soundVol: 0.3, flow: false, provider: 'gemini', models: {}, board: 'AQA', level: 'gcse', subject: 'Biology',
-    goal: 4, ruler: false, lastBackup: '', cardReverse: false, cardType: false, cardSpeak: false, buddy: false, idleNudge: 5,
+    goal: 4, smart: true, ruler: false, lastBackup: '', cardReverse: false, cardType: false, cardSpeak: false, buddy: false, idleNudge: 5,
   },
   timing: { again: 0, hard: 1, boxes: [1, 3, 7, 21] },
   tasks: [], exams: [], decks: [], papers: [], focusLog: {}, results: [], toured: false, bank: [],
@@ -16,14 +16,27 @@ const DEFAULTS = {
 };
 // features.js adds to these: run after each render, each timer second, and on each key press (return true to stop the key).
 const hooks = { render: [], tick: [], key: [] };
+// Extra cards other files add to a page: slot('home') etc. returns their HTML.
+const slots = {};
+const slot = name => (slots[name] || []).map(f => { try { return f() || ''; } catch (e) { console.error(e); return ''; } }).join('');
 let state = load();
-function load() {
+function load(text) {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    return s ? { ...structuredClone(DEFAULTS), ...s, settings: { ...DEFAULTS.settings, ...s.settings } } : structuredClone(DEFAULTS);
+    const s = JSON.parse(text ?? window.api?.store?.load() ?? localStorage.getItem(KEY));
+    return s ? fromSaved(s) : structuredClone(DEFAULTS);
   } catch { return structuredClone(DEFAULTS); }
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+const fromSaved = s => ({ ...structuredClone(DEFAULTS), ...s, settings: { ...DEFAULTS.settings, ...s.settings } });
+// Saves are grouped (one write per 0.4 s) and written at once when the app closes.
+function save() {
+  if (!window.api?.store) { localStorage.setItem(KEY, JSON.stringify(state)); return; }
+  clearTimeout(save.t);
+  save.t = setTimeout(() => window.api.store.save(JSON.stringify(state)), 400);
+}
+function flushSave() { if (window.api?.store && save.t) { clearTimeout(save.t); save.t = 0; window.api.store.flush(JSON.stringify(state)); } }
+window.addEventListener('beforeunload', flushSave);
+// First run of this version: move the data out of localStorage into the file.
+if (window.api?.store && !window.api.store.load() && localStorage.getItem(KEY)) window.api.store.flush(localStorage.getItem(KEY));
 
 // ---------- Helpers ----------
 const $ = sel => document.querySelector(sel);
@@ -144,7 +157,9 @@ async function askBatches(plan, makePrompt, btn) {
   const old = btn?.innerHTML;
   if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Thinking…'; }
   try {
-    const rs = await Promise.allSettled(plan.map(b => askAI(makePrompt(b))));
+    // At most 4 at a time: 10 requests at once trip the free AI's per-minute limit.
+    const rs = [];
+    for (let i = 0; i < plan.length; i += 4) rs.push(...await Promise.allSettled(plan.slice(i, i + 4).map(b => askAI(makePrompt(b)))));
     const seen = new Set();
     const list = rs.filter(r => r.status === 'fulfilled').flatMap(r => (Array.isArray(r.value?.questions) ? r.value.questions : []))
       .filter(q => { const k = str(q?.question).trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; });
@@ -167,7 +182,8 @@ function aiError(e) {
 
 // Any revision today counts towards the streak.
 function logActivity() { state.activity[todayStr()] = (state.activity[todayStr()] || 0) + 1; save(); }
-const streakDays = () => Logic.streak([...Object.keys(state.activity), ...Object.keys(state.focusLog), ...state.results.map(r => r.date)], todayStr());
+// Days saved by a streak freeze (study.js) count too.
+const streakDays = () => Logic.streak([...Object.keys(state.activity), ...Object.keys(state.focusLog), ...state.results.map(r => r.date), ...(state.freeze?.frozen || [])], todayStr());
 const dueCount = () => state.decks.reduce((n, d) => n + d.cards.filter(c => Logic.isDue(c)).length, 0);
 function download(name, text, type = 'text/plain') {
   const a = document.createElement('a');
@@ -219,7 +235,9 @@ function showHelp() {
     ['Space', 'Focus timer: start or pause. Flashcards: flip the card'], ['1 / 2 / 3', "Flashcards: Didn't know / Hard / Knew it"],
     ['U or Ctrl + Z', 'Flashcards: undo the last answer'], ['1-4 or A-D', 'Multiple choice: pick an answer (Enter = next)'], ['Enter', 'Flashcards (type mode): check your answer'],
     ['Tab, then ↑ ↓', 'Flashcards: move between decks and cards (Enter studies a deck)'], ['Alt + ↑ ↓', 'Flashcards: move a deck or card up or down'], ['Alt + ← →', 'Flashcards: move a card to the deck before or after'],
-    ['← → Space', 'One sentence at a time: back / next'], ['🎤 (sidebar)', 'Speak into the text box you last clicked'], ['Windows + H', 'Speak instead of typing (built into Windows, works offline)'], ['Esc', 'Close this box, stop listening or voice typing']];
+    ['← → Space', 'One sentence at a time: back / next'], ['🎤 (sidebar)', 'Speak into the text box you last clicked'], ['Ctrl + Alt + N', 'Quick add a flashcard or task, from any app'], ['Alt + M or 🔦', 'Screen mask: dim all but a strip around the mouse'],
+    ['🫧 (sidebar)', "I'm overwhelmed: show just one small step"], ['✂️ (sidebar)', 'Cut out a question from the screen'], ['∑ (sidebar)', 'Maths keyboard for the text box you last clicked'],
+    ['Select a word', '📖 See what it means, its syllables and how it sounds'], ['Space (Talk to a tutor)', 'Start or stop talking'], ['Windows + H', 'Speak instead of typing (built into Windows, works offline)'], ['Esc', 'Close this box, stop listening or voice typing']];
   box.innerHTML = `<div class="card tour-card"><h2 style="margin-top:0">Keyboard shortcuts</h2>
     ${rows.map(([k, t]) => `<div class="task"><kbd>${esc(k)}</kbd><span>${esc(t)}</span></div>`).join('')}
     <div class="row" style="margin-top:12px"><button class="btn" data-close>Close</button></div></div>`;
@@ -374,7 +392,7 @@ const views = {
       ${needBackup ? `<div class="card warn-box row"><span class="grow">💾 ${lastB ? `Last backup was ${-Logic.daysUntil(lastB)} days ago.` : "You haven't made a backup yet."} If this PC breaks, your cards and scores are lost.</span>
           <button class="btn small" data-act="export">Save backup now</button></div>` : ''}
       <div class="grid">
-        ${warmCard()}
+        ${warmCard()}${slot('home')}
         <div class="card"><div class="big-num">${blocks} / ${goal}</div>focus blocks today
           <span class="bar"><span style="width:${Math.min(100, (blocks / goal) * 100)}%" class="good"></span></span>
           ${blocks >= goal ? '<p style="margin:6px 0 0">🎯 Goal reached!</p>' : ''}</div>
@@ -416,7 +434,7 @@ const views = {
   progress() {
     const rows = Logic.weakTopics(state.results);
     return `<h1>My progress</h1>
-      ${weekCard()}${badgeCard()}${gradeCalc()}
+      ${weekCard()}${slot('progress')}${badgeCard()}${gradeCalc()}
       <h2>Your topics</h2>
       <p class="lead">Weakest first. Scores come from marked answers, multiple choice and "teach it back". Only your last 3 tries count, so improving shows fast.</p>
       ${rows.length ? `<div class="card">${rows.map(r => `<div class="task">
@@ -462,7 +480,7 @@ const views = {
         <label>Gentle nudge if I stop using the computer for <select data-act-change="set" name="idleNudge" style="width:auto">${opts([[0, 'Off'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes']], Number(state.settings.idleNudge))}</select></label>
         <p class="muted">Space bar starts and pauses. ${state.focusLog[todayStr()] || 0} blocks done today.</p>
       </div>
-      ${buddyCard()}
+      ${buddyCard()}${slot('focus')}
       ${timer.phase === 'break' ? `<div class="card good-box"><b>☕ Break idea:</b> ${esc(timer.idea)}</div>` : ''}
       ${focusWeek()}`;
   },
@@ -505,7 +523,7 @@ const views = {
   cards() {
     if (cardsUI.studying) return studyView();
     return `<h1>Flashcards</h1>
-      <p class="lead">Cards you get right come back less often. Cards you get wrong come back soon.</p>
+      <p class="lead">Cards you get right come back less often. Cards you get wrong come back soon.</p>${slot('cards')}
       <div class="card"><h2 style="margin-top:0">New deck</h2>
         <form id="deck-form" class="row"><div class="grow"><input name="name" required placeholder="Deck name, e.g. Cell biology"></div>
         <div class="grow"><select name="subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div>
@@ -559,7 +577,7 @@ const views = {
 
   explain() {
     return `<h1>Explain a topic</h1>
-      <p class="lead">Type anything you're stuck on. You'll get it in small, clear steps.</p>
+      <p class="lead">Type anything you're stuck on. You'll get it in small, clear steps.</p>${slot('explain')}
       <form id="explain-form" class="card stack">${ctxFields()}
         <div><label>Topic</label><input name="topic" required placeholder="e.g. How does osmosis work?" value="${esc(explainUI.topic || '')}"></div>
         <button class="btn" type="submit">Explain it simply</button></form>
@@ -575,7 +593,7 @@ const views = {
 
   practice() {
     return `<h1>Practice questions</h1>
-      <p class="lead">Exam-style questions with mark schemes. Short questions first: most real exam questions are under 10 marks.</p>
+      <p class="lead">Exam-style questions with mark schemes. Short questions first: most real exam questions are under 10 marks.</p>${slot('practice')}
       <form id="practice-form" class="card stack">${ctxFields()}
         <div><label>Topic</label><input name="topic" required placeholder="e.g. Rates of reaction" value="${esc(practiceUI.topic || '')}"></div>
         <div class="row"><label>Questions <select name="count">${opts([2, 3, 4, 5, 8].map(n => [n, n]), Number(practiceUI.count) || 3)}</select></label>
@@ -596,7 +614,7 @@ const views = {
     if (m.phase === 'done') return mcqDoneView();
     const banked = Logic.mcqMatch(mcqPool(), { subject: s.subject, level: s.level, topic: '' }).length;
     return `<h1>Multiple choice</h1>
-      <p class="lead">Exam-style multiple choice: calculations, data and close options, like the real papers. Not simple flashcard questions.</p>
+      <p class="lead">Exam-style multiple choice: calculations, data and close options, like the real papers. Not simple flashcard questions.</p>${slot('mcq')}
       <form id="mcq-form" class="card stack">${ctxFields()}
         <div><label>Topic (optional: leave empty for a mix)</label><input name="topic" placeholder="e.g. Elasticity" value="${esc(m.topic || '')}"></div>
         <div class="row"><label>Questions <select name="count">${opts([5, 10, 15, 20, 30].map(n => [n, n]), Number(m.count) || 10)}</select></label>
@@ -613,7 +631,7 @@ const views = {
       <div class="row" style="margin-top:8px"><button class="btn ghost small" data-act="ph-file" data-key="${key}">📁 Choose photo</button>
       <button class="btn ghost small" data-act="ph-cam" data-key="${key}">📷 Use camera</button></div></div>`;
     return `<h1>Mark my answer</h1>
-      <p class="lead">Type the question, add your answer (photo or typed), and get marked like a strict real examiner.</p>
+      <p class="lead">Type the question, add your answer (photo or typed), and get marked like a strict real examiner.</p>${slot('marker')}
       <div class="card warn-box"><b>Most accurate:</b> paste the official mark scheme, and check the level bands match it. Without a mark scheme, the mark is an estimate.</div>
       <form id="mark-form" class="card stack">${ctxFields()}
         <div><label>Topic (saves your score to My progress)</label><input name="topic" placeholder="e.g. Osmosis" value="${esc(d.topic)}"></div>
@@ -707,7 +725,8 @@ const views = {
         <p class="muted">🎤 Voice typing sends your recording to Groq's free AI to turn it into text. It is not kept by this app. Offline, press Windows + H instead.</p>
       </div>
       <div class="card stack" id="timings"><h2 style="margin-top:0">Flashcard timings</h2>
-        <p>When each button sends a card back. These show on the buttons while you study.</p>
+        <label><input type="checkbox" data-act-change="set" name="smart" ${state.settings.smart ? 'checked' : ''}> <b>Smart timing</b> (recommended): each card gets its own gap from how well you know it (the FSRS method), so you do fewer reviews for the same memory. "Didn't know" still uses the setting below.</label>
+        <p>${state.settings.smart ? 'With smart timing off, these' : 'These'} gaps are used. They show on the buttons while you study.</p>
         <form id="timing-form" class="stack">
           <div class="row"><label>1 · "Didn't know" comes back <select name="again">${opts([[0, 'straight away (this session)'], [1, 'in 1 day'], [2, 'in 2 days'], [3, 'in 3 days']], state.timing.again)}</select></label></div>
           <div class="row"><label>2 · "Hard" comes back in <input name="hard" type="number" min="0" max="30" value="${state.timing.hard}" style="width:80px"> days</label></div>
@@ -736,7 +755,7 @@ const views = {
         <button class="btn ghost" data-act="import">Load backup file</button></div>
         <button class="link" data-act="tour-again">Show the welcome tour again</button>
         <p class="muted" style="margin-bottom:0">Something not working? The app keeps an error log (no answers or personal details). Send the file to whoever gave you the app.</p>
-        <div class="row"><button class="btn ghost small" data-act="show-log">Show error log file</button></div></div>`;
+        <div class="row"><button class="btn ghost small" data-act="show-log">Show error log file</button></div></div>${slot('settings')}`;
   },
 };
 
@@ -798,8 +817,15 @@ function focusWeek() {
 }
 
 // "again in 3 days" labels on the grade buttons, like Anki.
+// Smart timing (FSRS, on by default) picks each card's gap from how well you know it; otherwise the Settings timings.
+function nextCard(card, g, now = Logic.today()) {
+  const up = Logic.review(card, g, now, state.timing);
+  if (!state.settings.smart || !window.Logic2) return up;
+  const f = Logic2.fsrs(card, g, now, state.timing.boxes);
+  return { ...up, s: f.s, d: f.d, last: f.last, due: g === 'again' ? up.due : now + f.days * Logic.DAY };
+}
 function when(card, g) {
-  const days = Math.round((Logic.review(card, g, Logic.today(), state.timing).due - Logic.today()) / Logic.DAY);
+  const days = Math.round((nextCard(card, g).due - Logic.today()) / Logic.DAY);
   return days <= 0 ? (g === 'again' ? 'again now' : 'today') : days === 1 ? '1 day' : `${days} days`;
 }
 function studyView() {
@@ -916,7 +942,7 @@ function videoLinks(c) {
 function renderExplain(r) {
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(r.title)}</h2>${speakBtn}</div>
       <p style="font-size:1.1em;margin-top:10px"><b>Big idea:</b> ${esc(r.big_idea)}</p>${graphBox(r.diagram)}
-      <button class="btn ghost small" data-act="mindmap">🧠 Show it as a mind map</button><div class="mindmap-out"></div></div>
+      <button class="btn ghost small" data-act="mindmap">🧠 Show it as a mind map</button>${slot('explainTools')}<div class="mindmap-out"></div><div class="plus-out"></div></div>
     ${(r.steps || []).map((s, i) => `<div class="card step"><div class="row"><h3 class="grow" style="margin:0">Step ${i + 1}: ${esc(s.heading)}</h3>${speakBtn}</div>
       <p style="margin-top:8px">${esc(s.text)}</p>
       <button class="btn ghost small" data-act="breakdown" data-i="${i}">🔍 Still confused? Break it down more</button>
@@ -1088,7 +1114,7 @@ function cardText(el, keepMaths = false) {
 function aiPractice(list, d, max) {
   const parts = Logic.topicParts(d.topic);
   const fresh = list.filter(q => str(q.question) && Number(q.marks) > 0).map(q => ({
-    id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), marks: Math.min(Number(q.marks), max),
+    id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), topics: (Array.isArray(q.topics) ? q.topics : []).map(str).filter(Boolean).slice(0, 5), marks: Math.min(Number(q.marks), max),
     type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
     question: String(q.question), case_study: str(q.case_study), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
     answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: (q.mark_scheme || []).map(x => str(x) || String(x)),
@@ -1149,21 +1175,25 @@ function mcqDoneView() {
 async function mcqStart(ctx, btn) {
   const pool = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen);
   let qs = pool.slice(0, ctx.count);
-  const need = ctx.count - qs.length;
-  if (need > 0) {
+  // Up to 2 rounds: some AI questions fail the checks (wrong working, off topic), so top up what's missing.
+  for (let round = 0; round < 2 && qs.length < ctx.count; round++) {
+    const need = ctx.count - qs.length;
     try {
-      const list = await askBatches(Logic.batchPlan(ctx.topic, Math.min(need, 10), 'mcq'),
+      const list = await askBatches(Logic.batchPlan(ctx.topic, Math.min(need, 30), 'mcq'),
         b => Logic.PROMPTS.mcq(b.topic, ctx.subject, ctx.level, ctx.board, b.count, b.focus), btn);
-      // AI questions off the topics typed are dropped.
-      const parts = Logic.topicParts(ctx.topic);
-      const fresh = Logic.cleanMCQ(list, ctx).filter(q => Logic.topicMatch(q, parts));
+      // AI questions off the topics typed are dropped, and so are repeats.
+      const parts = Logic.topicParts(ctx.topic), have = new Set(qs.map(q => q.question.toLowerCase()));
+      const fresh = Logic.cleanMCQ(list, ctx).filter(q => Logic.topicMatch(q, parts) && !have.has(q.question.toLowerCase())).slice(0, need);
       state.mcqBank = [...state.mcqBank, ...fresh].slice(-500); save();
       qs = [...qs, ...fresh];
+      if (!fresh.length) break;
     } catch (e) {
       if (!qs.length) { toast(e.message); return; }
       toast(`Only ${qs.length} question${qs.length === 1 ? '' : 's'} available (${e.message})`);
+      break;
     }
   }
+  if (qs.length && qs.length < ctx.count) toast(`${qs.length} of ${ctx.count} questions ready (some the AI wrote failed the accuracy checks).`);
   if (!qs.length) { toast('No questions found. Try another topic or leave the topic empty.'); return; }
   Object.assign(mcqUI, { phase: 'test', qs: qs.map(q => Logic.shuffleOptions(q)), i: 0, picks: [], ctx,
     ends: Date.now() + Math.ceil(qs.length * (ctx.level === 'gcse' ? 1 : 1.25)) * 60000 });
@@ -1263,7 +1293,7 @@ const actions = {
       // Practice mode: never touches the schedule. Forgotten cards come back at the end.
       if (el.dataset.g === 'again') cardsUI.queue.push(card);
     } else {
-      const updated = Logic.review(card, el.dataset.g, Logic.today(), state.timing);
+      const updated = nextCard(card, el.dataset.g);
       deck.cards = deck.cards.map(c => (c.id === card.id ? updated : c));
       if (Logic.isDue(updated)) cardsUI.queue.push(updated); // due today: see it again this session
     }
@@ -1529,7 +1559,7 @@ const actions = {
         const data = JSON.parse(await inp.files[0].text());
         if (!data.settings || !Array.isArray(data.tasks)) throw new Error();
         if (!confirm('Replace everything in the app with this backup?')) return;
-        localStorage.setItem(KEY, JSON.stringify(data)); state = load(); applySettings(); render(); toast('Backup loaded');
+        state = fromSaved(data); save(); flushSave(); applySettings(); render(); toast('Backup loaded');
       } catch { toast('That is not a FocusRevise backup file.'); }
     };
     inp.click();

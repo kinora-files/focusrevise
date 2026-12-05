@@ -41,7 +41,24 @@ The AI works straight away: no key to enter.
 - **More flashcard options**: fill-the-gap cards (type `{{word}}` in the front, or ask the AI for gap cards), read every card aloud automatically, a hands-free 🎧 Listen mode, and keyboard moves (Tab to a deck or card, ↑ ↓ to move between them, Alt + arrows to move them).
 - **Focus help**: an optional study buddy on the focus timer, and a gentle nudge if the computer isn't used for a few minutes during a focus block.
 - **One sentence at a time**: the 📖 button next to Read aloud shows any text one sentence at a time.
-- **Voice typing**: 🎤 in the sidebar (or next to answer boxes) turns speech into text with Groq's free speech-to-text. Offline, Windows + H still works.
+- **Voice typing**: 🎤 in the sidebar (or next to answer boxes) turns speech into text with Groq's free speech-to-text. Offline (or if chosen in Settings) it uses a speech model on the PC instead.
+- **Talk to a tutor**: a spoken conversation about a topic. The tutor asks questions, listens, gives hints and corrects mistakes (Socratic method).
+- **Natural voices** (Settings): human-sounding read-aloud made on the PC (Kokoro, offline after a one-time 90 MB download). Read-aloud can show the words, highlighted one by one.
+- **My notes**: add class notes or revision guides (PDF or text) and ask questions; answers come from the notes, with page numbers.
+- **Search by meaning**: the search page can find related ideas, not just the same words (small model on the PC).
+- **Brain dump**: write or say everything you know about a topic in 5 minutes; the AI shows what you remembered, missed or got wrong.
+- **Explanation extras**: check an explanation against Wikipedia (with links), make it simpler or more detailed, listen to it as a short lesson, notes and flashcards from a YouTube lesson.
+- **Cut out from the screen** (✂️): drag a box around a question in a past paper PDF or website, then get it explained, make flashcards, or mark your answer to it.
+- **Method marks**: maths and science working marked line by line (M1, A1).
+- **Diagrams and data**: supply and demand and AD/AS diagrams that move with sliders (shifts, taxes, price controls) with the explanation written out; real economic data (World Bank) for the UK and other countries.
+- **Science tools**: molecules in 3D with formula and Mr (PubChem), and links to free PhET simulations.
+- **Maths keyboard** (∑) for typing fractions, powers and roots into answers; **word helper**: select a word to see its meaning, syllables and similar-sounding words; linking words and a better-word finder in the essay planner; a command-word drill.
+- **Smarter practice**: smart flashcard timing (FSRS), mixed practice across topics, "how sure are you?" checks, a mistake notebook, a past paper tracker, a timer per question, predicted grades per subject.
+- **Focus and wellbeing**: "I'm overwhelmed" button (one small step and a breathing guide), screen mask, guess-how-long timer for time blindness, streak freezes, XP and levels, missed planner tasks move to today.
+- **Desktop extras**: tray icon, always-on-top mini timer, Ctrl+Alt+N quick add from any app, start with Windows (so reminders work), timer progress on the taskbar, timer pauses when the PC sleeps, nudges use the whole PC's idle time.
+- **Review on your phone**: scan a QR code to review due flashcards on a phone on the same Wi-Fi (no account, nothing leaves your home network).
+- **Safer data**: saved in a file (not limited like before), a copy kept for each of the last 14 days, optional daily copy to OneDrive or a USB stick, fair daily use of the shared AI, and a "Report a problem" button.
+- **Web version**: the same app in a web browser (for school Chromebooks or Macs), with your own free AI key. Desktop-only parts say so.
 
 ## Cost: free
 The AI parts use a free provider of your choice (set in Settings):
@@ -58,6 +75,7 @@ npm install
 npm start          # run the app
 npm test           # self-tests
 npm run dist       # build dist/ installer + portable .exe
+npm run web        # build the web version into web-dist/ (for GitHub Pages)
 ```
 To release an update: raise `version` in package.json, run `npm run dist`, then make a new GitHub release tagged `v<version>` with `FocusRevise-Setup-<version>.exe`, its `.blockmap`, `latest.yml` and the portable .exe. Never replace the files of an older release: installed apps compare version numbers.
 

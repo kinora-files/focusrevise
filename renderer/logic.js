@@ -100,7 +100,7 @@ If the question needs a short case study or data, put it in "case_study" (max 12
 ${topicRule(topic)} ${focusRule(focus)}
 ${GRAPH}
 "answer_graph": the diagram a full-mark answer would draw (same format), only if the answer needs one, else null.
-Reply with ONLY JSON: {"questions": [{"topic": string, "question": string, "marks": number, "type": "points" | "calc" | "levels", "case_study": string, "graph": object or null,
+Reply with ONLY JSON: {"questions": [{"topic": string, "topics": [every topic the question uses, main one first, e.g. "Graph transformations", "Logarithms"], "question": string, "marks": number, "type": "points" | "calc" | "levels", "case_study": string, "graph": object or null,
  "mark_scheme": ["one creditworthy point per item, written like an official mark scheme, with (1) marks"],
  "model_answer": string, "answer_graph": object or null}]}` },
     ],
@@ -115,7 +115,7 @@ ${topicRule(topic)} ${focusRule(focus)}
 ${GRAPH}
 Work out every calculation yourself and check the correct option really is correct before you reply. Then re-read each question: its numbers and wording must match the data exactly. Vary which position (0-3) holds the correct answer.
 "explanation": show the working or reasoning ending with the correct answer, then say why the tempting wrong options are wrong (max 60 words). Name wrong options by their value, never by letter or position (the options are shuffled). Do all checking before you reply: the JSON must never contain corrections such as "wait".
-Reply with ONLY JSON: {"questions": [{"topic": string, "data": string, "graph": object or null, "question": string, "options": [string, string, string, string], "answer": 0, "explanation": string}]}` },
+Reply with ONLY JSON: {"questions": [{"topic": string, "topics": [every topic the question uses, main one first], "data": string, "graph": object or null, "question": string, "options": [string, string, string, string], "answer": 0, "explanation": string}]}` },
     ],
     flashcards: (topic, subject, level, count, cloze = false) => [
       { role: 'system', content: `You make accurate revision flashcards for UK ${LEVEL_NAMES[level] || level} ${subject}.\n${STYLE}` },
@@ -433,7 +433,8 @@ Reply with ONLY JSON:
       last = re.lastIndex;
     }
     if (last < text.length) out.push({ text: text.slice(last) });
-    return out;
+    // Leftover $ signs from the AI (e.g. "\(x^2$\)" or an unpaired $): drop them; "$5" (money) stays.
+    return out.map(s => (s.tex !== undefined ? { ...s, tex: s.tex.replace(/(?<!\\)\$/g, '') } : { text: s.text.replace(/\$(?!\d)/g, '') }));
   }
   // LaTeX -> words for read-aloud.
   function speakTex(tex) {
@@ -468,7 +469,7 @@ Reply with ONLY JSON:
       if (!Number.isInteger(answer) || answer < 0 || answer > 3) return null;
       if (!workingAgrees(options, answer, txt(q.explanation || q.why, 800))) return null;
       return { id: 'q' + Math.random().toString(36).slice(2, 10), subject: ctx.subject || txt(q.subject, 40), level: ctx.level || txt(q.level, 10),
-        topic: txt(q.topic, 80) || ctx.topic || '', data: txt(q.data, 600), graph: q.graph && typeof q.graph === 'object' ? q.graph : null, question: txt(q.question, 600), options, answer, why: txt(q.explanation || q.why, 800), source: 'ai' };
+        topic: txt(q.topic, 80) || ctx.topic || '', topics: (Array.isArray(q.topics) ? q.topics : []).map(t => txt(String(t ?? ''), 60)).filter(Boolean).slice(0, 5), data: txt(q.data, 600), graph: q.graph && typeof q.graph === 'object' ? q.graph : null, question: txt(q.question, 600), options, answer, why: txt(q.explanation || q.why, 800), source: 'ai' };
     }).filter(Boolean);
   }
   function mcqMatch(list, { subject, level, topic }) {

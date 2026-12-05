@@ -1,0 +1,200 @@
+// Pure helpers for the v1.5 features (no DOM), shared with test/selftest.js.
+(function (root) {
+  const DAY = 86400000;
+
+  // ---------- FSRS-4.5 spaced repetition (open algorithm, default weights) ----------
+  // Each card keeps stability s (days until recall drops to 90%), difficulty d (1-10) and the day it was last seen.
+  const W = [0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461, 2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755];
+  const G = { again: 1, hard: 2, good: 3, easy: 4 };
+  const clampD = d => Math.min(10, Math.max(1, d));
+  const recall = (days, s) => Math.pow(1 + (19 / 81) * days / s, -0.5);
+  const d0 = g => clampD(W[4] - (g - 3) * W[5]);
+  // Old cards (Leitner boxes) get a starting stability from their last gap.
+  function fsrsState(card, now, boxes = [1, 3, 7, 21]) {
+    if (card.s) return { s: card.s, d: card.d, last: card.last ?? now };
+    if (!card.box || card.box <= 1 || !card.due) return null;
+    const s = Math.max(1, boxes[card.box - 2] ?? 21);
+    return { s, d: 5, last: Math.min(now, card.due - s * DAY) };
+  }
+  // Returns { s, d, last, days }: days = whole days until the card is due (0 = today, after "again").
+  function fsrs(card, grade, now, boxes) {
+    const g = G[grade] || 3, st = fsrsState(card, now, boxes);
+    let s, d;
+    if (!st) { s = W[g - 1]; d = d0(g); }
+    else {
+      const r = recall(Math.max(0, (now - st.last) / DAY), st.s);
+      d = clampD(W[7] * d0(3) + (1 - W[7]) * (st.d - W[6] * (g - 3)));
+      if (g === 1) s = Math.min(st.s, W[11] * Math.pow(d, -W[12]) * (Math.pow(st.s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - r)));
+      else s = st.s * (Math.exp(W[8]) * (11 - d) * Math.pow(st.s, -W[9]) * (Math.exp(W[10] * (1 - r)) - 1) * (g === 2 ? W[15] : 1) * (g === 4 ? W[16] : 1) + 1);
+    }
+    s = Math.max(0.1, s);
+    // At 90% wanted recall the gap equals the stability. Cap at a year: exams come sooner.
+    const days = g === 1 ? 0 : Math.min(365, Math.max(1, Math.round(s)));
+    return { s: +s.toFixed(3), d: +d.toFixed(3), last: now, days };
+  }
+
+  // ---------- Streak freeze ----------
+  // Missed exactly yesterday but revised the day before, with a freeze saved: yesterday counts (one freeze used).
+  function autoFreeze(active, frozen, todayISO, tokens) {
+    const day = n => { const d = new Date(todayISO + 'T12:00:00'); d.setDate(d.getDate() - n); return d.toLocaleDateString('en-CA'); };
+    const has = x => active.has(x) || frozen.includes(x);
+    if (tokens > 0 && !has(day(1)) && has(day(2))) return { frozen: [...frozen, day(1)], tokens: tokens - 1, used: day(1) };
+    return { frozen, tokens, used: '' };
+  }
+
+  // ---------- XP and levels ----------
+  function xp({ actions = 0, blocks = 0, scores = 0, badges = 0 }) {
+    const total = actions * 2 + blocks * 20 + scores * 10 + badges * 50;
+    const level = Math.floor(Math.sqrt(total / 60)) + 1;
+    const next = Math.pow(level, 2) * 60;
+    const prev = Math.pow(level - 1, 2) * 60;
+    return { total, level, next, pct: Math.round(((total - prev) / (next - prev)) * 100) };
+  }
+
+  // ---------- Confidence check ----------
+  // How often you were right when you felt sure, and when you didn't.
+  function calibration(list) {
+    const part = sure => { const xs = list.filter(x => !!x.sure === sure); return xs.length ? Math.round((xs.filter(x => x.right).length / xs.length) * 100) : null; };
+    return { sure: part(true), unsure: part(false), n: list.length };
+  }
+
+  // ---------- Predicted grade ----------
+  // Mocks count most, then recent scores, then how many checklist topics are green.
+  function predicted({ mocks = [], results = [], rag = null }) {
+    const avg = xs => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    const parts = [[avg(mocks.slice(0, 3).map(m => m.pct)), 0.5], [avg(results.slice(-15).map(r => r.pct)), 0.3],
+      [rag && rag.total ? ((rag.green + rag.amber * 0.5) / rag.total) * 100 : null, 0.2]].filter(([v]) => v !== null);
+    if (!parts.length) return null;
+    const w = parts.reduce((a, [, x]) => a + x, 0);
+    return Math.round(parts.reduce((a, [v, x]) => a + v * x, 0) / w);
+  }
+
+  // ---------- Reading helpers ----------
+  // Rough English syllables (good enough for colouring and the word helper).
+  function syllables(word) {
+    const w = String(word);
+    if (w.length <= 3 || !/[aeiouy]/i.test(w)) return [w];
+    const parts = w.match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy]*$|[^aeiouy](?=[^aeiouy]))?/gi) || [w];
+    // A silent final "e" ("make") is not its own syllable.
+    if (parts.length > 1 && /^[^aeiouy]*e$/i.test(parts[parts.length - 1]) && !/le$/i.test(w)) parts.splice(-2, 2, parts[parts.length - 2] + parts[parts.length - 1]);
+    return parts.join('') === w ? parts : [w];
+  }
+  // Bold the start of each word so the eye finds it: returns [bold, rest].
+  const boldStart = word => { const n = word.length <= 3 ? 1 : Math.ceil(word.length * 0.45); return [word.slice(0, n), word.slice(n)]; };
+
+  // ---------- Planner: missed tasks move to today ----------
+  function reschedule(tasks, todayISO) {
+    let n = 0;
+    const out = tasks.map(t => (!t.done && t.day && t.day < todayISO ? (n++, { ...t, day: todayISO, moved: (t.moved || 0) + 1 }) : t));
+    return { tasks: out, moved: n };
+  }
+
+  // ---------- Time blindness: guessed vs real time ----------
+  function estimateRatio(log) {
+    const xs = log.filter(x => x.est > 0 && x.actual > 0).slice(-20);
+    if (!xs.length) return null;
+    return +(xs.reduce((a, x) => a + x.actual / x.est, 0) / xs.length).toFixed(2);
+  }
+
+  // ---------- Search notes (BM25, offline) ----------
+  const STOP = new Set('the a an and or of to in on for is are was were be by with as at it this that from which what how why when'.split(' '));
+  const words = t => String(t).toLowerCase().replace(/[^a-z0-9£%\s-]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !STOP.has(w))
+    .map(w => w.replace(/(ing|ed|es|s)$/, '') || w);
+  function searchChunks(chunks, query, top = 5) {
+    const q = [...new Set(words(query))];
+    if (!q.length || !chunks.length) return [];
+    const docs = chunks.map(c => words(c.text));
+    const avg = docs.reduce((a, d) => a + d.length, 0) / docs.length || 1;
+    const df = Object.fromEntries(q.map(t => [t, docs.filter(d => d.includes(t)).length]));
+    return chunks.map((c, i) => {
+      const d = docs[i];
+      const score = q.reduce((a, t) => {
+        const f = d.filter(w => w === t).length;
+        if (!f) return a;
+        const idf = Math.log(1 + (chunks.length - df[t] + 0.5) / (df[t] + 0.5));
+        return a + idf * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * d.length / avg));
+      }, 0);
+      return { ...c, score };
+    }).filter(c => c.score > 0).sort((a, b) => b.score - a.score).slice(0, top);
+  }
+  // Split long text into ~150-word pieces, keeping the page number.
+  function chunkPages(pages, size = 150) {
+    const out = [];
+    pages.forEach((text, p) => {
+      const ws = String(text).split(/\s+/).filter(Boolean);
+      for (let i = 0; i < ws.length; i += size) out.push({ page: p + 1, text: ws.slice(i, i + size + 20).join(' ') });
+    });
+    return out;
+  }
+  // Cosine similarity for embedding search.
+  const cosine = (a, b) => { let x = 0, y = 0, z = 0; for (let i = 0; i < a.length; i++) { x += a[i] * b[i]; y += a[i] * a[i]; z += b[i] * b[i]; } return x / (Math.sqrt(y * z) || 1); };
+
+  // ---------- Economics diagrams ----------
+  // Linear demand P = a - bQ and supply P = c + dQ: equilibrium.
+  function equilibrium(a, b, c, d) {
+    const q = (a - c) / (b + d);
+    return { q: +q.toFixed(2), p: +(a - b * q).toFixed(2) };
+  }
+
+  // ---------- Mistake types ----------
+  const MISTAKES = { slip: 'Silly slip (I knew it)', gap: "Didn't know it", read: 'Misread the question', time: 'Ran out of time', technique: 'Exam technique (e.g. no evaluation)' };
+  function mistakeSummary(list) {
+    const c = {};
+    list.forEach(m => { c[m.why] = (c[m.why] || 0) + 1; });
+    return Object.entries(c).sort((a, b) => b[1] - a[1]);
+  }
+
+  // ---------- Command words ----------
+  const COMMANDS = [
+    ['State', 'Give a short fact. No explanation needed.'], ['Describe', 'Say what something is like or what happens. No reasons.'],
+    ['Explain', 'Give reasons: say why or how, using "because" and "so".'], ['Analyse', 'Break it into parts and show the chain of cause and effect.'],
+    ['Evaluate', 'Weigh up both sides, then make a judgement with a reason.'], ['Assess', 'Weigh up how important something is, then judge.'],
+    ['Compare', 'Say what is the same and what is different about both.'], ['Calculate', 'Work out a number. Show your working and units.'],
+    ['Suggest', 'Use what you know to give a sensible idea for a new situation.'], ['Justify', 'Give evidence or reasons to support an answer.'],
+    ['Discuss', 'Give points for and against, with detail, then conclude.'], ['Define', 'Give the exact meaning of a word.'],
+    ['Identify', 'Pick out the answer from information given.'], ['Outline', 'Give the main points briefly.'],
+    ['To what extent', 'Judge how far something is true: argue both sides and conclude.'],
+  ];
+
+  // ---------- Edexcel A-level Maths (Pure) textbook chapters ----------
+  // Pearson Edexcel A level Mathematics Pure Year 1 and Year 2. Matched by key words, so a question can hit several chapters.
+  const PURE = [
+    [1, 1, 'Algebraic expressions', /\bsurds?\b|rationali[sz]e|\bindices\b|index laws|\\sqrt\{?\d+\}?\s*[+-]/i],
+    [1, 2, 'Quadratics', /quadratic|complet\w* the square|discriminant|b\^2\s*-\s*4ac|x\^4[^.]*x\^2|turning point of/i],
+    [1, 3, 'Equations and inequalities', /simultaneous|inequalit|\\(?:leq?|geq?)\b|[≤≥]|regions?\b.*(shade|satisf)/i],
+    [1, 4, 'Graphs and transformations', /transformation|translat|stretch|reflect\w* in|y\s*=\s*f\(\s*-?\s*x\s*[+-]|f\(x\)\s*[+-]\s*\d|asymptote|sketch|reciprocal graph|cubic graph/i],
+    [1, 5, 'Straight line graphs', /straight line|gradient of the line|y\s*=\s*m\s*x|perpendicular|parallel to the line|mid-?point/i],
+    [1, 6, 'Circles', /circle|centre|radius|chord/i],
+    [1, 7, 'Algebraic methods', /\bprove\b|factor theorem|algebraic division|divid\w* .*polynomial|proof by (exhaustion|counter|deduction)|counter-?example/i],
+    [1, 8, 'The binomial expansion', /binomial|\\binom|\bnCr\b|pascal/i],
+    [1, 9, 'Trigonometric ratios', /sine rule|cosine rule|area of (the |a )?triangle|bearing/i],
+    [1, 10, 'Trigonometric identities and equations', /identity|sin\^2|cos\^2|\\(?:sin|cos|tan)[^.]*(0\s*\\?le|360|°)/i],
+    [1, 11, 'Vectors', /vector|magnitude|\\mathbf|\bi\s*\+\s*\d*\s*j\b|position vector/i],
+    [1, 12, 'Differentiation', /differentiat|dy\s*\/\s*dx|\\frac\{dy\}\{dx\}|stationary|first principles|gradient of the curve|tangent|normal to|f'\(/i],
+    [1, 13, 'Integration', /integrat|\\int|area under|area between|area of the region/i],
+    [1, 14, 'Exponentials and logarithms', /\blog|\\ln|\bln\b|e\^|exponential|logarithm/i],
+    [2, 1, 'Algebraic methods', /partial fraction|proof by contradiction|irrational/i],
+    [2, 2, 'Functions and graphs', /modulus|\|x|\\left\||composite|inverse function|f\^\{?-1|fg\(|gf\(|domain|range of f/i],
+    [2, 3, 'Sequences and series', /arithmetic (sequence|series|progression)|geometric|sum to infinity|\\sum|recurrence|u_\{?n|\bseries\b|nth term/i],
+    [2, 4, 'Binomial expansion', /\(1\s*[+-]\s*\d*x\)\^\{?-|\^\{?\\frac|\^\{-|valid for|\|x\|\s*</i],
+    [2, 5, 'Radians', /radian|arc length|sector|small angle/i],
+    [2, 6, 'Trigonometric functions', /\\?sec\b|\\?cosec|\\?cot\b|arcsin|arccos|arctan/i],
+    [2, 7, 'Trigonometry and modelling', /addition formula|double angle|sin\s*\(?2|cos\s*\(?2|R\s*\\?(?:sin|cos)|harmonic form/i],
+    [2, 8, 'Parametric equations', /parametric|parameter/i],
+    [2, 9, 'Differentiation', /chain rule|product rule|quotient rule|implicit|rates of change|concave|convex|inflection/i],
+    [2, 10, 'Numerical methods', /newton|raphson|iteration|change of sign|root lies|x_\{?n\s*\+\s*1/i],
+    [2, 11, 'Integration', /by parts|by substitution|differential equation|trapezium rule/i],
+    [2, 12, 'Vectors', /three dimensions|3d|\bk\b.*vector|\bi\s*\+\s*\d*\s*j\s*[+-]\s*\d*\s*k/i],
+  ];
+  const PURE_TOPICS = PURE.map(([y, c, t]) => `${t} (Pure Y${y} ch ${c})`);
+  // Chapters a question touches, most likely first (the chosen topic counts double).
+  function pureChapters(q) {
+    const text = [q.question, q.case_study, (q.mark_scheme || []).join(' '), q.model_answer, q.why, (q.options || []).join(' ')].filter(Boolean).join(' ');
+    const topic = [q.topic, ...(q.topics || [])].join(' ');
+    return PURE.map(([y, c, t, re]) => ({ y, c, t, score: (re.test(text) ? 1 : 0) + (re.test(topic) || topic.toLowerCase().includes(t.toLowerCase()) ? 2 : 0) }))
+      .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c).slice(0, 3);
+  }
+
+  const api = { PURE, PURE_TOPICS, pureChapters, DAY, fsrs, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
+})(typeof window !== 'undefined' ? window : globalThis);

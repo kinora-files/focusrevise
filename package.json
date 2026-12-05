@@ -1,13 +1,14 @@
 {
   "name": "focusrevise",
   "productName": "FocusRevise",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "GCSE & A-level revision app designed for students with ADHD and dyslexia",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "test": "node test/selftest.js",
-    "dist": "node scripts/pack-key.js && electron-builder --win"
+    "dist": "node scripts/pack-key.js && electron-builder --win",
+    "web": "node scripts/build-web.js"
   },
   "build": {
     "appId": "app.focusrevise",
@@ -19,8 +20,16 @@
       "anki.js",
       "keybox.js",
       "updater.js",
+      "store.js",
+      "desk.js",
       "renderer/**/*",
-      "builtin-keys.enc"
+      "builtin-keys.enc",
+      "local-ai.js",
+      "local-ai-worker.js",
+      "!node_modules/onnxruntime-node/bin/napi-v3/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v3/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**",
+      "!**/*.map"
     ],
     "win": {
       "target": [
@@ -40,15 +49,25 @@
     },
     "portable": {
       "artifactName": "FocusRevise-Portable-${version}.${ext}"
-    }
+    },
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**"
+    ]
   },
   "devDependencies": {
     "@fontsource/opendyslexic": "^5.3.0",
+    "3dmol": "^3.0.0",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
-    "katex": "^0.19.1"
+    "katex": "^0.19.1",
+    "mathlive": "^0.111.4"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "kokoro-js": "^1.2.1",
+    "pdfjs-dist": "^4.10.38",
+    "qrcode": "^1.5.4"
   }
 }

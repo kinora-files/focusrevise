@@ -256,5 +256,47 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
     global.fetch = async () => reply(400, { error: { message: 'bad audio' } });
     await assert.rejects(transcribe(['k1', 'k2'], Buffer.from('x')), /bad audio/); }
   global.fetch = realFetch;
+const L2 = require('../renderer/logic2.js');
+{ // FSRS: new card, knew it -> days >= 1 and grows; forgot -> due today and stability drops
+  const now = 1e12; let c = {};
+  let r = L2.fsrs(c, 'good', now); assert.ok(r.days >= 1 && r.days <= 5, 'fsrs first gap ' + r.days);
+  c = { ...r, due: now + r.days * L2.DAY };
+  const later = now + r.days * L2.DAY, r2 = L2.fsrs(c, 'good', later); assert.ok(r2.days > r.days, 'fsrs grows');
+  const r3 = L2.fsrs({ ...r2 }, 'again', later + r2.days * L2.DAY); assert.strictEqual(r3.days, 0); assert.ok(r3.s < r2.s);
+  const h = L2.fsrs({ ...r2 }, 'hard', later + r2.days * L2.DAY), g = L2.fsrs({ ...r2 }, 'good', later + r2.days * L2.DAY); assert.ok(h.days <= g.days);
+  assert.ok(L2.fsrsState({ box: 3, due: now }, now).s === 3); // old Leitner card: starts from its gap
+}
+{
+  const f = L2.autoFreeze(new Set(['2026-12-03']), [], '2026-12-05', 1); assert.deepStrictEqual(f.frozen, ['2026-12-04']); assert.strictEqual(f.tokens, 0);
+  assert.strictEqual(L2.autoFreeze(new Set(['2026-12-04']), [], '2026-12-05', 1).used, '');
+  assert.strictEqual(L2.xp({}).level, 1); assert.ok(L2.xp({ blocks: 10 }).level >= 2);
+  assert.deepStrictEqual(L2.calibration([{ sure: 1, right: 1 }, { sure: 1, right: 0 }, { sure: 0, right: 1 }]), { sure: 50, unsure: 100, n: 3 });
+  assert.strictEqual(L2.predicted({ mocks: [{ pct: 60 }], results: [{ pct: 80 }] }), 68);
+  assert.strictEqual(L2.predicted({}), null);
+  assert.deepStrictEqual(L2.syllables('photosynthesis').join('-'), 'pho-to-syn-the-sis');
+  assert.strictEqual(L2.syllables('make').length, 1);
+  assert.deepStrictEqual(L2.boldStart('market'), ['mar', 'ket']);
+  const rs = L2.reschedule([{ day: '2026-12-01', done: false }, { day: '2026-12-01', done: true }, { day: '2026-12-09' }], '2026-12-05');
+  assert.strictEqual(rs.moved, 1); assert.strictEqual(rs.tasks[0].day, '2026-12-05');
+  assert.strictEqual(L2.estimateRatio([{ est: 10, actual: 20 }, { est: 10, actual: 10 }]), 1.5);
+  const ch = L2.chunkPages(['Price elasticity of demand measures responsiveness of quantity demanded.', 'Osmosis is water moving across a membrane.']);
+  assert.strictEqual(L2.searchChunks(ch, 'elasticity of demand')[0].page, 1);
+  assert.strictEqual(L2.searchChunks(ch, 'osmosis water')[0].page, 2);
+  assert.deepStrictEqual(L2.equilibrium(10, 1, 2, 1), { q: 4, p: 6 });
+  assert.ok(Math.abs(L2.cosine([1, 0], [1, 0]) - 1) < 1e-9);
+}
+{
+  const ch = q => L2.pureChapters(q).map(x => `${x.y}.${x.c}`);
+  assert.deepStrictEqual(ch({ topic: 'Graph transformations', question: 'Sketch y = \ln(x+2) and state its asymptote.' }), ['1.4', '1.14']);
+  assert.ok(ch({ topic: '', question: 'Show that x^4 - 6x^2 + 10 can be written by completing the square.' }).includes('1.2'));
+  assert.ok(ch({ topic: 'Chain rule', question: 'Differentiate (3x+1)^5' }).includes('2.9'));
+  assert.strictEqual(L2.PURE_TOPICS.length, 26);
+}
+{
+  const segs = L.mathSegments('Treat \\(x^4 - 6x^2$\\) as a quadratic. It costs $5. Odd $ sign.');
+  assert.strictEqual(segs.find(s => s.tex !== undefined).tex, 'x^4 - 6x^2');
+  const text = segs.filter(s => s.text !== undefined).map(s => s.text).join('');
+  assert.ok(text.includes('$5') && !text.includes('Odd $'), text);
+}
   console.log('All self-tests passed');
 })().catch(e => { console.error(e); process.exit(1); });
