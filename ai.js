@@ -59,7 +59,7 @@ async function post(url, key, body) {
 
 function friendlyError(status, text, providerId) {
   if (status === 401 || status === 403) return 'Your API key was rejected. Check it in Settings.';
-  if (status === 429) return 'Free limit reached for now. Wait a minute (or until tomorrow) or switch provider in Settings.';
+  if (status === 429) return "The free AI has reached its limit for now. It usually works again in a minute, or by tomorrow morning if today's limit is used up. Flashcards, the question bank, multiple choice and marking it yourself still work.";
   if (status === 404) return 'That model was not found. Press "Load models" in Settings and pick one.';
   if (status >= 500) return 'The free AI is very busy right now (this happens at busy times). Wait a minute and try again. Your answer is still here.';
   let msg = text;
@@ -97,9 +97,9 @@ async function chat(cfg, messages, { json = false } = {}) {
   let r;
   try {
     r = await send();
-    // Gemini busy: switch to the lite model at once (separate capacity) instead of waiting.
+    // Gemini busy or out of quota: switch to the lite model at once (separate capacity and limit) instead of waiting.
     const lite = 'gemini-flash-lite-latest';
-    if (!r.ok && busy(r.status) && cfg.provider === 'gemini' && body.model !== lite) {
+    if (!r.ok && (busy(r.status) || r.status === 429) && cfg.provider === 'gemini' && body.model !== lite) {
       body.model = lite; r = await send();
     }
     // Server busy: wait a moment and try again (2 more tries).
@@ -127,12 +127,27 @@ async function chat(cfg, messages, { json = false } = {}) {
     if (cfg.provider === 'ollama') throw new Error('Ollama is not running. Install it from ollama.com and open it, then try again.');
     throw new Error('No internet connection, or the AI service is down.');
   }
-  if (!r.ok) throw new Error(friendlyError(r.status, r.text, cfg.provider));
+  if (!r.ok) throw Object.assign(new Error(friendlyError(r.status, r.text, cfg.provider)), { status: r.status, model: body.model });
 
   const data = JSON.parse(r.text);
   const content = data.choices?.[0]?.message?.content;
   const text = Array.isArray(content) ? content.map(c => c.text || '').join('') : content;
   return json ? extractJson(text) : text;
+}
+
+// Try each provider+key in turn. Out of quota, key refused or server down: try the next one.
+// Anything else (bad photo, no internet) won't get better with another key, so stop.
+async function chatWithBackups(tries, messages, opts, log = () => {}) {
+  let last, limit = false;
+  for (const t of tries) {
+    try { return { ok: true, data: await chat(t, messages, opts) }; }
+    catch (err) {
+      last = err; limit ||= err.status === 429;
+      log('ai:', t.provider, err.model || t.model || 'default', err.status || '-', err.message.slice(0, 120));
+      if (!(err.status === 429 || err.status === 401 || err.status === 403 || err.status >= 500)) break;
+    }
+  }
+  return { ok: false, error: limit ? friendlyError(429) : last.message, limit };
 }
 
 async function listModels(cfg) {
@@ -146,4 +161,4 @@ async function listModels(cfg) {
   return cfg.provider === 'openrouter' ? ids.filter(id => id.endsWith(':free')) : ids;
 }
 
-module.exports = { PROVIDERS, chat, listModels, extractJson, retry };
+module.exports = { PROVIDERS, chat, listModels, extractJson, retry, friendlyError, chatWithBackups };

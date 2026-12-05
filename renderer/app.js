@@ -11,7 +11,7 @@ const DEFAULTS = {
   },
   timing: { again: 0, hard: 1, boxes: [1, 3, 7, 21] },
   tasks: [], exams: [], decks: [], papers: [], focusLog: {}, results: [], toured: false, bank: [],
-  activity: {}, marked: [], redo: [], seen: [], aiUse: {}, mcqBank: [], mcqSeen: [],
+  activity: {}, marked: [], redo: [], seen: [], aiUse: {}, mcqBank: [], mcqSeen: [], aiCache: {},
 };
 let state = load();
 function load() {
@@ -66,24 +66,40 @@ function readForm(form) {
 }
 
 const aiToday = () => state.aiUse[todayStr()] || 0;
-async function askAI(messages, { json = true, btn } = {}) {
+// Saved AI answers (explanations): asking the same thing again is instant and uses no AI.
+const cacheKey = messages => { let h = 5381; for (const ch of JSON.stringify(messages)) h = (h * 33 + ch.charCodeAt(0)) | 0; return String(h >>> 0); };
+async function askAI(messages, { json = true, btn, cache = false } = {}) {
   const s = state.settings;
-  if (!navigator.onLine && s.provider !== 'ollama') throw new Error("You're offline. Flashcards, the question bank and marking it yourself still work without internet.");
+  const key = cache && `${s.provider}:${cacheKey(messages)}`;
+  if (key && state.aiCache[key]) return state.aiCache[key].data;
+  if (!navigator.onLine && s.provider !== 'ollama') throw new Error("You're offline. Flashcards, the question bank, multiple choice and marking it yourself still work without internet.");
   const cfg = { provider: s.provider, model: s.models[s.provider] || '' };
   const old = btn?.innerHTML;
   if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Thinking…'; }
   try {
     const r = await window.api.chat(cfg, messages, { json });
-    if (!r.ok) throw new Error(r.error);
+    if (!r.ok) throw Object.assign(new Error(r.error), { limit: r.limit });
     // Count uses (last 30 days only) so students on the shared key know when to get their own.
     state.aiUse = Object.fromEntries(Object.entries(state.aiUse).filter(([d]) => Logic.daysUntil(d) > -30));
-    state.aiUse[todayStr()] = aiToday() + 1; save();
+    state.aiUse[todayStr()] = aiToday() + 1;
+    if (key) {
+      state.aiCache[key] = { t: Date.now(), data: r.data };
+      // Keep the 60 newest so saved data stays small.
+      state.aiCache = Object.fromEntries(Object.entries(state.aiCache).sort((x, y) => y[1].t - x[1].t).slice(0, 60));
+    }
+    save();
     return r.data;
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = old; }
   }
 }
 function aiError(e) {
+  if (e.limit) return `<div class="card bad-box"><b>😴 The free AI is resting.</b><p>${esc(e.message)}</p>
+    <p>Things that work right now:</p><div class="row">
+    <button class="btn ghost small" data-act="go" data-view="cards">🃏 Flashcards</button>
+    <button class="btn ghost small" data-act="go" data-view="practice">📝 Practice questions</button>
+    <button class="btn ghost small" data-act="go" data-view="mcq">🔘 Multiple choice</button>
+    <button class="btn ghost small" data-act="go" data-view="focus">⏱️ Focus timer</button></div></div>`;
   return `<div class="card bad-box"><b>Something went wrong.</b><p>${esc(e.message)}</p>
     <button class="btn ghost small" data-act="go" data-view="settings">Open Settings</button></div>`;
 }
@@ -638,7 +654,9 @@ const views = {
         <p>Everything is saved on this PC only. Make a backup now and then.</p>
         <div class="row"><button class="btn ghost" data-act="export">Save backup file</button>
         <button class="btn ghost" data-act="import">Load backup file</button></div>
-        <button class="link" data-act="tour-again">Show the welcome tour again</button></div>`;
+        <button class="link" data-act="tour-again">Show the welcome tour again</button>
+        <p class="muted" style="margin-bottom:0">Something not working? The app keeps an error log (no answers or personal details). Send the file to whoever gave you the app.</p>
+        <div class="row"><button class="btn ghost small" data-act="show-log">Show error log file</button></div></div>`;
   },
 };
 
@@ -1063,6 +1081,7 @@ const actions = {
   ext: el => window.api.openExternal(el.dataset.url),
   'update-check': () => window.api.updateCheck().then(showUpdate),
   'update-install': () => window.api.updateInstall(),
+  'show-log': () => window.api.showLog(),
   'weak-go': el => {
     const ui = el.dataset.to === 'explain' ? explainUI : practiceUI;
     Object.assign(ui, { topic: el.dataset.topic, html: '', data: null });
@@ -1204,7 +1223,7 @@ const actions = {
     const step = explainUI.data.steps[el.dataset.i];
     const c = explainUI.ctx;
     try {
-      const r = await askAI(Logic.PROMPTS.breakdown(`${step.heading}: ${step.text}`, c.topic, c.subject, c.level), { btn: el });
+      const r = await askAI(Logic.PROMPTS.breakdown(`${step.heading}: ${step.text}`, c.topic, c.subject, c.level), { btn: el, cache: true });
       const more = el.parentElement.querySelector('.more');
       more.innerHTML = `<div class="card" style="margin-top:10px">${list(r.mini_steps)}<p><b>Example:</b> ${esc(r.example)}</p>${speakBtn}</div>`;
       explainUI.html = $('#explain-out').innerHTML;
@@ -1551,7 +1570,7 @@ view.addEventListener('submit', async e => {
     explainUI.topic = d.topic; explainUI.ctx = d;
     $('#explain-out').innerHTML = '<div class="card"><span class="spinner"></span>Breaking it down…</div>';
     try {
-      explainUI.data = await askAI(Logic.PROMPTS.explain(d.topic, d.subject, d.level, d.board), { btn });
+      explainUI.data = await askAI(Logic.PROMPTS.explain(d.topic, d.subject, d.level, d.board), { btn, cache: true });
       explainUI.html = renderExplain(explainUI.data);
     } catch (err) { explainUI.html = aiError(err); }
     if (current === 'explain') $('#explain-out').innerHTML = explainUI.html;

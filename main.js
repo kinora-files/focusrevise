@@ -9,6 +9,19 @@ const updates = require('./updater');
 const dataDir = () => app.getPath('userData');
 const libraryDir = () => path.join(dataDir(), 'library');
 const secretsFile = () => path.join(dataDir(), 'secrets.json');
+const logFile = () => path.join(dataDir(), 'error-log.txt');
+
+// Error log a student can send when something breaks. Never write keys or answers here.
+function log(...parts) {
+  try {
+    const f = logFile();
+    if (fs.existsSync(f) && fs.statSync(f).size > 300000) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(-150000));
+    fs.appendFileSync(f, `${new Date().toISOString()} v${app.getVersion()} ${parts.join(' ')}
+`);
+  } catch { /* logging must never break the app */ }
+}
+process.on('uncaughtException', e => log('crash:', e?.stack || e));
+process.on('unhandledRejection', e => log('unhandled:', e?.stack || e));
 
 // API keys live only in the main process, encrypted with Windows DPAPI via safeStorage.
 function readSecrets() {
@@ -20,9 +33,17 @@ function builtinKeys() {
   try { return JSON.parse(keybox.open(fs.readFileSync(path.join(__dirname, 'builtin-keys.enc')))); } catch { /* not packed */ }
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'builtin-keys.json'), 'utf8')); } catch { return {}; }
 }
-function builtinKey(provider) {
-  const k = String(builtinKeys()[provider] || '').trim();
-  return k.startsWith('PASTE') ? '' : k;
+// A provider may have one key or a list of keys: {"gemini": ["key1", "key2"], "groq": "key3"}.
+function builtinList(provider) {
+  return [].concat(builtinKeys()[provider] || []).map(k => String(k).trim()).filter(k => k && !k.startsWith('PASTE'));
+}
+const builtinKey = provider => builtinList(provider)[0] || '';
+// Built-in keys to try in order: the chosen provider's keys first, then the other providers' as backup.
+function builtinTries(cfg, messages) {
+  const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
+  const order = [cfg.provider, ...Object.keys(ai.PROVIDERS).filter(p => p !== cfg.provider)];
+  return order.filter(p => ai.PROVIDERS[p].needsKey && ai.PROVIDERS[p].defaultModel && (!hasImage || ai.PROVIDERS[p].vision))
+    .flatMap(p => builtinList(p).map(key => ({ provider: p, model: p === cfg.provider ? cfg.model : '', key })));
 }
 function getKey(provider) {
   const enc = readSecrets()[provider];
@@ -53,6 +74,10 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('console-message', (e, level, message, line, source) => {
+    if ((e.level ?? level) === 'error' || level === 3) log('page:', e.message ?? message, `(${String(e.sourceId ?? source).split('/').pop()}:${e.lineNumber ?? line})`);
+  });
+  win.webContents.on('render-process-gone', (_e, d) => log('page crashed:', d.reason, d.exitCode));
   // Never navigate the app window away; send links to the real browser instead.
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); openSafe(url); } });
@@ -79,8 +104,12 @@ app.whenReady().then(() => {
   ipcMain.handle('ai:providers', () => Object.fromEntries(Object.entries(ai.PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!getKey(id), ownKey: !!readSecrets()[id] }])));
   ipcMain.handle('ai:setKey', (_e, provider, key) => { setKey(provider, String(key || '').trim()); return true; });
   ipcMain.handle('ai:chat', async (_e, cfg, messages, opts) => {
-    try { return { ok: true, data: await ai.chat({ ...cfg, key: getKey(cfg.provider) }, messages, opts) }; }
-    catch (err) { return { ok: false, error: err.message }; }
+    const p = ai.PROVIDERS[cfg.provider];
+    // The student's own key (or Ollama) is used alone; the built-in keys back each other up.
+    const own = readSecrets()[cfg.provider] || !p?.needsKey;
+    const tries = own ? [] : builtinTries(cfg, messages);
+    if (!tries.length) tries.push({ ...cfg, key: getKey(cfg.provider) });
+    return ai.chatWithBackups(tries, messages, opts, log);
   });
   ipcMain.handle('ai:models', async (_e, cfg) => {
     try { return { ok: true, data: await ai.listModels({ ...cfg, key: getKey(cfg.provider) }) }; }
@@ -88,6 +117,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('open:external', (_e, url) => openSafe(url));
+  ipcMain.handle('log:show', () => { if (!fs.existsSync(logFile())) log('log opened'); shell.showItemInFolder(logFile()); });
 
   const updater = updates.setup({ app, send: s => BrowserWindow.getAllWindows().forEach(w => w.webContents.send('update:status', s)) });
   ipcMain.handle('update:status', () => updater.status());

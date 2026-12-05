@@ -13,5 +13,6 @@ contextBridge.exposeInMainWorld('api', {
   updateStatus: () => ipcRenderer.invoke('update:status'),
   updateCheck: () => ipcRenderer.invoke('update:check'),
   updateInstall: () => ipcRenderer.invoke('update:install'),
+  showLog: () => ipcRenderer.invoke('log:show'),
   onUpdate: fn => ipcRenderer.on('update:status', (_e, s) => fn(s)),
 });

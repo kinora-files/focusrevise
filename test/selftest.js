@@ -164,6 +164,21 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
   assert.deepStrictEqual(seen, ['gemini-flash-latest', 'gemini-flash-lite-latest']);
   global.fetch = async () => reply(503, {});
   await assert.rejects(chat({ provider: 'groq', key: 'k' }, []), /very busy/);
+  // Out of quota (429): Gemini tries the lite model, then the next built-in key, then Groq
+  { const { chatWithBackups } = require('../ai.js'); const calls = [];
+    global.fetch = async (url, o) => { const b = JSON.parse(o.body), k = o.headers.Authorization; calls.push(k + ' ' + b.model);
+      return k === 'Bearer g3' ? reply(200, { choices: [{ message: { content: '{"ok":2}' } }] }) : reply(429, { error: { message: 'quota' } }); };
+    const tries = [{ provider: 'gemini', key: 'g1' }, { provider: 'gemini', key: 'g2' }, { provider: 'groq', key: 'g3' }];
+    const r = await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true });
+    assert.deepStrictEqual(r, { ok: true, data: { ok: 2 } });
+    assert.deepStrictEqual(calls, ['Bearer g1 gemini-flash-latest', 'Bearer g1 gemini-flash-lite-latest', 'Bearer g2 gemini-flash-latest', 'Bearer g2 gemini-flash-lite-latest', 'Bearer g3 llama-3.3-70b-versatile']);
+    // All out of quota: flagged as the limit, with the friendly message
+    const r2 = await chatWithBackups(tries.slice(0, 2), [{ role: 'user', content: 'hi' }]);
+    assert.strictEqual(r2.ok, false); assert.strictEqual(r2.limit, true); assert.match(r2.error, /limit/);
+    // A non-quota error stops at once
+    calls.length = 0; global.fetch = async () => reply(400, { error: { message: 'bad' } });
+    const r3 = await chatWithBackups(tries, [{ role: 'user', content: 'hi' }]);
+    assert.strictEqual(r3.limit, false); assert.match(r3.error, /bad/); }
   global.fetch = realFetch;
   console.log('All self-tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

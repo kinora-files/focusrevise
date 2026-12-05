@@ -24,7 +24,8 @@ The AI works straight away: no key to enter.
 - **Search and tour**: a search box finds tasks, flashcards, papers and topics. A short welcome tour runs the first time.
 - **Focus stats**: a 7-day chart of focus blocks, and a break idea (move, water, breathe) each break.
 - **Reading tools**: A−/A+ text size buttons and a reading ruler (Alt+R) in the sidebar; press ? for keyboard shortcuts.
-- **AI use**: Settings shows how often the AI was used today. When offline, the app says so and points to what still works.
+- **AI use**: Settings shows how often the AI was used today. When the free AI's limit is reached, the app switches to a backup model or key by itself; if everything is used up it says "The free AI is resting" with buttons to what still works. Explanations are saved, so asking the same thing again is instant and works offline. When offline, the app says so and points to what still works.
+- **Error log**: Settings → Your data → Show error log file. It records crashes and AI errors (no answers or personal details) so a student can send it to you.
 - **Reading comfort**: font, size, line and letter spacing, background tint (including dark mode), reduce motion, and read-aloud speed.
 
 ## Cost: free
@@ -46,7 +47,7 @@ npm run dist       # build dist/ installer + portable .exe
 To release an update: raise `version` in package.json, run `npm run dist`, then make a new GitHub release tagged `v<version>` with `FocusRevise-Setup-<version>.exe`, its `.blockmap`, `latest.yml` and the portable .exe. Never replace the files of an older release: installed apps compare version numbers.
 
 ## Built-in key (for builders)
-Put `{"gemini": "YOUR_KEY"}` in `builtin-keys.json` (git-ignored). `npm run dist` packs it into `builtin-keys.enc` inside the app. This only hides it from casual looks; anyone determined can still get it out of the app. Use a free-plan key with no billing attached.
+Put `{"gemini": "YOUR_KEY"}` in `builtin-keys.json` (git-ignored). For more free daily AI use, add backup keys: `{"gemini": ["KEY_1", "KEY_2"], "groq": "GROQ_KEY"}`. Each Gemini key has its own daily limit; when one runs out the app tries the lite model, then the next key, then Groq (text only). `npm run dist` packs it into `builtin-keys.enc` inside the app. This only hides it from casual looks; anyone determined can still get it out of the app. Use a free-plan key with no billing attached.
 
 ## Notes
 - Exam papers belong to the exam boards, so the app links to their free official pages instead of copying them.
