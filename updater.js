@@ -59,7 +59,8 @@ function setup({ app, send }) {
   return {
     status: () => status,
     check,
-    install: () => { if (updater && status.state === 'ready') updater.quitAndInstall(false, true); },
+    // Silent install, then reopen the app: no setup wizard for students to click through.
+    install: () => { if (updater && status.state === 'ready') updater.quitAndInstall(true, true); },
     start() {
       setTimeout(check, 5000);
       setInterval(check, 4 * 60 * 60 * 1000);

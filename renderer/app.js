@@ -748,12 +748,12 @@ function updateInfo() {
     checking: 'Checking for updates…',
     none: `You have the latest version.${s.checked ? ` (Checked at ${updWhen(s.checked)}.)` : ''}`,
     downloading: `Downloading version ${v}… ${s.percent || 0}%. You can keep revising.`,
-    ready: `Version ${v} is ready.`,
+    ready: `Version ${v} is ready. Press Update now: FocusRevise closes for about a minute while it updates, then open it again from the Start menu. Your work is kept. (If you don't, it updates next time you close the app.)`,
     available: `Version ${v} is out.${s.auto ? '' : ' This copy cannot update itself: download the new version and use it in place of this one. Your work is kept.'}`,
     error: s.version ? `The automatic update didn't work, but version ${v} is out. Download it from the website. Your work is kept.` : `The update check didn't work. ${esc(s.error || '')}`,
   }[s.state] || '';
   const btns = [
-    s.state === 'ready' ? '<button class="btn" data-act="update-install">Restart and update</button>' : '',
+    s.state === 'ready' ? '<button class="btn" data-act="update-install">Update now</button>' : '',
     s.state === 'available' || (s.state === 'error' && s.version) ? page : '',
     s.state === 'downloading' || s.state === 'ready' ? '' : `<button class="btn ghost" data-act="update-check" ${s.state === 'checking' ? 'disabled' : ''}>Check for updates</button>`,
   ].join('');
@@ -763,7 +763,7 @@ function updateInfo() {
 function updateBar() {
   const s = upd, v = esc(s.version || '');
   const page = `<button class="btn small" data-act="ext" data-url="${esc(s.page || '')}">Download</button>`;
-  const html = s.state === 'ready' ? `🎉 Version ${v} of FocusRevise is ready. <button class="btn small" data-act="update-install">Restart and update</button>`
+  const html = s.state === 'ready' ? `🎉 Version ${v} of FocusRevise is ready. <button class="btn small" data-act="update-install">Update now</button> <button class="link" data-act="go" data-view="settings">More</button>`
     : s.state === 'available' || (s.state === 'error' && s.version) ? `🎉 Version ${v} of FocusRevise is out. ${page} <button class="link" data-act="go" data-view="settings">More</button>` : '';
   return `<div id="update-bar" class="update-bar" role="status" ${html ? '' : 'hidden'}>${html}</div>`;
 }

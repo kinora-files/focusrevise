@@ -3,9 +3,11 @@
 A free Windows revision app for GCSE and A-level students with ADHD and dyslexia.
 
 ## Download
-Get `FocusRevise Setup 1.0.0.exe` (installer) or `FocusRevise 1.0.0.exe` (portable, no install) from the [Releases page](../../releases). Windows will warn that the app is from an unknown publisher, because it is not code-signed (signing costs money): click **More info → Run anyway**.
+Get `FocusRevise-Setup-<version>.exe` (installer) or `FocusRevise-Portable-<version>.exe` (portable, no install) from the [Releases page](../../releases). Windows will warn that the app is from an unknown publisher, because it is not code-signed (signing costs money): click **More info → Run anyway**.
 
 The AI works straight away: no key to enter.
+
+**Updates:** the installed app downloads new versions in the background and shows **Update now**. You can also press Settings → App updates → **Check for updates**. The portable version, or an installed copy whose automatic update fails, says when a new version is out and gives a download button.
 
 ## Features
 - **Focus timer**: short focus blocks (default 15 min) with breaks, a "one thing I'm doing" box, chime and notifications. It keeps running in the sidebar when you change page. Optional background sound (brown, pink or white noise, made in the app, works offline) and "keep going" mode that skips the forced break.
@@ -41,6 +43,7 @@ npm start          # run the app
 npm test           # self-tests
 npm run dist       # build dist/ installer + portable .exe
 ```
+To release an update: raise `version` in package.json, run `npm run dist`, then make a new GitHub release tagged `v<version>` with `FocusRevise-Setup-<version>.exe`, its `.blockmap`, `latest.yml` and the portable .exe. Never replace the files of an older release: installed apps compare version numbers.
 
 ## Built-in key (for builders)
 Put `{"gemini": "YOUR_KEY"}` in `builtin-keys.json` (git-ignored). `npm run dist` packs it into `builtin-keys.enc` inside the app. This only hides it from casual looks; anyone determined can still get it out of the app. Use a free-plan key with no billing attached.
