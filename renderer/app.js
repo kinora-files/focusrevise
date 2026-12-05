@@ -39,11 +39,52 @@ function toast(msg) {
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500);
 }
 
+// ---------- Maths and graphs ----------
+const graphBox = g => { const s = g && window.Graph ? Graph.svg(g) : ''; return s ? `<div class="graph-box">${s}</div>` : ''; };
+// "x^2" or "10^-34" written without LaTeX: show the power raised.
+function plainPowers(t) {
+  const out = [], re = /\^(?:\{([^{}]{1,12})\}|(-?[\d.]+)|(-?[a-zA-Z]))/g;
+  let last = 0, m;
+  while ((m = re.exec(t))) {
+    out.push(t.slice(last, m.index));
+    const sup = document.createElement('sup'); sup.textContent = m[1] ?? m[2] ?? m[3]; out.push(sup);
+    last = re.lastIndex;
+  }
+  out.push(t.slice(last));
+  return out;
+}
+// Turn LaTeX in the page into real maths (KaTeX, bundled so it works offline).
+const MATH_SKIP = 'script, style, textarea, input, select, option, code, pre, .katex, svg, [contenteditable]';
+function renderMath(root) {
+  if (!window.katex || !root || root.nodeType !== 1 || root.closest(MATH_SKIP)) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT,
+    { acceptNode: n => /[\\$^\f\x08]/.test(n.data) && !n.parentElement.closest(MATH_SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const n of nodes) {
+    const segs = Logic.mathSegments(n.data);
+    if (segs.length === 1 && segs[0].text !== undefined && !/\^/.test(n.data)) continue;
+    const frag = document.createDocumentFragment();
+    for (const s of segs) {
+      if (s.tex === undefined) { frag.append(...plainPowers(s.text)); continue; }
+      const span = document.createElement('span');
+      // LaTeX that KaTeX can't read (e.g. a made-up command from the AI) shows as plain text, not red code.
+      try { katex.render(s.tex, span, { throwOnError: true, displayMode: s.display, strict: 'ignore' }); }
+      catch { span.textContent = s.tex.replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, ''); }
+      frag.append(span);
+    }
+    n.replaceWith(frag);
+  }
+}
+new MutationObserver(ms => {
+  for (const m of ms) for (const n of m.addedNodes) renderMath(n.nodeType === 1 ? n : n.parentElement);
+}).observe(document.body, { childList: true, subtree: true });
+
 // Text-to-speech uses the free voices built into Windows.
 function speak(text) {
   speechSynthesis.cancel();
   if (!text) return;
-  const u = new SpeechSynthesisUtterance(text);
+  const u = new SpeechSynthesisUtterance(Logic.speakable(text));
   u.rate = state.settings.voiceRate;
   const v = speechSynthesis.getVoices().find(v => v.lang === 'en-GB');
   if (v) u.voice = v;
@@ -89,6 +130,22 @@ async function askAI(messages, { json = true, btn, cache = false } = {}) {
     }
     save();
     return r.data;
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = old; }
+  }
+}
+// Many questions: ask in small batches at the same time (quicker; each batch has its own topic or focus).
+// Returns every question that came back, without repeats; fails only if every batch failed.
+async function askBatches(plan, makePrompt, btn) {
+  const old = btn?.innerHTML;
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Thinking…'; }
+  try {
+    const rs = await Promise.allSettled(plan.map(b => askAI(makePrompt(b))));
+    const seen = new Set();
+    const list = rs.filter(r => r.status === 'fulfilled').flatMap(r => (Array.isArray(r.value?.questions) ? r.value.questions : []))
+      .filter(q => { const k = str(q?.question).trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+    if (!list.length) throw rs.find(r => r.status === 'rejected')?.reason || new Error('The AI did not write any questions. Try again.');
+    return list;
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = old; }
   }
@@ -833,7 +890,7 @@ function videoLinks(c) {
 
 function renderExplain(r) {
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(r.title)}</h2>${speakBtn}</div>
-      <p style="font-size:1.1em;margin-top:10px"><b>Big idea:</b> ${esc(r.big_idea)}</p></div>
+      <p style="font-size:1.1em;margin-top:10px"><b>Big idea:</b> ${esc(r.big_idea)}</p>${graphBox(r.diagram)}</div>
     ${(r.steps || []).map((s, i) => `<div class="card step"><div class="row"><h3 class="grow" style="margin:0">Step ${i + 1}: ${esc(s.heading)}</h3>${speakBtn}</div>
       <p style="margin-top:8px">${esc(s.text)}</p>
       <button class="btn ghost small" data-act="breakdown" data-i="${i}">🔍 Still confused? Break it down more</button>
@@ -876,14 +933,14 @@ function renderQuestions(qs, src) {
   return qs.map((q, i) => `<div class="card" data-src="${src}" data-i="${i}">
     <div class="row"><h3 class="grow" style="margin:0">Question ${i + 1} <span class="muted" style="font-weight:normal">· ${esc(q.topic)}</span></h3>
       <span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span><span class="tag">${esc(SOURCE[q.source] || '')}</span>${speakBtn}</div>
-    ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}
+    ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${graphBox(q.graph)}
     <p style="margin-top:8px">${esc(q.question)}</p>${cmdTip(q.question)}
     <div class="row"><button class="btn small" data-act="q-mark">✍️ Answer &amp; get AI-marked</button>
       <button class="btn ghost small" data-act="q-self">✔ Mark it myself (no AI)</button>
       ${q.source === 'bank' ? '' : `<button class="link" data-act="bank-del" data-id="${esc(q.id)}">Remove from bank</button>`}</div>
     <div class="self"></div>
     <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
-    ${q.model_answer ? `<details><summary>Show model answer</summary><p>${esc(q.model_answer)}</p></details>` : ''}</div>`).join('');
+    ${q.model_answer ? `<details><summary>Show model answer</summary><p>${esc(q.model_answer)}</p>${graphBox(q.answer_graph)}</details>` : ''}</div>`).join('');
 }
 // Self-marking with the mark scheme: tick points, or pick the level. Works offline.
 function selfMarkBox(q) {
@@ -998,7 +1055,7 @@ function mcqTestView() {
   return `<h1>Multiple choice <span class="muted" style="font-size:.6em">Question ${m.i + 1} of ${m.qs.length}</span></h1>
     ${learn ? '' : `<div class="card row"><span class="grow">⏱️ Time left: <b id="mcq-clock">${mcqClock()}</b></span><span class="muted">${m.picks.filter(x => x != null).length} of ${m.qs.length} answered</span></div>`}
     <div class="card stack">${q.topic ? `<span class="tag">${esc(q.topic)}</span>` : ''}
-      ${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}
+      ${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${graphBox(q.graph)}
       <p style="font-size:1.1em"><b>${esc(q.question)}</b> ${speakBtn}</p>
       <div class="stack">${q.options.map(opt).join('')}</div>
       ${shown ? `<div class="card ${pick === q.answer ? 'good-box' : 'bad-box'}"><b>${pick === q.answer ? '✅ Correct' : `❌ The answer is ${LETTERS[q.answer]}`}</b><p>${esc(q.why)}</p></div>` : ''}
@@ -1035,8 +1092,11 @@ async function mcqStart(ctx, btn) {
   const need = ctx.count - qs.length;
   if (need > 0) {
     try {
-      const r = await askAI(Logic.PROMPTS.mcq(ctx.topic, ctx.subject, ctx.level, ctx.board, Math.min(need, 10)), { btn });
-      const fresh = Logic.cleanMCQ(r.questions, ctx);
+      const list = await askBatches(Logic.batchPlan(ctx.topic, Math.min(need, 10), 'mcq'),
+        b => Logic.PROMPTS.mcq(b.topic, ctx.subject, ctx.level, ctx.board, b.count, b.focus), btn);
+      // AI questions off the topics typed are dropped.
+      const parts = Logic.topicParts(ctx.topic);
+      const fresh = Logic.cleanMCQ(list, ctx).filter(q => Logic.topicMatch(q, parts));
       state.mcqBank = [...state.mcqBank, ...fresh].slice(-500); save();
       qs = [...qs, ...fresh];
     } catch (e) {
@@ -1096,6 +1156,10 @@ const actions = {
     const box = el.closest('.card') || el.parentElement;
     const clone = box.cloneNode(true);
     clone.querySelectorAll('button, select, input, .more:empty').forEach(n => n.remove());
+    // Maths read as words, graphs by their description.
+    clone.querySelectorAll('.katex').forEach(k => k.replaceWith(` ${Logic.speakTex(k.querySelector('annotation')?.textContent || '')} `));
+    clone.querySelectorAll('sup').forEach(s => s.replaceWith({ 2: ' squared ', 3: ' cubed ' }[s.textContent] || ` to the power ${s.textContent} `));
+    clone.querySelectorAll('svg').forEach(s => s.replaceWith(` ${s.getAttribute('aria-label') || ''}. `));
     speak(clone.innerText);
   },
 
@@ -1604,12 +1668,16 @@ view.addEventListener('submit', async e => {
     if (qs.length < want) {
       $('#practice-out').innerHTML = `<div class="card"><span class="spinner"></span>${qs.length ? `Found ${qs.length} in the bank. Writing ${want - qs.length} more…` : 'Writing questions…'}</div>`;
       try {
-        const r = await askAI(Logic.PROMPTS.practice(d.topic, d.subject, d.level, d.board, want - qs.length, max, d.difficulty), { btn });
-        const fresh = (r.questions || []).filter(q => str(q.question) && Number(q.marks) > 0).map(q => ({
-          id: uid(), subject: d.subject, level: d.level, topic: d.topic.trim(), marks: Math.min(Number(q.marks), max),
+        const list = await askBatches(Logic.batchPlan(d.topic, want - qs.length, 'practice'),
+          b => Logic.PROMPTS.practice(b.topic, d.subject, d.level, d.board, b.count, max, d.difficulty, b.focus), btn);
+        const fresh = list.filter(q => str(q.question) && Number(q.marks) > 0).map(q => ({
+          id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), marks: Math.min(Number(q.marks), max),
           type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
-          question: String(q.question), case_study: str(q.case_study), mark_scheme: (q.mark_scheme || []).map(x => str(x) || String(x)),
+          question: String(q.question), case_study: str(q.case_study), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
+          answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: (q.mark_scheme || []).map(x => str(x) || String(x)),
           model_answer: str(q.model_answer), source: 'ai' }));
+        const parts = Logic.topicParts(d.topic);
+        fresh.splice(0, fresh.length, ...fresh.filter(q => Logic.topicMatch(q, parts)));
         const known = new Set(state.bank.map(q => q.question));
         state.bank.push(...fresh.filter(q => !known.has(q.question))); save();
         qs = [...qs, ...fresh];

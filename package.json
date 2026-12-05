@@ -1,7 +1,7 @@
 {
   "name": "focusrevise",
   "productName": "FocusRevise",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "GCSE & A-level revision app designed for students with ADHD and dyslexia",
   "main": "main.js",
   "scripts": {
@@ -44,7 +44,8 @@
   },
   "devDependencies": {
     "electron": "^45.6.1",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "katex": "^0.19.1"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

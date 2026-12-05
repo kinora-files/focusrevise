@@ -9,6 +9,43 @@ require('./anki-test.js');
 // Update versions compare as numbers, not text
 { const { newer } = require('../updater.js'); assert(newer('1.10.0', '1.9.2')); assert(newer('v1.1.0', '1.0.0')); assert(!newer('1.0.0', '1.0.0')); assert(!newer('1.0.9', '1.1.0')); assert(!newer('', '1.0.0')); }
 
+// Graphs: safe maths expressions only; labels escaped
+{ const G = require('../renderer/graph.js');
+  const f = G.compileFn('x^2 - 3x + 2'); assert.strictEqual(f(1), 0); assert.strictEqual(f(3), 2);
+  assert.strictEqual(G.compileFn('2(x+1)')(2), 6); assert.strictEqual(G.compileFn('-x^2')(3), -9); assert.strictEqual(G.compileFn('sqrt(x)')(9), 3);
+  for (const bad of ['alert(1)', 'x;1', 'constructor', 'process.exit()', '', 'x'.repeat(200)]) assert.strictEqual(G.compileFn(bad), null);
+  const svg = G.svg({ title: 'y = x^2', lines: [{ label: '<script>', points: [[0, 0], [1, 1]] }] });
+  assert(svg.startsWith('<svg') && svg.includes('&lt;script&gt;') && !/<script/i.test(svg) && svg.includes('x²'));
+  assert.strictEqual(G.svg({ lines: [{ points: [['a', 1]] }] }), ''); assert.strictEqual(G.svg(null), ''); }
+
+// Maths in text: LaTeX found, money left alone, broken escapes repaired
+{ const segs = L.mathSegments('Express $\\frac{2x^3}{x-2}$ where $A$ is an integer. Costs $5 and $10. Then \\(x^2\\) and \\[y=1\\]');
+  assert.deepStrictEqual(segs.filter(s => s.tex).map(s => s.tex), ['\\frac{2x^3}{x-2}', 'A', 'x^2', 'y=1']);
+  assert(segs.some(s => s.text && s.text.includes('Costs $5 and $10')));
+  assert.strictEqual(L.mathSegments('\x0crac{1}{2} in $\x0crac{1}{2}$').filter(s => s.tex)[0].tex, '\\frac{1}{2}');
+  assert.strictEqual(L.speakable('$Ax^2 + B$'), ' Ax squared plus B '); }
+{ const { fixTexEscapes } = require('../ai.js');
+  assert.deepStrictEqual(JSON.parse(fixTexEscapes('{"q":"\\frac{1}{2} \\times \\(x\\) \\sqrt{2} \\neq"}')).q, '\\frac{1}{2} \\times \\(x\\) \\sqrt{2} \\neq');
+  assert.strictEqual(JSON.parse(fixTexEscapes('{"q":"a\\nb \\"c\\" \\\\frac \\u00e9"}')).q, 'a\nb "c" \\frac é'); }
+
+// Topics: "PPF and PED" never brings a market failure question; short forms match full names
+{ const parts = L.topicParts('PPF and PED'), q = (topic, question) => ({ topic, question });
+  assert(!L.topicMatch(q('Market failure', 'Which is a negative externality?'), parts));
+  assert(L.topicMatch(q('Economic problem', 'The production possibility curve shifts outwards'), parts));
+  assert(L.topicMatch(q('Elasticity', 'The price elasticity of demand is -0.5'), parts));
+  assert(!L.topicMatch(q('Elasticity', 'Income elasticity of demand is 2'), parts));
+  assert(L.topicMatch(q('Market failure', 'externality'), L.topicParts('market failures diagrams')));
+  assert(L.topicMatch(q('Monopoly', 'The firm sets price'), L.topicParts('monopoly pricing')));
+  assert.deepStrictEqual(L.topicList('PPF & PED, YED'), ['PPF', 'PED', 'YED']);
+  assert(L.topicMatch(q('anything', 'x'), L.topicParts(''))); }
+
+// AI answer keys that contradict their own working are dropped
+{ const q = { question: 'x', options: ['220 units', '210 units', '180 units', '190 units'], answer: 3, explanation: 'A 10% fall on 200 units is 20 units, so 180 units.' };
+  assert.strictEqual(L.cleanMCQ([q]).length, 0); assert.strictEqual(L.cleanMCQ([{ ...q, answer: 2 }]).length, 1);
+  assert.strictEqual(L.cleanMCQ([{ ...q, answer: 2, explanation: '180 units. Wait! Let us fix the answer.' }]).length, 0);
+  assert.deepStrictEqual(L.batchPlan('PPF and PED', 6).map(b => [b.topic, b.count]), [['PPF', 3], ['PED', 3]]);
+  assert.strictEqual(L.batchPlan('memory', 10).reduce((n, b) => n + b.count, 0), 10); }
+
 // Spaced repetition
 const now = L.today();
 let c = { id: 1, box: 1 };
@@ -178,6 +215,9 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
     // Gemini's bad-key 400 counts as a refused key: move on to the next one
     global.fetch = async (url, o) => o.headers.Authorization === 'Bearer g3' ? reply(200, { choices: [{ message: { content: '{"ok":3}' } }] }) : reply(400, [{ error: { message: 'API key not valid. Please pass a valid API key.' } }]);
     assert.deepStrictEqual(await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true }), { ok: true, data: { ok: 3 } });
+    // A reply that takes too long (timeout) also moves on to the next provider
+    global.fetch = async (url, o) => { if (o.headers.Authorization === 'Bearer g3') return reply(200, { choices: [{ message: { content: '{"ok":4}' } }] }); throw Object.assign(new Error('slow'), { name: 'TimeoutError' }); };
+    assert.deepStrictEqual(await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true }), { ok: true, data: { ok: 4 } });
     // A non-quota error stops at once
     calls.length = 0; global.fetch = async () => reply(400, { error: { message: 'bad' } });
     const r3 = await chatWithBackups(tries, [{ role: 'user', content: 'hi' }]);

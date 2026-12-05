@@ -29,7 +29,15 @@
 - Short sentences (under 15 words). Plain everyday words. Explain any technical term the first time.
 - One idea per step. Never write a wall of text.
 - Be accurate, objective and factual. Follow the UK specification for the given exam board and level. If something differs between exam boards, say so.
-- If you are not sure about something, say so plainly. Never invent facts, quotes, dates or data.`;
+- If you are not sure about something, say so plainly. Never invent facts, quotes, dates or data.
+- Write every piece of maths (algebra, fractions, powers, roots, equations) in LaTeX inside \\( and \\), e.g. \\(\\frac{2x^3 - 3}{x - 2}\\) or \\(x^2 + 3x\\). In the JSON, escape each backslash (write \\\\frac, \\\\( ). Never put $ signs around maths. Plain numbers and units need no LaTeX.`;
+
+  // How the AI describes a graph or diagram; renderer/graph.js draws it.
+  const GRAPH = `"graph": only if the question needs a graph or diagram to answer it (economics diagrams such as a PPF, supply and demand, costs and revenue; maths graphs of functions; data from an experiment), else null. Format:
+{"title": string, "x_label": string, "y_label": string, "x": [min, max], "y": [min, max], "numbers": true for maths or data graphs, false for economics diagrams without figures,
+ "lines": [{"label": "D1", "points": [[x, y], ...], "curve": true for smooth curves like a PPF, "dashed": false} or {"label": "y = x^2 - 3x", "fn": "x^2 - 3x"}],
+ "points": [{"x": number, "y": number, "label": "A"}]}
+"fn" may only use x, numbers, + - * / ^, brackets and sqrt, sin, cos, tan, ln, exp, abs, pi. Straight lines need 2 points; curves 4-6 points. The graph must match the question exactly (same labels and values).`;
 
   const DIFFICULTY = {
     easier: 'easier: recall and simple application, like the first questions on a paper (grades 1-4 / E-D).',
@@ -38,6 +46,28 @@
   };
   // Exam rule of thumb: about 1 minute per mark at GCSE, 1.2 at A-level.
   const mockMinutes = (marks, level) => Math.ceil(marks * (level === 'alevel' ? 1.2 : 1));
+
+  // Keep AI questions on the topics typed: "PPF and PED" -> only PPF or PED questions.
+  const SPLIT = /,|;|\/|&|\+|\band\b|\bvs\.?\b|\bversus\b/i;
+  const topicList = topic => String(topic || '').split(SPLIT).map(t => t.trim()).filter(Boolean);
+  const topicRule = topic => {
+    const t = topicList(topic);
+    return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.` : '';
+  };
+  // Many AI questions are asked for as small batches at the same time: quicker, and each batch gets its own topic or focus.
+  const FOCUS = {
+    mcq: ['calculations from given figures', 'interpreting data, a table or a diagram', 'applying a concept to a short real-world scenario'],
+    practice: ['shorter questions', 'questions using data, a case study or a diagram', 'longer questions near the mark limit'],
+  };
+  function batchPlan(topic, total, kind = 'mcq', size = 3) {
+    const parts = topicList(topic), n = Math.max(1, Math.ceil(total / size), Math.min(parts.length, total));
+    return Array.from({ length: n }, (_, i) => ({
+      topic: parts.length > 1 ? parts[i % parts.length] : topic,
+      count: Math.floor(total / n) + (i < total % n ? 1 : 0),
+      focus: FOCUS[kind][i % 3],
+    })).filter(b => b.count > 0);
+  }
+  const focusRule = focus => (focus ? `For variety, make these mainly ${focus}, where the topic allows.` : '');
 
   const PROMPTS = {
     explain: (topic, subject, level, board) => [
@@ -50,14 +80,15 @@ Reply with ONLY a JSON object with these keys:
  "key_terms": [{"term": string, "meaning": "one short sentence"}],
  "exam_tips": ["what examiners look for, from mark schemes and examiner reports"],
  "common_mistakes": [string],
- "check_questions": [{"q": string, "a": string}] (3 quick questions to test understanding)}` },
+ "check_questions": [{"q": string, "a": string}] (3 quick questions to test understanding),
+ "diagram": the key diagram or graph for this topic if it has one (e.g. a PPF, supply and demand, a function graph), else null, in this format: ${GRAPH.slice(GRAPH.indexOf('{'))}}` },
     ],
     breakdown: (stepText, topic, subject, level) => [
       { role: 'system', content: `You are an expert, patient UK ${LEVEL_NAMES[level] || level} ${subject} teacher.\n${STYLE}` },
       { role: 'user', content: `The student is stuck on this part of "${topic}":\n"${stepText}"\nBreak it down even further, as if to a younger student. Use a concrete example.
 Reply with ONLY JSON: {"mini_steps": [string] (3-6 tiny steps), "example": string}` },
     ],
-    practice: (topic, subject, level, board, count, maxMarks, difficulty = 'mixed') => [
+    practice: (topic, subject, level, board, count, maxMarks, difficulty = 'mixed', focus = '') => [
       { role: 'system', content: `You are a senior ${board} examiner who writes ${LEVEL_NAMES[level] || level} ${subject} papers.
 ${STYLE}` },
       { role: 'user', content: `Write ${count} original exam-style questions on "${topic}" for ${board} ${LEVEL_NAMES[level] || level} ${subject}, in the real ${board} style and command words.
@@ -66,20 +97,25 @@ Difficulty: ${DIFFICULTY[difficulty] || DIFFICULTY.mixed}
 "type" is how a real mark scheme would mark it: "points" (1 mark per point), "calc" (method + accuracy marks) or "levels" (levels of response, usually 6+ marks).
 For "levels" questions, the mark scheme lists the level descriptors (e.g. "Level 2 (3-4 marks): ...") and then indicative content.
 If the question needs a short case study or data, put it in "case_study" (max 120 words), else "".
-Reply with ONLY JSON: {"questions": [{"question": string, "marks": number, "type": "points" | "calc" | "levels", "case_study": string,
+${topicRule(topic)} ${focusRule(focus)}
+${GRAPH}
+"answer_graph": the diagram a full-mark answer would draw (same format), only if the answer needs one, else null.
+Reply with ONLY JSON: {"questions": [{"topic": string, "question": string, "marks": number, "type": "points" | "calc" | "levels", "case_study": string, "graph": object or null,
  "mark_scheme": ["one creditworthy point per item, written like an official mark scheme, with (1) marks"],
- "model_answer": string}]}` },
+ "model_answer": string, "answer_graph": object or null}]}` },
     ],
-    mcq: (topic, subject, level, board, count) => [
+    mcq: (topic, subject, level, board, count, focus = '') => [
       { role: 'system', content: `You are a senior ${board} examiner who writes the multiple-choice sections of ${LEVEL_NAMES[level] || level} ${subject} papers.
 ${STYLE}` },
       { role: 'user', content: `Write ${count} original multiple-choice questions${topic ? ` on "${topic}"` : ''} for ${board} ${LEVEL_NAMES[level] || level} ${subject}, exactly like the multiple-choice questions in real ${board} papers.
 These are NOT flashcard or simple recall questions. Each question must make the student apply knowledge: a calculation from given figures, interpreting data or a described graph/table, applying a concept to a short scenario, or "Which of the following is correct?" with close options.
 Exactly 4 options and exactly one correct answer. The 3 wrong options must be plausible: base each on a common mistake (formula the wrong way round, wrong unit conversion, missed ratio or factor, a common misconception).
 Put any figures or scenario the question needs in "data" (max 60 words), else "".
-Work out every calculation yourself and check the correct option really is correct before you reply. Vary which position (0-3) holds the correct answer.
-"explanation": show the working or reasoning, then say why the tempting wrong options are wrong (max 60 words).
-Reply with ONLY JSON: {"questions": [{"topic": string, "data": string, "question": string, "options": [string, string, string, string], "answer": 0, "explanation": string}]}` },
+${topicRule(topic)} ${focusRule(focus)}
+${GRAPH}
+Work out every calculation yourself and check the correct option really is correct before you reply. Then re-read each question: its numbers and wording must match the data exactly. Vary which position (0-3) holds the correct answer.
+"explanation": show the working or reasoning ending with the correct answer, then say why the tempting wrong options are wrong (max 60 words). Name wrong options by their value, never by letter or position (the options are shuffled). Do all checking before you reply: the JSON must never contain corrections such as "wait".
+Reply with ONLY JSON: {"questions": [{"topic": string, "data": string, "graph": object or null, "question": string, "options": [string, string, string, string], "answer": 0, "explanation": string}]}` },
     ],
     flashcards: (topic, subject, level, count) => [
       { role: 'system', content: `You make accurate revision flashcards for UK ${LEVEL_NAMES[level] || level} ${subject}.\n${STYLE}` },
@@ -155,12 +191,52 @@ Reply with ONLY JSON:
   // ---------- Question bank ----------
   // Built-in entries use short keys; turn them into the same shape as AI and student questions.
   const fromBank = (b, i) => ({ id: 'b' + i, subject: b.s, level: b.l, topic: b.t, marks: b.m, type: b.ty, question: b.q, mark_scheme: b.ms, case_study: b.c || '', source: 'bank' });
-  const words = t => String(t || '').toLowerCase().match(/[a-z0-9]{4,}/g) || [];
-  // Questions for this subject + level, within the mark limit, that match the topic (any shared word). No topic = all.
+  // ---------- Topic matching ----------
+  // Short forms students type, and the full names questions use.
+  const ABBR = {
+    ppf: ['production possibility frontier', 'production possibility curve', 'ppc', 'production possibilities'], ppc: ['ppf'],
+    ped: ['price elasticity of demand'], pes: ['price elasticity of supply'], yed: ['income elasticity of demand'], xed: ['cross elasticity of demand', 'cross price elasticity'],
+    ad: ['aggregate demand'], as: ['aggregate supply'], sras: ['short run aggregate supply'], lras: ['long run aggregate supply'],
+    mpc: ['marginal propensity to consume', 'monetary policy committee'], mps: ['marginal propensity to save'], mpw: ['marginal propensity to withdraw'],
+    gdp: ['gross domestic product', 'economic growth'], cpi: ['consumer prices index', 'inflation'], qe: ['quantitative easing'], bop: ['balance of payments'],
+    mr: ['marginal revenue'], mc: ['marginal cost'], ar: ['average revenue'], ac: ['average cost'], atc: ['average total cost'], avc: ['average variable cost'],
+    tr: ['total revenue'], tc: ['total cost'], mrp: ['marginal revenue product'], mes: ['minimum efficient scale'], fdi: ['foreign direct investment'],
+    swot: ['strengths weaknesses opportunities threats'], pestle: ['political economic social technological legal environmental'], pest: ['pestle'],
+    csr: ['corporate social responsibility'], kpi: ['key performance indicator'], roce: ['return on capital employed'], roi: ['return on investment'],
+    npv: ['net present value'], arr: ['average rate of return'], irr: ['internal rate of return'], cpa: ['critical path analysis', 'critical path'], jit: ['just in time'],
+    tqm: ['total quality management'], hrm: ['human resource management'], plc: ['product life cycle'], usp: ['unique selling point'], bep: ['break even'],
+    bcg: ['boston matrix'], suvat: ['constant acceleration'], pmcc: ['product moment correlation'], slt: ['social learning theory'], cbt: ['cognitive behavioural therapy'],
+    ocd: ['obsessive compulsive disorder'], stm: ['short term memory'], ltm: ['long term memory'], msm: ['multi store model'], wmm: ['working memory model'],
+    ewt: ['eyewitness testimony'], hpa: ['hypothalamic pituitary adrenal'], sam: ['sympathomedullary pathway'], fmri: ['functional magnetic resonance imaging'],
+    eeg: ['electroencephalogram'], erp: ['event related potential'], scn: ['suprachiasmatic nucleus'], rem: ['rapid eye movement'],
+  };
+  const STOP = new Set(['of', 'the', 'and', 'a', 'an', 'in', 'on', 'to', 'for', 'with', 'how', 'what', 'why', 'is', 'are', 'its', 'about']);
+  // Words that only describe the kind of question: "PPF diagrams" still means PPF.
+  const GENERIC = new Set(['diagram', 'diagrams', 'question', 'questions', 'analysis', 'theory', 'theories', 'topic', 'topics', 'basics', 'intro', 'introduction',
+    'calculation', 'calculations', 'calculate', 'explain', 'evaluate', 'evaluation', 'practice', 'revision', 'exam', 'mcq', 'mcqs']);
+  const words = t => String(t || '').toLowerCase().replace(/[’']/g, '').match(/[a-z0-9]+/g) || [];
+  const stem = w => (w.length > 4 ? w.slice(0, Math.max(4, w.length - 3)) : w);
+  // "PPF and PED" -> [["ppf", "production possibility frontier", ...], ["ped", "price elasticity of demand"]]
+  function topicParts(topic) {
+    return String(topic || '').split(SPLIT).map(p => words(p).filter(w => !STOP.has(w) && !GENERIC.has(w)))
+      .filter(p => p.length).map(p => {
+        const alts = [p.join(' ')];
+        if (p.length === 1 && ABBR[p[0]]) for (const a of ABBR[p[0]]) { alts.push(a); for (const b of ABBR[a] || []) alts.push(b); }
+        return [...new Set(alts)];
+      });
+  }
+  // A question matches when every word of one of the alternatives for any part appears in its topic, data or question.
+  // Short forms (3 letters or fewer) must appear as whole words.
+  function topicMatch(q, parts) {
+    if (!parts.length) return true;
+    const hay = words(`${q.topic || ''} ${q.data || ''} ${q.question || ''} ${q.case_study || ''}`);
+    const has = w => w.length <= 3 ? hay.includes(w) : hay.some(h => h.startsWith(stem(w)));
+    return parts.some(alts => alts.some(a => words(a).filter(w => !STOP.has(w)).every(has)));
+  }
+  // Questions for this subject + level, within the mark limit, on one of the topics typed. No topic = all.
   function bankMatch(list, { subject, level, topic, maxMarks }) {
-    const want = words(topic);
-    return list.filter(q => q.subject === subject && q.level === level && Number(q.marks) <= Number(maxMarks || 99)
-      && (!want.length || words(`${q.topic} ${q.question}`).some(w => want.some(x => w.startsWith(x) || x.startsWith(w)))));
+    const parts = topicParts(topic);
+    return list.filter(q => q.subject === subject && q.level === level && Number(q.marks) <= Number(maxMarks || 99) && topicMatch(q, parts));
   }
   // Mark scheme lines -> tickable points with their marks, plus any "Max N" cap. Notes and level descriptors are not tickable.
   function schemePoints(lines) {
@@ -316,9 +392,48 @@ Reply with ONLY JSON:
     return words.filter(w => w.includes('[?]')).length / words.length > 1 / 3;
   }
 
+  // ---------- Maths in text ----------
+  // Split text into plain parts and LaTeX parts: \( \), \[ \], $ $, and $ $ only when it holds maths (so "$5 and $10" stays money).
+  function mathSegments(text) {
+    // \frac or \beta saved with a broken escape (form feed / backspace character): put the backslash back.
+    text = String(text).replace(/\f/g, '\\f').replace(/\x08/g, '\\b');
+    const out = [], re =/\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$|\$([^$\n]{1,200}?)\$/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      const tex = m[1] ?? m[2] ?? m[3] ?? m[4];
+      // $..$ counts as maths only with LaTeX in it, or a single letter like $A$ ("$5 and $10" stays money).
+      if (m[4] !== undefined && (!(/[\\^_{]/.test(tex) || /^[A-Za-z]$/.test(tex)) || /^\s|\s$/.test(tex))) { re.lastIndex = m.index + 1; continue; }
+      if (m.index > last) out.push({ text: text.slice(last, m.index) });
+      out.push({ tex: tex.trim(), display: m[2] !== undefined || m[3] !== undefined });
+      last = re.lastIndex;
+    }
+    if (last < text.length) out.push({ text: text.slice(last) });
+    return out;
+  }
+  // LaTeX -> words for read-aloud.
+  function speakTex(tex) {
+    let t = String(tex);
+    for (let i = 0; i < 4; i++) t = t.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, ' $1 over $2 ').replace(/\\sqrt\{([^{}]*)\}/g, ' root of $1 ');
+    return t.replace(/\^\{?2\}?/g, ' squared ').replace(/\^\{?3\}?/g, ' cubed ').replace(/\^\{([^{}]*)\}|\^(-?\w)/g, ' to the power $1$2 ').replace(/_\{?([^{}\s]*)\}?/g, ' $1 ')
+      .replace(/\\(times|cdot)/g, ' times ').replace(/\\div/g, ' divided by ').replace(/\\pm/g, ' plus or minus ').replace(/\\(leq?|le)\b/g, ' less than or equal to ')
+      .replace(/\\(geq?|ge)\b/g, ' greater than or equal to ').replace(/\\neq?/g, ' not equal to ').replace(/\\int/g, ' integral of ').replace(/\\sum/g, ' sum of ')
+      .replace(/\\infty/g, ' infinity ').replace(/\\(left|right|displaystyle|,|;|!|quad)/g, ' ').replace(/\\([a-zA-Z]+)/g, ' $1 ')
+      .replace(/-/g, ' minus ').replace(/[+]/g, ' plus ').replace(/=/g, ' equals ').replace(/[{}]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  const speakable = text => mathSegments(String(text || '')).map(s => s.tex !== undefined ? ` ${speakTex(s.tex)} ` : s.text).join('');
+
   // ---------- Multiple choice ----------
-  const fromMCQ = (m, i) => ({ id: 'm' + i, subject: m.s, level: m.l, topic: m.t, data: m.c || '', question: m.q, options: m.o, answer: m.a, why: m.why, source: 'bank' });
+  const fromMCQ = (m, i) => ({ id: 'm' + i, subject: m.s, level: m.l, topic: m.t, data: m.c || '', graph: m.g || null, question: m.q, options: m.o, answer: m.a, why: m.why, source: 'bank' });
   // Check AI (or shared) multiple-choice questions: 4 different non-empty options, one valid answer.
+  // Catch AI answer keys that contradict their own working: for number answers, the marked option's number must
+  // appear in the explanation. Replies that correct themselves mid-way ("Wait! ... let us fix") are dropped too.
+  const numsIn = t => (String(t).replace(/\\[a-zA-Z]+/g, ' ').match(/\d[\d,]*(?:\.\d+)?/g) || []).map(n => Math.abs(Number(n.replace(/,/g, ''))));
+  function workingAgrees(options, answer, why) {
+    if (/\b(wait|let us fix|let me (re-?)?check|let us re-?(check|verify))\b/i.test(why)) return false;
+    if (!why || !options.every(o => numsIn(o).length)) return true; // not a number question: nothing to check
+    const w = numsIn(why);
+    return numsIn(options[answer]).some(n => w.includes(n));
+  }
   function cleanMCQ(list, ctx = {}) {
     const txt = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
     return (Array.isArray(list) ? list : []).map(q => {
@@ -326,14 +441,14 @@ Reply with ONLY JSON:
       const answer = Number(q?.answer);
       if (!txt(q?.question, 600) || options.length !== 4 || options.some(o => !o) || new Set(options).size !== 4) return null;
       if (!Number.isInteger(answer) || answer < 0 || answer > 3) return null;
+      if (!workingAgrees(options, answer, txt(q.explanation || q.why, 800))) return null;
       return { id: 'q' + Math.random().toString(36).slice(2, 10), subject: ctx.subject || txt(q.subject, 40), level: ctx.level || txt(q.level, 10),
-        topic: txt(q.topic, 80) || ctx.topic || '', data: txt(q.data, 600), question: txt(q.question, 600), options, answer, why: txt(q.explanation || q.why, 800), source: 'ai' };
+        topic: txt(q.topic, 80) || ctx.topic || '', data: txt(q.data, 600), graph: q.graph && typeof q.graph === 'object' ? q.graph : null, question: txt(q.question, 600), options, answer, why: txt(q.explanation || q.why, 800), source: 'ai' };
     }).filter(Boolean);
   }
   function mcqMatch(list, { subject, level, topic }) {
-    const want = words(topic);
-    return list.filter(q => q.subject === subject && q.level === level
-      && (!want.length || words(`${q.topic} ${q.question}`).some(w => want.some(x => w.startsWith(x) || x.startsWith(w)))));
+    const parts = topicParts(topic);
+    return list.filter(q => q.subject === subject && q.level === level && topicMatch(q, parts));
   }
   // Shuffle the options so the right answer is not always in the same place; keeps track of it.
   function shuffleOptions(q, rnd = Math.random) {
@@ -355,7 +470,7 @@ Reply with ONLY JSON:
     return [...list].sort(() => Math.random() - 0.5).sort((a, b) => s.has(a.id) - s.has(b.id));
   }
 
-  const api = { DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

@@ -44,15 +44,22 @@ function extractJson(text) {
   const start = body.indexOf('{');
   const end = body.lastIndexOf('}');
   if (start === -1 || end <= start) throw new Error('The AI did not return the expected format. Try again.');
-  return JSON.parse(body.slice(start, end + 1));
+  return JSON.parse(fixTexEscapes(body.slice(start, end + 1)));
+}
+// AI replies often write LaTeX with single backslashes inside JSON strings. Some break JSON.parse (\( \sqrt \pi),
+// others silently become control characters (\frac = form feed + "rac", \times = tab + "imes"). Double those backslashes.
+// Real JSON escapes are kept: \" \\ \/ \u plus 4 hex digits, \n unless a TeX word follows, \t \f \b \r unless 2+ letters follow.
+function fixTexEscapes(s) {
+  return s.replace(/\\(?:(\\|"|\/|u[0-9a-fA-F]{4}|n(?!(?:eq|eg|u|abla|ot|ewline)\b)|[tfbr](?![a-zA-Z]{2}))|([\s\S]))/g,
+    (m, ok, bad) => (ok !== undefined ? m : '\\\\' + bad));
 }
 
-const retry = { ms: 2000 }; // wait between retries (tests set it lower)
+const retry = { ms: 2000, timeout: 60000 }; // wait between retries, and longest wait for one reply (tests set them lower)
 
 async function post(url, key, body) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(120000) });
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(retry.timeout) });
   const text = await res.text();
   return { ok: res.ok, status: res.status, text };
 }
@@ -130,7 +137,8 @@ async function chat(cfg, messages, { json = false } = {}) {
       }
     }
   } catch (e) {
-    if (e.name === 'TimeoutError') throw new Error('The AI took too long to answer. Try again.');
+    // Status 504 lets the backup keys and providers take over.
+    if (e.name === 'TimeoutError') throw Object.assign(new Error('The AI took too long to answer. Try again.'), { status: 504, model: body.model });
     if (cfg.provider === 'ollama') throw new Error('Ollama is not running. Install it from ollama.com and open it, then try again.');
     throw new Error('No internet connection, or the AI service is down.');
   }
@@ -171,4 +179,4 @@ async function listModels(cfg) {
   return cfg.provider === 'openrouter' ? ids.filter(id => id.endsWith(':free')) : ids;
 }
 
-module.exports = { PROVIDERS, chat, listModels, extractJson, retry, friendlyError, chatWithBackups };
+module.exports = { fixTexEscapes, PROVIDERS, chat, listModels, extractJson, retry, friendlyError, chatWithBackups };
