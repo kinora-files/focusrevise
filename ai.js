@@ -179,4 +179,24 @@ async function listModels(cfg) {
   return cfg.provider === 'openrouter' ? ids.filter(id => id.endsWith(':free')) : ids;
 }
 
-module.exports = { fixTexEscapes, PROVIDERS, chat, listModels, extractJson, retry, friendlyError, chatWithBackups };
+// Voice typing: Groq's free Whisper model turns a short recording into text. Tries each key in turn.
+async function transcribe(keys, audio, mime = 'audio/webm') {
+  let last;
+  for (const key of keys) {
+    const form = new FormData();
+    form.append('file', new Blob([audio], { type: mime }), 'speech.webm');
+    form.append('model', 'whisper-large-v3-turbo');
+    form.append('language', 'en');
+    form.append('response_format', 'json');
+    try {
+      const r = await fetch(`${PROVIDERS.groq.baseUrl}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(retry.timeout) });
+      const text = await r.text();
+      if (r.ok) return String(JSON.parse(text).text || '').trim();
+      last = Object.assign(new Error(friendlyError(r.status, text, 'groq')), { status: r.status });
+      if (![401, 403, 429].includes(r.status) && r.status < 500) break;
+    } catch (e) { last = e; }
+  }
+  throw last || new Error('Voice typing needs the free Groq AI.');
+}
+
+module.exports = { transcribe, fixTexEscapes, PROVIDERS, chat, listModels, extractJson, retry, friendlyError, chatWithBackups };

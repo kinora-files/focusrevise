@@ -121,7 +121,7 @@ details summary { cursor: pointer; font-weight: bold; }
 /* Sidebar tools, badge, ruler, help */
 .nav { position: relative; }
 .badge { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: var(--bad); color: #fff; border-radius: 99px; font-size: 0.75em; padding: 0 8px; font-weight: bold; }
-.side-tools { display: flex; gap: 6px; justify-content: center; margin-top: 12px; }
+.side-tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 12px; }
 .side-tools .btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
 #ruler { position: fixed; left: 0; right: 0; height: 44px; background: rgba(255, 220, 90, 0.25); border-top: 2px solid rgba(200, 160, 0, 0.5); border-bottom: 2px solid rgba(200, 160, 0, 0.5); pointer-events: none; z-index: 40; }
 .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
@@ -153,3 +153,39 @@ kbd { display: inline-block; min-width: 150px; font-family: inherit; font-weight
 .graph { display: block; width: 100%; max-width: 560px; height: auto; color: var(--text); background: var(--panel); border-radius: 8px; }
 .katex { font-size: 1.1em; }
 .graph text:not([fill]) { fill: currentColor; }
+
+/* 1.4: OpenDyslexic font (SIL Open Font License, bundled so it works offline) */
+@font-face { font-family: 'OpenDyslexic'; src: url('vendor/opendyslexic/opendyslexic-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'OpenDyslexic'; src: url('vendor/opendyslexic/opendyslexic-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+/* Backgrounds unlocked with badges */
+body.tint-lavender { --bg: #EFEAF8; --panel: #FAF8FE; --line: #D8CDEB; }
+body.tint-mint { --bg: #E3F5EF; --panel: #F6FCFA; --line: #C3E3D8; }
+body.tint-sunset { --bg: #FBE6D9; --panel: #FFF7F1; --line: #EDCBB5; --accent: #B5542A; --accent-soft: #F7DCCB; }
+body.tint-night { --bg: #1A2238; --panel: #232D48; --text: #E6E9F2; --muted: #AEB6CC; --line: #34405F;
+  --accent: #8FB8F0; --accent-soft: #2D3C5E; --good-soft: #1F3A30; --bad-soft: #4A2730; --warn-soft: #463F22; --good: #7DD3A0; --bad: #F08B80; }
+/* Topic checklist */
+.rag-set { display: inline-flex; gap: 4px; }
+.rag { font: inherit; font-weight: bold; width: 2.2em; height: 2.2em; border-radius: 50%; border: 2px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+.rag-r.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+.rag-a.on { background: #D9A400; border-color: #D9A400; color: #222; }
+.rag-g.on { background: var(--good); border-color: var(--good); color: #fff; }
+.rag-bar { display: flex; margin-bottom: 10px; }
+.rag-bar > span { display: block; height: 100%; border-radius: 0; }
+/* Badges */
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.badge-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 2px dashed var(--line); opacity: 0.7; }
+.badge-tile.got { border-style: solid; border-color: var(--good); background: var(--good-soft); opacity: 1; }
+.badge-icon { font-size: 1.8em; line-height: 1.2; }
+/* Study buddy */
+.buddy-face { font-size: 2.6em; line-height: 1; }
+.buddy-face.working { animation: breathe 4s ease-in-out infinite; }
+@keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+/* One sentence at a time */
+.focus-read { max-width: 760px; }
+.fr-text { font-size: 1.5em; line-height: 1.6; margin: 18px 0; min-height: 3em; }
+/* Formula sheets, mind maps, voice typing */
+.formula { font-size: 1.05em; text-align: right; }
+.formula-row { justify-content: space-between; }
+.mindmap { max-width: 100%; background: #fff; }
+.recording { background: var(--bad) !important; border-color: var(--bad) !important; color: #fff !important; }
+.mindmap text { letter-spacing: 0; word-spacing: 0; font-family: Verdana, Tahoma, sans-serif; }

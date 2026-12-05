@@ -28,6 +28,33 @@ require('./anki-test.js');
   assert.deepStrictEqual(JSON.parse(fixTexEscapes('{"q":"\\frac{1}{2} \\times \\(x\\) \\sqrt{2} \\neq"}')).q, '\\frac{1}{2} \\times \\(x\\) \\sqrt{2} \\neq');
   assert.strictEqual(JSON.parse(fixTexEscapes('{"q":"a\\nb \\"c\\" \\\\frac \\u00e9"}')).q, 'a\nb "c" \\frac é'); }
 
+// 1.4: grades, gap cards, sentences, badges, weekly plan, exam plan, mind map
+{ assert.strictEqual(L.grade(80, 'gcse'), '9'); assert.strictEqual(L.grade(79, 'gcse'), '8'); assert.strictEqual(L.grade(8, 'gcse'), 'U');
+  assert.strictEqual(L.grade(70, 'alevel'), 'A'); assert.strictEqual(L.grade(29, 'alevel'), 'U'); assert.strictEqual(L.grade(64, 'igcse'), '7');
+  assert.deepStrictEqual(L.clozeSides('Made in the {{chloroplasts}}', ''), ['Made in the _____', 'Made in the chloroplasts']);
+  assert.deepStrictEqual(L.clozeSides('{{c1::Paris::city}} is in France', 'capital'), ['[city] is in France', 'Paris is in France\n\ncapital']);
+  assert(L.isCloze('a {{b}}') && !L.isCloze('a {b}') && !L.isCloze(undefined));
+  assert.deepStrictEqual(L.sentences('Costs £3.50 each. Use e.g. bread. Then stop! ok'), ['Costs £3.50 each.', 'Use e.g. bread.', 'Then stop! ok']);
+  assert.strictEqual(L.bestStreak(['2026-01-03', '2026-01-01', '2026-01-02', '2026-01-02', '2026-01-09']), 3);
+  const b = L.badges({ days: 1, best: 7, blocks: 0, actions: 0, mcq: 0, marked: 0, mocks: 0, warmups: 0, green: 0 });
+  assert.deepStrictEqual(b.filter(x => x.got).map(x => x.id), ['first', 'streak3', 'streak7']); assert(!('test' in b[0]));
+  const plan = L.examPlan({ subject: 'Maths', date: '2026-12-15' }, ['Algebra', 'Graphs'], '2026-12-05');
+  assert.strictEqual(plan.length, 9); assert.strictEqual(plan[0].day, '2026-12-06'); assert.match(plan[0].text, /^Algebra/); assert.match(plan[8].text, /Light review/); assert.match(plan[7].text, /mock/);
+  assert.strictEqual(L.examPlan({ subject: 'X', date: '2026-12-06' }, [], '2026-12-05').length, 0);
+  assert.strictEqual(L.examPlan({ subject: 'X', date: '2027-12-06' }, [], '2026-12-05').length, 56);
+  const w = L.weekSummary({ focusLog: { '2026-12-04': 2, '2026-11-20': 9 }, activity: { '2026-12-05': 3 }, results: [{ date: '2026-12-05', subject: 'E', topic: 'PED', pct: 40 }], exams: [{ subject: 'E', date: '2026-12-20' }] }, '2026-12-05');
+  assert.strictEqual(w.blocks, 2); assert.strictEqual(w.activeDays, 2); assert.strictEqual(w.avg, 40); assert.match(w.plan[0], /PED/); assert.match(w.plan[1], /15 days/);
+  const G = require('../renderer/graph.js');
+  const mm = G.mindmap({ centre: 'Osmosis', branches: [{ label: '<b>', children: ['water'] }, 'Plants'] });
+  assert(mm.startsWith('<svg') && mm.includes('&lt;b&gt;') && !mm.includes('<b>') && (mm.match(/<rect/g) || []).length === 4);
+  assert.strictEqual(G.mindmap({ centre: 'x', branches: [] }), ''); assert.strictEqual(G.mindmap(null), ''); }
+// Built-in multiple choice: 4 different options, a valid answer, an explanation
+{ global.window = global.window || {}; require('../renderer/mcq.js'); require('../renderer/mcq2.js');
+  for (const q of window.MCQ) assert(q.s && q.l && q.t && q.q && q.why && q.o.length === 4 && new Set(q.o).size === 4 && q.a >= 0 && q.a < 4, q.q);
+  require('../renderer/formulas.js'); const katex = require('katex');
+  for (const secs of Object.values(window.FORMULAS)) for (const s of secs) for (const [, tex] of s.items) katex.renderToString(tex, { throwOnError: true, strict: 'ignore' });
+}
+
 // Topics: "PPF and PED" never brings a market failure question; short forms match full names
 { const parts = L.topicParts('PPF and PED'), q = (topic, question) => ({ topic, question });
   assert(!L.topicMatch(q('Market failure', 'Which is a negative externality?'), parts));
@@ -114,7 +141,7 @@ assert.strictEqual(L.mockMinutes(15, 'alevel'), 18);
 assert.ok(L.PROMPTS.practice('Forces', 'Physics', 'gcse', 'AQA', 3, 9, 'harder')[1].content.includes('between 1 and 9 marks'));
 
 // Question bank: every built-in entry is complete, and matching works
-global.window = {}; require('../renderer/bank.js');
+global.window = global.window || {}; require('../renderer/bank.js');
 const bank = global.window.BANK.map(L.fromBank);
 assert.ok(bank.length >= 60);
 for (const q of bank) {
@@ -222,6 +249,12 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
     calls.length = 0; global.fetch = async () => reply(400, { error: { message: 'bad' } });
     const r3 = await chatWithBackups(tries, [{ role: 'user', content: 'hi' }]);
     assert.strictEqual(r3.limit, false); assert.match(r3.error, /bad/); }
+  // Voice typing: a refused key moves on to the next; the text comes back trimmed
+  { const { transcribe } = require('../ai.js');
+    global.fetch = async (url, o) => (o.headers.Authorization === 'Bearer k2' ? reply(200, { text: ' hello there ' }) : reply(429, { error: { message: 'limit' } }));
+    assert.strictEqual(await transcribe(['k1', 'k2'], Buffer.from('x')), 'hello there');
+    global.fetch = async () => reply(400, { error: { message: 'bad audio' } });
+    await assert.rejects(transcribe(['k1', 'k2'], Buffer.from('x')), /bad audio/); }
   global.fetch = realFetch;
   console.log('All self-tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

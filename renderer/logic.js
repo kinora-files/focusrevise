@@ -117,10 +117,35 @@ Work out every calculation yourself and check the correct option really is corre
 "explanation": show the working or reasoning ending with the correct answer, then say why the tempting wrong options are wrong (max 60 words). Name wrong options by their value, never by letter or position (the options are shuffled). Do all checking before you reply: the JSON must never contain corrections such as "wait".
 Reply with ONLY JSON: {"questions": [{"topic": string, "data": string, "graph": object or null, "question": string, "options": [string, string, string, string], "answer": 0, "explanation": string}]}` },
     ],
-    flashcards: (topic, subject, level, count) => [
+    flashcards: (topic, subject, level, count, cloze = false) => [
       { role: 'system', content: `You make accurate revision flashcards for UK ${LEVEL_NAMES[level] || level} ${subject}.\n${STYLE}` },
-      { role: 'user', content: `Make ${count} flashcards on "${topic}". Front: a short question. Back: a short, exact answer (max 25 words).
+      { role: 'user', content: cloze
+        ? `Make ${count} fill-the-gap flashcards on "${topic}". Front: one short, exact sentence (max 25 words) with the ONE key word or number to remember inside double curly brackets, e.g. "Photosynthesis happens in the {{chloroplasts}}." Back: "".
+Reply with ONLY JSON: {"cards": [{"front": string, "back": ""}]}`
+        : `Make ${count} flashcards on "${topic}". Front: a short question. Back: a short, exact answer (max 25 words).
 Reply with ONLY JSON: {"cards": [{"front": string, "back": string}]}` },
+    ],
+    mindmap: (topic, subject, level, board) => [
+      { role: 'system', content: `You are an expert UK ${LEVEL_NAMES[level] || level} ${subject} teacher who makes clear revision mind maps.\n${STYLE}` },
+      { role: 'user', content: `Make a revision mind map of "${topic}" for ${board} ${LEVEL_NAMES[level] || level} ${subject}.
+4-6 main branches (the big parts of the topic), each with 2-4 short children (key facts, terms, examples). Every label at most 5 words. No LaTeX.
+Reply with ONLY JSON: {"centre": string, "branches": [{"label": string, "children": [string]}]}` },
+    ],
+    checklist: (subject, level, board) => [
+      { role: 'system', content: `You know the UK exam specifications exactly. ${STYLE}` },
+      { role: 'user', content: `List the topics in the ${board} ${LEVEL_NAMES[level] || level} ${subject} specification, in the order the specification uses.
+Use the specification's own topic names, short (max 8 words each). 15-45 topics. If you are not sure of this board's exact list, give the standard topics for this subject and level.
+Reply with ONLY JSON: {"topics": [string]}` },
+    ],
+    essay: ({ subject, level, board, question, marks, caseStudy }) => [
+      { role: 'system', content: `You are a senior ${board} ${LEVEL_NAMES[level] || level} ${subject} examiner helping a student PLAN (not write) a long answer.\n${STYLE}` },
+      { role: 'user', content: `Question (${marks} marks): ${question}
+${caseStudy ? `Case study:\n"""${caseStudy}"""\n` : ''}Make a PEEL plan the student can write from. Give ideas in short notes, not a finished essay.
+Number of paragraphs: what this mark tariff needs (usually 2 for 6-9 marks, 3 for 10-16, 4 for 20+).
+Where the command word needs judgement (evaluate, assess, discuss, to what extent), each paragraph gets an "evaluate" note (it depends on..., short vs long run, how big, how likely) and the conclusion makes a supported judgement.
+Reply with ONLY JSON: {"command": "what the command word wants, one sentence", "intro": "one sentence: define key terms and say the line of argument",
+ "paragraphs": [{"point": string, "evidence": "a fact, example or case-study detail to use", "explain": "the chain of reasoning in 2-3 short steps", "link": "how it answers the question", "evaluate": "string or empty"}],
+ "conclusion": string, "timing": "how long to spend, from the marks"}` },
     ],
     notesCards: (subject, level, count) => [
       { role: 'system', content: `You make accurate revision flashcards for UK ${LEVEL_NAMES[level] || level} ${subject}.\n${STYLE}` },
@@ -470,7 +495,112 @@ Reply with ONLY JSON:
     return [...list].sort(() => Math.random() - 0.5).sort((a, b) => s.has(a.id) - s.has(b.id));
   }
 
-  const api = { batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  // ---------- Estimated grades ----------
+  // shortcut: rough typical boundaries (percent of total marks); real ones change every year and paper.
+  const GRADES = {
+    gcse: [[80, '9'], [70, '8'], [60, '7'], [52, '6'], [44, '5'], [36, '4'], [27, '3'], [18, '2'], [9, '1']],
+    alevel: [[80, 'A*'], [70, 'A'], [60, 'B'], [50, 'C'], [40, 'D'], [30, 'E']],
+  };
+  function grade(pct, level) {
+    const g = GRADES[level === 'alevel' ? 'alevel' : 'gcse'].find(([min]) => Number(pct) >= min);
+    return g ? g[1] : 'U';
+  }
+
+  // ---------- Fill-the-gap cards: "Plants make {{glucose}} by photosynthesis" (Anki's {{c1::...}} works too) ----------
+  const CLOZE = /\{\{(?:c\d+::)?(.*?)(?:::(.*?))?\}\}/g;
+  const isCloze = t => /\{\{.+?\}\}/.test(String(t || ''));
+  function clozeSides(front, back) {
+    const f = String(front || '');
+    const q = f.replace(CLOZE, (_, a, hint) => (hint ? `[${hint}]` : '_____'));
+    const a = f.replace(CLOZE, '$1');
+    return [q, back ? `${a}\n\n${back}` : a];
+  }
+
+  // ---------- Focus reading: split text into sentences ----------
+  // Lines without a full stop (headings, list items, labels) are their own piece; very short ones join the next.
+  function sentences(text) {
+    const units = [];
+    for (const l of String(text || '').split(/\n+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean)) {
+      const last = units[units.length - 1];
+      if (last !== undefined && !/[.!?:]$/.test(last) && `${last} ${l}`.length <= 60) units[units.length - 1] = `${last} ${l}`;
+      else units.push(l);
+    }
+    // Don't split after "e.g." and similar.
+    return units.flatMap(t => t.replace(/\b(e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr|approx|no|fig)\./gi, m => m.replace(/\./g, '\u0000'))
+      .split(/(?<=[.!?])\s+(?=["'(£$\\A-Z0-9])/).map(s => s.replace(/\u0000/g, '.').trim()).filter(Boolean));
+  }
+
+  // ---------- Rewards ----------
+  function bestStreak(dates) {
+    let best = 0, run = 0, prev = null;
+    for (const d of [...new Set(dates)].sort()) {
+      const t = new Date(d + 'T12:00').getTime();
+      run = prev !== null && Math.round((t - prev) / DAY) === 1 ? run + 1 : 1;
+      best = Math.max(best, run); prev = t;
+    }
+    return best;
+  }
+  // theme: a background colour the badge unlocks.
+  const BADGES = [
+    { id: 'first', icon: '🌱', name: 'First step', need: 'Do any revision', test: s => s.days >= 1 },
+    { id: 'streak3', icon: '🔥', name: 'On a roll', need: 'Revise 3 days in a row', test: s => s.best >= 3, theme: 'lavender' },
+    { id: 'streak7', icon: '🏆', name: 'Whole week', need: 'Revise 7 days in a row', test: s => s.best >= 7, theme: 'sunset' },
+    { id: 'streak30', icon: '👑', name: '30-day legend', need: 'Revise 30 days in a row', test: s => s.best >= 30, theme: 'night' },
+    { id: 'blocks10', icon: '⏱️', name: 'Focused', need: 'Finish 10 focus blocks', test: s => s.blocks >= 10 },
+    { id: 'blocks50', icon: '🧠', name: 'Deep focus', need: 'Finish 50 focus blocks', test: s => s.blocks >= 50, theme: 'mint' },
+    { id: 'busy100', icon: '🐝', name: 'Busy bee', need: 'Do 100 revision actions (cards, questions, blocks)', test: s => s.actions >= 100 },
+    { id: 'mcq5', icon: '🔘', name: 'Quiz whizz', need: 'Finish 5 multiple-choice tests', test: s => s.mcq >= 5 },
+    { id: 'marked5', icon: '✍️', name: 'Exam writer', need: 'Get 5 answers marked', test: s => s.marked >= 5 },
+    { id: 'mock1', icon: '🎯', name: 'Mock ready', need: 'Finish a mock exam', test: s => s.mocks >= 1 },
+    { id: 'warm7', icon: '🌅', name: 'Warmed up', need: 'Do 7 daily warm-ups', test: s => s.warmups >= 7 },
+    { id: 'green10', icon: '🟢', name: 'Going green', need: 'Rate 10 topics green in your checklist', test: s => s.green >= 10 },
+  ];
+  const badges = stats => BADGES.map(({ test, ...b }) => ({ ...b, got: !!test(stats) }));
+
+  // ---------- Weekly summary ----------
+  const GENERIC_TOPIC = /^(mock exam|multiple choice)$/i;
+  const isoDay = (iso, add) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + add); return d.toLocaleDateString('en-CA'); };
+  function weekSummary({ focusLog = {}, activity = {}, results = [], exams = [], red = [] }, todayISO) {
+    const days = [...Array(7)].map((_, i) => isoDay(todayISO, i - 6));
+    const week = results.filter(r => r.date >= days[0] && r.date <= todayISO);
+    // Scores saved without a topic ("Mock exam", "Multiple choice") are not topics to revise.
+    const weak = weakTopics(results).filter(r => r.avg < 70 && !GENERIC_TOPIC.test(r.topic)).slice(0, 3);
+    const exam = exams.filter(e => e.date >= todayISO).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const plan = [
+      ...weak.map(w => `Practise "${w.topic}" (${w.subject}, ${w.avg}%): explain it, then 3 questions`),
+      ...red.filter(t => !weak.some(w => w.topic.toLowerCase() === t.topic.toLowerCase())).slice(0, Math.max(0, 3 - weak.length)).map(t => `Start on "${t.topic}" (${t.subject}): it is red in your checklist`),
+      exam ? `${exam.subject} exam in ${Math.round((new Date(exam.date + 'T12:00') - new Date(todayISO + 'T12:00')) / DAY)} days: do one timed mock exam` : '',
+      'Review your due flashcards on 4 different days',
+    ].filter(Boolean);
+    return {
+      blocks: days.reduce((n, d) => n + (focusLog[d] || 0), 0),
+      actions: days.reduce((n, d) => n + (activity[d] || 0), 0),
+      activeDays: days.filter(d => focusLog[d] || activity[d]).length,
+      scores: week.length,
+      avg: week.length ? Math.round(week.reduce((a, r) => a + r.pct, 0) / week.length) : null,
+      weak, plan,
+    };
+  }
+
+  // ---------- Exam revision plan ----------
+  // One task a day from tomorrow to the day before the exam: topics in the order given (weakest first),
+  // timed mocks in the last days, a light review the day before.
+  // shortcut: at most `max` days, so a far-off exam gets the next 8 weeks; make a new plan later.
+  function examPlan(exam, topics, todayISO, max = 56) {
+    const days = [];
+    for (let d = isoDay(todayISO, 1); d < exam.date && days.length < max; d = isoDay(d, 1)) days.push(d);
+    const list = topics.length ? topics : ['the whole course'];
+    const nearEnd = days.length && days[days.length - 1] === isoDay(exam.date, -1);
+    return days.map((day, i) => {
+      const left = days.length - i;
+      const text = nearEnd && left === 1 ? `Light review: flashcards and formula sheet. Early night before the ${exam.subject} exam!`
+        : nearEnd && left <= 3 && days.length > 5 ? `Timed mock exam for ${exam.subject}, then mark it`
+          : `${list[i % list.length]}: explain it, then do 3 practice questions`;
+      return { day, text, subject: exam.subject };
+    });
+  }
+
+  const api = { grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

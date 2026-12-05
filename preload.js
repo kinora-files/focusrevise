@@ -14,5 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   updateCheck: () => ipcRenderer.invoke('update:check'),
   updateInstall: () => ipcRenderer.invoke('update:install'),
   showLog: () => ipcRenderer.invoke('log:show'),
+  transcribe: (audio, mime) => ipcRenderer.invoke('ai:transcribe', audio, mime),
+  savePdf: (html, name) => ipcRenderer.invoke('pdf:save', html, name),
   onUpdate: fn => ipcRenderer.on('update:status', (_e, s) => fn(s)),
 });

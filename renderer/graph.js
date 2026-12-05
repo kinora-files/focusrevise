@@ -153,7 +153,59 @@ ${g.title ? `<text x="${W / 2}" y="20" text-anchor="middle" font-size="14" font-
 ${out.join('\n')}</svg>`;
   }
 
-  const api = { compileFn, clean, svg };
+  // ---------- Mind maps: {centre, branches: [{label, children: [string]}]} ----------
+  const MAP_FILL = ['#CFE3F7', '#D6F0DA', '#FCE0C4', '#E8DAF5', '#FBE8A6', '#F7D4D9', '#CDEFEF'];
+  const MAP_LINE = ['#2F6FB0', '#2E7D4F', '#C0671B', '#7B4BB0', '#9A7A00', '#B03A5A', '#1F8A8A'];
+  function wrap(text, max = 16) {
+    const out = [];
+    for (const w of String(text).split(/\s+/).filter(Boolean)) {
+      const last = out[out.length - 1];
+      if (last && (last + ' ' + w).length <= max) out[out.length - 1] = last + ' ' + w; else out.push(w);
+    }
+    return out.slice(0, 3);
+  }
+  function mindmap(spec) {
+    if (!spec || typeof spec !== 'object') return '';
+    const label = x => String((x && typeof x === 'object' ? x.label : x) ?? '').replace(/\s+/g, ' ').trim().slice(0, 48);
+    const centre = label(spec.centre ?? spec.center ?? spec.title);
+    const branches = (Array.isArray(spec.branches) ? spec.branches : []).slice(0, 7)
+      .map(b => ({ label: label(b), kids: (Array.isArray(b?.children) ? b.children : []).slice(0, 4).map(label).filter(Boolean) })).filter(b => b.label);
+    if (!centre || !branches.length) return '';
+    // Branches go on the right then the left of the centre; each branch's points stack in a column beside it.
+    const ROW = 54, W = 960, sides = [branches.slice(0, Math.ceil(branches.length / 2)), branches.slice(Math.ceil(branches.length / 2))];
+    const rows = side => side.reduce((n, b) => n + Math.max(1, b.kids.length), 0) + side.length * 0.4;
+    const H = Math.max(340, Math.ceil(Math.max(...sides.map(rows)) * ROW + 40)), cx = W / 2, cy = H / 2;
+    const lines = [], boxes = [];
+    const node = (x, y, text, fill, stroke, bold, anchor = 'middle', max = 16, ink = '#222') => {
+      const ls = wrap(text, max), lh = 17, w = Math.max(...ls.map(l => l.length)) * 8 + 18, h = ls.length * lh + 10;
+      const left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+      boxes.push(`<rect x="${left.toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`);
+      ls.forEach((l, i) => boxes.push(`<text x="${(left + w / 2).toFixed(1)}" y="${(y - h / 2 + 5 + lh * (i + 0.78)).toFixed(1)}" text-anchor="middle" font-size="14" fill="${ink}"${bold ? ' font-weight="bold"' : ''}>${esc(l)}</text>`));
+    };
+    const line = (x1, y1, x2, y2, c, wd) => lines.push(`<path d="M${x1.toFixed(1)},${y1.toFixed(1)} C${((x1 + x2) / 2).toFixed(1)},${y1.toFixed(1)} ${((x1 + x2) / 2).toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" fill="none" stroke="${c}" stroke-width="${wd}"/>`);
+    let colour = 0;
+    sides.forEach((side, s) => {
+      const dir = s === 0 ? 1 : -1, bx = cx + dir * 205, kx = cx + dir * 300;
+      let y = cy - (rows(side) * ROW) / 2;
+      for (const b of side) {
+        const c = colour++ % 7, n = Math.max(1, b.kids.length), by = y + (n * ROW) / 2;
+        b.kids.forEach((k, j) => {
+          const ky = y + ROW * (j + 0.5);
+          line(bx + dir * 40, by, kx, ky, MAP_LINE[c], 2);
+          node(kx, ky, k, '#FFFFFF', MAP_LINE[c], false, dir > 0 ? 'start' : 'end', 20);
+        });
+        line(cx, cy, bx, by, MAP_LINE[c], 4);
+        node(bx, by, b.label, MAP_FILL[c], MAP_LINE[c], true);
+        y += (n + 0.4) * ROW;
+      }
+    });
+    node(cx, cy, centre, '#2F6FB0', '#1D4E80', true, 'middle', 16, '#fff');
+    const out = [...lines, ...boxes];
+    const desc = `Mind map: ${centre}. ${branches.map(b => `${b.label}${b.kids.length ? ': ' + b.kids.join(', ') : ''}`).join('. ')}`;
+    return `<svg class="graph mindmap" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(desc)}" xmlns="http://www.w3.org/2000/svg">${out.join('')}</svg>`;
+  }
+
+  const api = { compileFn, clean, svg, mindmap };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.Graph = api;
 })();

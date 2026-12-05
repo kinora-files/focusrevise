@@ -116,6 +116,29 @@ app.whenReady().then(() => {
     catch (err) { return { ok: false, error: err.message }; }
   });
 
+  ipcMain.handle('ai:transcribe', async (_e, audio, mime) => {
+    const own = readSecrets().groq ? [getKey('groq')] : builtinList('groq');
+    if (!own.length) return { ok: false, error: 'Voice typing needs a free Groq key (Settings). You can also press Windows + H to speak.' };
+    try { return { ok: true, text: await ai.transcribe(own, Buffer.from(audio), String(mime || 'audio/webm')) }; }
+    catch (err) { log('transcribe:', err.status || '', err.message); return { ok: false, error: err.message }; }
+  });
+  // Save a page (report, formula sheet) as a PDF. JavaScript is off in the hidden window: it only lays out the HTML.
+  ipcMain.handle('pdf:save', async (_e, html, name) => {
+    const tmp = path.join(app.getPath('temp'), `focusrevise-${Date.now()}.html`);
+    const base = `<base href="${require('url').pathToFileURL(path.join(__dirname, 'renderer') + path.sep).href}">`;
+    fs.writeFileSync(tmp, String(html).replace('<head>', `<head>${base}`));
+    const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
+    try {
+      await w.loadFile(tmp);
+      const pdf = await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'default' } });
+      const r = await dialog.showSaveDialog({ defaultPath: path.join(app.getPath('documents'), String(name || 'FocusRevise.pdf').replace(/[\\/:*?"<>|]/g, '_')), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+      if (r.canceled) return { ok: false };
+      fs.writeFileSync(r.filePath, pdf);
+      shell.openPath(r.filePath);
+      return { ok: true, file: r.filePath };
+    } catch (err) { log('pdf:', err.message); return { ok: false, error: err.message }; }
+    finally { w.destroy(); fs.rmSync(tmp, { force: true }); }
+  });
   ipcMain.handle('open:external', (_e, url) => openSafe(url));
   ipcMain.handle('log:show', () => { if (!fs.existsSync(logFile())) log('log opened'); shell.showItemInFolder(logFile()); });
 

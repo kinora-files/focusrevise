@@ -7,12 +7,15 @@ const DEFAULTS = {
   settings: {
     font: 'Verdana, Tahoma, sans-serif', size: 18, lh: 1.7, ls: 0.03, tint: 'cream', reduceMotion: false,
     voiceRate: 0.95, work: 15, brk: 5, remindAt: '', lastRemind: '', sound: 'off', soundVol: 0.3, flow: false, provider: 'gemini', models: {}, board: 'AQA', level: 'gcse', subject: 'Biology',
-    goal: 4, ruler: false, lastBackup: '', cardReverse: false, cardType: false,
+    goal: 4, ruler: false, lastBackup: '', cardReverse: false, cardType: false, cardSpeak: false, buddy: false, idleNudge: 5,
   },
   timing: { again: 0, hard: 1, boxes: [1, 3, 7, 21] },
   tasks: [], exams: [], decks: [], papers: [], focusLog: {}, results: [], toured: false, bank: [],
   activity: {}, marked: [], redo: [], seen: [], aiUse: {}, mcqBank: [], mcqSeen: [], aiCache: {},
+  checklist: {}, badges: [], warmups: {}, mocks: [],
 };
+// features.js adds to these: run after each render, each timer second, and on each key press (return true to stop the key).
+const hooks = { render: [], tick: [], key: [] };
 let state = load();
 function load() {
   try {
@@ -32,7 +35,7 @@ const opts = (pairs, sel) => pairs.map(([v, t]) => `<option value="${esc(v)}" ${
 // AI replies sometimes wrap strings in objects: accept either.
 const str = x => (typeof x === 'string' ? x : x?.text || x?.step || x?.heading || x?.front || '');
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time, not UTC
-const speakBtn = '<button class="btn ghost small" data-act="speak" title="Read aloud">🔊 Read aloud</button>';
+const speakBtn = '<button class="btn ghost small" data-act="speak" title="Read aloud">🔊 Read aloud</button><button class="btn ghost small" data-act="focus-read" title="Show one sentence at a time">📖 One at a time</button>';
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -81,11 +84,12 @@ new MutationObserver(ms => {
 }).observe(document.body, { childList: true, subtree: true });
 
 // Text-to-speech uses the free voices built into Windows.
-function speak(text) {
+function speak(text, onEnd) {
   speechSynthesis.cancel();
-  if (!text) return;
-  const u = new SpeechSynthesisUtterance(Logic.speakable(text));
+  if (!text) { onEnd?.(); return; }
+  const u = new SpeechSynthesisUtterance(Logic.speakable(text).replace(/_{3,}/g, " blank "));
   u.rate = state.settings.voiceRate;
+  if (onEnd) u.onend = onEnd;
   const v = speechSynthesis.getVoices().find(v => v.lang === 'en-GB');
   if (v) u.voice = v;
   speechSynthesis.speak(u);
@@ -205,6 +209,7 @@ function sideTool(id) {
   if (id === 'ts-up' || id === 'ts-dn') s.size = Math.max(14, Math.min(28, s.size + (id === 'ts-up' ? 2 : -2)));
   if (id === 'ruler-btn') { s.ruler = !s.ruler; toast(s.ruler ? 'Reading ruler on (Alt+R to turn off)' : 'Reading ruler off'); }
   if (id === 'help-btn') { showHelp(); return; }
+  if (id === 'mic-btn') { dictate(); return; }
   save(); applySettings(); if (current === 'settings') render();
 }
 function showHelp() {
@@ -212,7 +217,9 @@ function showHelp() {
   const box = document.createElement('div'); box.id = 'help'; box.className = 'overlay'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
   const rows = [['?', 'Show or hide this list'], ['Alt + R', 'Reading ruler on/off'], ['A− / A+ (sidebar)', 'Smaller / bigger text'],
     ['Space', 'Focus timer: start or pause. Flashcards: flip the card'], ['1 / 2 / 3', "Flashcards: Didn't know / Hard / Knew it"],
-    ['U or Ctrl + Z', 'Flashcards: undo the last answer'], ['1-4 or A-D', 'Multiple choice: pick an answer (Enter = next)'], ['Enter', 'Flashcards (type mode): check your answer'], ['Windows + H', 'Speak instead of typing (built into Windows)'], ['Esc', 'Close this box']];
+    ['U or Ctrl + Z', 'Flashcards: undo the last answer'], ['1-4 or A-D', 'Multiple choice: pick an answer (Enter = next)'], ['Enter', 'Flashcards (type mode): check your answer'],
+    ['Tab, then ↑ ↓', 'Flashcards: move between decks and cards (Enter studies a deck)'], ['Alt + ↑ ↓', 'Flashcards: move a deck or card up or down'], ['Alt + ← →', 'Flashcards: move a card to the deck before or after'],
+    ['← → Space', 'One sentence at a time: back / next'], ['🎤 (sidebar)', 'Speak into the text box you last clicked'], ['Windows + H', 'Speak instead of typing (built into Windows, works offline)'], ['Esc', 'Close this box, stop listening or voice typing']];
   box.innerHTML = `<div class="card tour-card"><h2 style="margin-top:0">Keyboard shortcuts</h2>
     ${rows.map(([k, t]) => `<div class="task"><kbd>${esc(k)}</kbd><span>${esc(t)}</span></div>`).join('')}
     <div class="row" style="margin-top:12px"><button class="btn" data-close>Close</button></div></div>`;
@@ -296,6 +303,7 @@ function notify(title, body) { try { new Notification(title, { body }); } catch 
 function tick() {
   if (!timer.running) return;
   timer.left--;
+  hooks.tick.forEach(f => f());
   if (timer.left <= 0) {
     chime();
     if (timer.phase === 'work') {
@@ -366,6 +374,7 @@ const views = {
       ${needBackup ? `<div class="card warn-box row"><span class="grow">💾 ${lastB ? `Last backup was ${-Logic.daysUntil(lastB)} days ago.` : "You haven't made a backup yet."} If this PC breaks, your cards and scores are lost.</span>
           <button class="btn small" data-act="export">Save backup now</button></div>` : ''}
       <div class="grid">
+        ${warmCard()}
         <div class="card"><div class="big-num">${blocks} / ${goal}</div>focus blocks today
           <span class="bar"><span style="width:${Math.min(100, (blocks / goal) * 100)}%" class="good"></span></span>
           ${blocks >= goal ? '<p style="margin:6px 0 0">🎯 Goal reached!</p>' : ''}</div>
@@ -407,7 +416,9 @@ const views = {
   progress() {
     const rows = Logic.weakTopics(state.results);
     return `<h1>My progress</h1>
-      <p class="lead">Your topics, weakest first. Scores come from marked answers and "teach it back". Only your last 3 tries count, so improving shows fast.</p>
+      ${weekCard()}${badgeCard()}${gradeCalc()}
+      <h2>Your topics</h2>
+      <p class="lead">Weakest first. Scores come from marked answers, multiple choice and "teach it back". Only your last 3 tries count, so improving shows fast.</p>
       ${rows.length ? `<div class="card">${rows.map(r => `<div class="task">
           <span class="grow"><b>${esc(r.topic)}</b> <span class="muted">· ${esc(r.subject)} · ${r.n} ${r.n === 1 ? 'try' : 'tries'} · last ${esc(r.last)}</span>
             <span class="bar"><span style="width:${r.avg}%" class="${r.avg < 50 ? 'bad' : r.avg < 70 ? 'warn' : 'good'}"></span></span></span>
@@ -447,8 +458,11 @@ const views = {
         </div>
         <label><input type="checkbox" data-act-change="set" name="flow" ${state.settings.flow ? 'checked' : ''}> Keep going when the timer ends (no forced break: take one when you're ready)</label>
         <label>Daily goal <select data-act-change="set" name="goal" style="width:auto">${opts([2, 3, 4, 6, 8, 10].map(n => [n, n + ' blocks']), Number(state.settings.goal))}</select></label>
+        <label><input type="checkbox" data-act-change="set" name="buddy" ${state.settings.buddy ? 'checked' : ''}> 👥 Study buddy: a calm buddy who works alongside you</label>
+        <label>Gentle nudge if I stop using the computer for <select data-act-change="set" name="idleNudge" style="width:auto">${opts([[0, 'Off'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes']], Number(state.settings.idleNudge))}</select></label>
         <p class="muted">Space bar starts and pauses. ${state.focusLog[todayStr()] || 0} blocks done today.</p>
       </div>
+      ${buddyCard()}
       ${timer.phase === 'break' ? `<div class="card good-box"><b>☕ Break idea:</b> ${esc(timer.idea)}</div>` : ''}
       ${focusWeek()}`;
   },
@@ -478,7 +492,8 @@ const views = {
       <div class="card"><h2 style="margin-top:0">Exam dates</h2>
         ${exams.map(e => `<div class="task"><span><b>${esc(e.subject)}</b> ${esc(e.paper || '')} · ${esc(e.date)} ·
           ${Logic.daysUntil(e.date) >= 0 ? Logic.daysUntil(e.date) + ' days left' : 'done'}</span>
-          <button class="btn ghost small" data-act="exam-del" data-id="${e.id}">✕</button></div>`).join('')}
+          ${Logic.daysUntil(e.date) > 1 ? `<button class="btn ghost small" data-act="exam-plan" data-id="${e.id}" title="One task a day until the exam, weakest topics first">📅 Make a revision plan</button>` : ''}
+          <button class="btn ghost small" data-act="exam-del" data-id="${e.id}" aria-label="Delete exam">✕</button></div>`).join('')}
         <form id="exam-form" class="row" style="margin-top:10px">
           <div class="grow"><select name="subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div>
           <div class="grow"><input name="paper" placeholder="Paper (e.g. Paper 1)"></div>
@@ -500,18 +515,21 @@ const views = {
       <p class="muted">Change when "Didn't know", "Hard" and "Knew it" cards come back: <button class="link" data-act="go" data-view="settings">Settings → Flashcard timings</button></p>
       ${state.decks.length ? `<div class="card row"><b>When studying:</b>
         <label><input type="checkbox" data-act-change="set" name="cardReverse" ${state.settings.cardReverse ? 'checked' : ''}> Show the answer side first (test it backwards)</label>
-        <label><input type="checkbox" data-act-change="set" name="cardType" ${state.settings.cardType ? 'checked' : ''}> Type my answer before I flip</label></div>` : ''}
+        <label><input type="checkbox" data-act-change="set" name="cardType" ${state.settings.cardType ? 'checked' : ''}> Type my answer before I flip</label>
+        <label><input type="checkbox" data-act-change="set" name="cardSpeak" ${state.settings.cardSpeak ? 'checked' : ''}> Read each card aloud automatically</label></div>` : ''}
       ${state.decks.length > 1 ? '<p class="muted">Tip: drag a deck by its name to reorder it or drop it on a group. Drag a card to reorder it or drop it on another deck. Put decks in a group with the Group box under "Add or see cards".</p>' : ''}
+      ${state.decks.length ? '<p class="muted">No mouse? Press Tab to reach a deck or card, ↑ ↓ to move between them, Enter to study a deck, and Alt + arrow keys to move it (Alt + ← → moves a card to another deck).</p>' : ''}
       ${deckGroups().map(([g, decks]) => (deckGroups().length > 1 || g ? `<h2 class="group-head" data-group-drop="${esc(g)}">${g ? '📁 ' + esc(g) : 'Not in a group'} <span class="muted">(${decks.length})</span></h2>` : '') + decks.map(d => {
         const due = d.cards.filter(c => Logic.isDue(c)).length;
         const known = d.cards.filter(c => (c.box || 1) >= 4).length, tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
         const pct = d.cards.length ? Math.round((known / d.cards.length) * 100) : 0;
-        return `<div class="card" data-deck-drop="${d.id}"><div class="row"><div class="grow drag-handle" draggable="true" data-drag-deck="${d.id}" title="Drag to move this deck"><h2 style="margin:0">⠿ ${esc(d.name)}</h2>
+        return `<div class="card" data-deck-drop="${d.id}"><div class="row"><div class="grow drag-handle" draggable="true" tabindex="0" data-drag-deck="${d.id}" title="Drag to move this deck" aria-label="Deck ${esc(d.name)}: ${due} due. Enter to study, Alt and arrow keys to move"><h2 style="margin:0">⠿ ${esc(d.name)}</h2>
           <span class="muted">${esc(d.subject)} · ${d.cards.length} cards · <b>${due} due</b> · ${pct}% known well${tricky ? ` · <b>${tricky} tricky</b>` : ''}</span>
           <span class="bar"><span style="width:${pct}%" class="good"></span></span></div>
           <button class="btn" data-act="study" data-id="${d.id}" ${due ? '' : 'disabled'}>Study ${due}</button>
           <button class="btn ghost small" data-act="study" data-cram="1" data-id="${d.id}" ${d.cards.length ? '' : 'disabled'} title="Go through every card. Doesn't change when they come back.">Practise all</button>
-          ${tricky ? `<button class="btn ghost small" data-act="study" data-cram="tricky" data-id="${d.id}">Tricky ${tricky}</button>` : ''}</div>
+          ${tricky ? `<button class="btn ghost small" data-act="study" data-cram="tricky" data-id="${d.id}">Tricky ${tricky}</button>` : ''}
+          <button class="btn ghost small" data-act="listen" data-id="${d.id}" ${d.cards.length ? '' : 'disabled'} title="Hands-free: hear each card and its answer">🎧 Listen</button></div>
           <details style="margin-top:10px" data-deck-open="${d.id}" ${cardsUI.open === d.id ? 'open' : ''}><summary>Add or see cards</summary>
             <form class="row deck-edit" data-id="${d.id}" style="margin-top:10px"><div class="grow"><input name="name" required value="${esc(d.name)}" aria-label="Deck name"></div>
               <div class="grow"><select name="subject" aria-label="Subject">${opts(SUBJECTS.map(x => [x, x]), d.subject)}</select></div>
@@ -520,15 +538,17 @@ const views = {
               <button class="btn ghost small" type="button" data-act="deck-export" data-id="${d.id}">⬇ Export for Anki (.txt)</button>
               <button class="btn ghost small" type="button" data-act="deck-del" data-id="${d.id}">Delete deck</button></form>
             <form class="stack add-card" data-id="${d.id}" style="margin-top:10px">
-              <div class="row"><div class="grow"><input name="front" required placeholder="Front (question)"></div>
-              <div class="grow"><input name="back" required placeholder="Back (answer)"></div><button class="btn" type="submit">Add</button></div>
+              <div class="row"><div class="grow"><input name="front" required placeholder="Front: a question, or a sentence with a {{gap}}"></div>
+              <div class="grow"><input name="back" placeholder="Back: the answer (leave empty for a gap card)"></div><button class="btn" type="submit">Add</button></div>
+              <p class="muted" style="margin:0">Fill-the-gap card: put the word to hide in double curly brackets, e.g. <code>Photosynthesis happens in the {{chloroplasts}}</code>.</p>
               <label class="muted">🖼️ Picture on the front (optional, e.g. a diagram to label) <input type="file" name="img" accept="image/*"></label></form>
             <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="notes-cards" data-id="${d.id}">📷 Make cards from a photo of my notes</button></div>
             <form class="row ai-cards" data-id="${d.id}" style="margin-top:10px">
               <div class="grow"><input name="topic" required placeholder="✨ Topic to make cards from, e.g. Mitosis"></div>
               <select name="count" style="width:auto">${opts([5, 10, 15].map(n => [n, n + ' cards']), 10)}</select>
+              <select name="kind" style="width:auto" aria-label="Card type">${opts([['qa', 'Question cards'], ['cloze', 'Fill-the-gap cards']], 'qa')}</select>
               <button class="btn ghost" type="submit">Make cards</button></form>
-            ${d.cards.map(c => `<div class="task drag-handle" draggable="true" data-drag-card="${c.id}" data-deck="${d.id}" title="Drag to reorder, or drop on another deck"><span>⠿ ${c.img ? '🖼️ ' : ''}<b>${esc(c.front)}</b> — ${esc(c.back)}</span>
+            ${d.cards.map(c => `<div class="task drag-handle" draggable="true" tabindex="0" data-drag-card="${c.id}" data-deck="${d.id}" title="Drag to reorder, or drop on another deck" aria-label="Card: ${esc(c.front)}. Alt and arrow keys to move"><span>⠿ ${c.img ? '🖼️ ' : ''}<b>${esc(c.front)}</b> — ${esc(c.back)}</span>
               ${(c.lapses || 0) >= Logic.TRICKY ? '<span class="tag tag-bad">tricky</span>' : ''}<span class="tag">box ${c.box || 1}</span>
               <button class="btn ghost small" data-act="card-edit" data-deck="${d.id}" data-id="${c.id}" aria-label="Edit">✎</button>
               <button class="btn ghost small" data-act="card-del" data-deck="${d.id}" data-id="${c.id}" aria-label="Delete">✕</button></div>`).join('')}
@@ -546,7 +566,8 @@ const views = {
       <div id="explain-out">${explainUI.html || ''}</div>
       <form id="teach-form" class="card stack step"><h2 style="margin:0">🗣️ Teach it back</h2>
         <p>Close your notes. Explain the topic above in your own words, as if teaching a friend. Saying it out loud helps it stick.</p>
-        <p class="muted">To speak instead of type: click in the box, then press the <b>Windows key + H</b>. It's free and built into Windows.</p>
+        <div class="row"><button type="button" class="btn ghost small" data-act="dictate" data-target="#teach-form [name=said]">🎤 Speak instead of typing</button>
+          <span class="muted">Press it again when you finish. Offline? Click in the box and press <b>Windows + H</b>.</span></div>
         <textarea name="said" required rows="6" placeholder="Start with the big idea, then explain each part…">${esc(explainUI.said || '')}</textarea>
         <button class="btn" type="submit">Check what I said</button></form>
       <div id="teach-out">${explainUI.teachHtml || ''}</div>`;
@@ -602,7 +623,7 @@ const views = {
         <div id="mk-type">${markTypeBox()}</div>
         <div><label>Case study / extract / source (optional)</label><textarea name="caseText" placeholder="Paste the case study, or add photos of it below">${esc(d.caseText)}</textarea></div>
         <div><label>Mark scheme (optional but best)</label><textarea name="scheme" placeholder="Paste or type the mark scheme, including level descriptors">${esc(d.scheme)}</textarea></div>
-        <div><label>Your answer</label><textarea name="typed" rows="8" placeholder="Type your answer, or add photos below and press 'Read my handwriting'">${esc(d.typed)}</textarea>
+        <div><div class="row"><label class="grow">Your answer</label><button type="button" class="btn ghost small" data-act="dictate" data-target="#mark-form [name=typed]">🎤 Speak my answer</button></div><textarea name="typed" rows="8" placeholder="Type your answer, or add photos below and press 'Read my handwriting'">${esc(d.typed)}</textarea>
           <p class="muted" id="wc" style="margin:4px 0 0"></p></div>
       </form>
       <div id="camera"></div>
@@ -663,7 +684,7 @@ const views = {
     const models = settingsUI.models || [];
     const cur = s.models[s.provider] || p.defaultModel || '';
     const fonts = [['Verdana, Tahoma, sans-serif', 'Verdana'], ['"Comic Sans MS", sans-serif', 'Comic Sans'], ['"Century Gothic", sans-serif', 'Century Gothic'],
-      ['Arial, sans-serif', 'Arial'], ['Calibri, sans-serif', 'Calibri'], ['"Trebuchet MS", sans-serif', 'Trebuchet']];
+      ['Arial, sans-serif', 'Arial'], ['Calibri, sans-serif', 'Calibri'], ['"Trebuchet MS", sans-serif', 'Trebuchet'], ['OpenDyslexic, Verdana, sans-serif', 'OpenDyslexic (made for dyslexia)']];
     return `<h1>Settings</h1>
       <div class="card stack"><h2 style="margin-top:0">Free AI helper</h2>
         <p>Used for marking photos, explanations, practice questions and making flashcards. All options below are free.</p>
@@ -683,6 +704,7 @@ const views = {
           ${models.length ? `<p class="muted">${models.length} models available.</p>` : ''}</div>
         ${s.provider === 'gemini' ? '<p class="muted">Gemini\'s free plan has daily limits. Google may use free-plan requests to improve its products, so don\'t send personal details. Google\'s terms may require you to be 18+: ask a parent to create the key if needed.</p>' : ''}
         ${s.provider === 'groq' ? '<p class="muted">Groq cannot read photos. Use it for explanations and questions only.</p>' : ''}
+        <p class="muted">🎤 Voice typing sends your recording to Groq's free AI to turn it into text. It is not kept by this app. Offline, press Windows + H instead.</p>
       </div>
       <div class="card stack" id="timings"><h2 style="margin-top:0">Flashcard timings</h2>
         <p>When each button sends a card back. These show on the buttons while you study.</p>
@@ -695,7 +717,8 @@ const views = {
           <p class="muted">0 days = it comes back the same day. Not confident? Use shorter gaps.</p></form></div>
       <div class="card stack"><h2 style="margin-top:0">Reading comfort</h2>
         <div class="row"><div class="grow"><label>Font</label><select data-act-change="set" name="font">${opts(fonts, s.font)}</select></div>
-        <div class="grow"><label>Background colour</label><select data-act-change="set" name="tint">${opts([['cream', 'Cream'], ['blue', 'Soft blue'], ['green', 'Soft green'], ['peach', 'Peach'], ['grey', 'Grey'], ['dark', 'Dark']], s.tint)}</select></div></div>
+        <div class="grow"><label>Background colour</label><select data-act-change="set" name="tint">${tintOptions(s.tint)}</select></div></div>
+        <p class="muted" style="margin:0">Earn badges (My progress) to unlock more background colours.</p>
         <div><label>Text size: ${s.size}px</label><input type="range" min="14" max="28" value="${s.size}" data-act-change="set" name="size"></div>
         <div><label>Line spacing: ${s.lh}</label><input type="range" min="1.4" max="2.4" step="0.1" value="${s.lh}" data-act-change="set" name="lh"></div>
         <div><label>Letter spacing: ${s.ls}em</label><input type="range" min="0" max="0.15" step="0.01" value="${s.ls}" data-act-change="set" name="ls"></div>
@@ -801,16 +824,17 @@ function studyView() {
          ${state.settings.cardType ? `<div class="muted" style="margin-top:12px">You typed: ${typed ? `${esc(typed)} ${right ? '✅' : '— compare with the answer'}` : '(nothing)'}</div>` : ''}`
       : `<div>${esc(q)}</div>`}</div></div>
     ${tricky}${typeBox}
-    <div class="row">${cardsUI.flipped
+    ${listen.on ? `<div class="card good-box row"><b class="grow">🎧 Listening, hands-free. Each card is read, then its answer.</b>
+      <button class="btn" data-act="listen-stop">Stop listening</button></div>` : `<div class="row">${cardsUI.flipped
       ? `<button class="btn bad" data-act="grade" data-g="again">1 · Didn't know <small>(${cardsUI.cram ? 'again soon' : when(card, 'again')})</small></button>
          <button class="btn ghost" data-act="grade" data-g="hard">2 · Hard <small>(${cardsUI.cram ? 'next' : when(card, 'hard')})</small></button>
          <button class="btn good" data-act="grade" data-g="good">3 · Knew it <small>(${cardsUI.cram ? 'next' : when(card, 'good')})</small></button>`
       : '<button class="btn" data-act="flip">Show answer</button>'}
       <button class="btn ghost small" data-act="say-card">🔊 Read aloud</button>${undo}
-      <div class="grow"></div><button class="btn ghost small" data-act="study-exit">Stop</button></div>`;
+      <div class="grow"></div><button class="btn ghost small" data-act="study-exit">Stop</button></div>`}`;
 }
-// Question and answer sides, swapped when "show the answer side first" is on.
-const cardSides = c => (state.settings.cardReverse ? [c.back, c.front] : [c.front, c.back]);
+// Question and answer sides, swapped when "show the answer side first" is on. Gap cards always show the gap first.
+const cardSides = c => (Logic.isCloze(c.front) ? Logic.clozeSides(c.front, c.back) : state.settings.cardReverse ? [c.back, c.front] : [c.front, c.back]);
 
 // ---------- Render ----------
 // ---------- App updates (status comes from updater.js in the main process) ----------
@@ -868,6 +892,7 @@ function render() {
   const nav = document.querySelector('.nav[data-view=cards]'), due = dueCount();
   nav.querySelector('.badge')?.remove();
   if (due) nav.insertAdjacentHTML('beforeend', `<span class="badge" aria-label="${due} due">${due > 99 ? '99+' : due}</span>`);
+  hooks.render.forEach(f => f());
 }
 function syncMarkerForm() {
   const f = $('#mark-form');
@@ -890,7 +915,8 @@ function videoLinks(c) {
 
 function renderExplain(r) {
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(r.title)}</h2>${speakBtn}</div>
-      <p style="font-size:1.1em;margin-top:10px"><b>Big idea:</b> ${esc(r.big_idea)}</p>${graphBox(r.diagram)}</div>
+      <p style="font-size:1.1em;margin-top:10px"><b>Big idea:</b> ${esc(r.big_idea)}</p>${graphBox(r.diagram)}
+      <button class="btn ghost small" data-act="mindmap">🧠 Show it as a mind map</button><div class="mindmap-out"></div></div>
     ${(r.steps || []).map((s, i) => `<div class="card step"><div class="row"><h3 class="grow" style="margin:0">Step ${i + 1}: ${esc(s.heading)}</h3>${speakBtn}</div>
       <p style="margin-top:8px">${esc(s.text)}</p>
       <button class="btn ghost small" data-act="breakdown" data-i="${i}">🔍 Still confused? Break it down more</button>
@@ -926,7 +952,7 @@ setInterval(() => {
 
 // ---------- Questions (practice + bank) ----------
 const allBank = () => [...BANK.map(Logic.fromBank), ...state.bank];
-const qList = src => (src === 'practice' ? practiceUI.data?.questions : bankUI.list) || [];
+const qList = src => ({ practice: practiceUI.data?.questions, mock: mockUI.written, warm: warmUI.short }[src] ?? bankUI.list) || [];
 const SOURCE = { bank: 'Question bank', ai: 'AI-written (saved to your bank)', mine: 'Added by you' };
 function renderQuestions(qs, src) {
   if (!qs.length) return '<p class="muted">No questions found. Try another topic, or allow longer questions.</p>';
@@ -1038,6 +1064,40 @@ async function snap() {
   stopCamera(); render(); toast('Photo added');
 }
 
+// The text of the card a button sits in, for reading aloud (maths as words) or reading one sentence at a time (maths kept).
+function cardText(el, keepMaths = false) {
+  const box = el.closest('.card') || el.parentElement;
+  const clone = box.cloneNode(true);
+  clone.querySelectorAll('button, select, input, textarea, .more:empty, details:not([open]) > :not(summary)').forEach(n => n.remove());
+  clone.querySelectorAll('.katex').forEach(k => {
+    const tex = k.querySelector('annotation')?.textContent || '';
+    k.replaceWith(keepMaths ? ` \\(${tex}\\) ` : ` ${Logic.speakTex(tex)} `);
+  });
+  clone.querySelectorAll('sup').forEach(s => s.replaceWith(keepMaths ? `^${s.textContent}` : { 2: ' squared ', 3: ' cubed ' }[s.textContent] || ` to the power ${s.textContent} `));
+  // Graphs are read by their description.
+  clone.querySelectorAll('svg').forEach(s => s.replaceWith(` ${s.getAttribute('aria-label') || ''}. `));
+  // innerText needs the copy on the page to see line breaks; it is hidden and removed straight away.
+  clone.style.cssText = 'position:fixed;left:-9999px;top:0;width:600px';
+  document.body.appendChild(clone);
+  const text = clone.innerText;
+  clone.remove();
+  return text;
+}
+
+// Practice questions the AI wrote: tidy them, keep only those on the topics typed, save new ones to the bank.
+function aiPractice(list, d, max) {
+  const parts = Logic.topicParts(d.topic);
+  const fresh = list.filter(q => str(q.question) && Number(q.marks) > 0).map(q => ({
+    id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), marks: Math.min(Number(q.marks), max),
+    type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
+    question: String(q.question), case_study: str(q.case_study), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
+    answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: (q.mark_scheme || []).map(x => str(x) || String(x)),
+    model_answer: str(q.model_answer), source: 'ai' })).filter(q => Logic.topicMatch(q, parts));
+  const known = new Set(state.bank.map(q => q.question));
+  state.bank.push(...fresh.filter(q => !known.has(q.question))); save();
+  return fresh;
+}
+
 // ---------- Actions ----------
 // ---------- Multiple choice ----------
 const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
@@ -1076,7 +1136,7 @@ setInterval(() => {
 function mcqDoneView() {
   const m = mcqUI, right = m.qs.filter((q, i) => m.picks[i] === q.answer).length, pct = Math.round((right / m.qs.length) * 100);
   return `<h1>Multiple choice: results</h1>
-    <div class="card"><h2 style="margin:0">${right} / ${m.qs.length} ${pctTag(pct)}</h2>
+    <div class="card"><h2 style="margin:0">${right} / ${m.qs.length} ${pctTag(pct)} ${gradeTag(pct, m.ctx.level)}</h2>
       <p>${pct >= 80 ? 'Excellent work.' : pct >= 50 ? 'Good effort. Look at the ones you got wrong below.' : 'Keep going: read the explanations below, then try again.'}</p>
       <div class="row"><button class="btn" data-act="mcq-new">New test</button>
         <button class="btn ghost" data-act="mcq-again">Try these again</button>
@@ -1152,16 +1212,8 @@ const actions = {
   'tour-again': () => { tour.i = 0; showTour(); },
   'remind-off': () => { state.settings.remindAt = ''; save(); render(); },
   'results-clear': () => { if (confirm('Clear all your saved scores? This cannot be undone.')) { state.results = []; save(); render(); } },
-  speak: el => {
-    const box = el.closest('.card') || el.parentElement;
-    const clone = box.cloneNode(true);
-    clone.querySelectorAll('button, select, input, .more:empty').forEach(n => n.remove());
-    // Maths read as words, graphs by their description.
-    clone.querySelectorAll('.katex').forEach(k => k.replaceWith(` ${Logic.speakTex(k.querySelector('annotation')?.textContent || '')} `));
-    clone.querySelectorAll('sup').forEach(s => s.replaceWith({ 2: ' squared ', 3: ' cubed ' }[s.textContent] || ` to the power ${s.textContent} `));
-    clone.querySelectorAll('svg').forEach(s => s.replaceWith(` ${s.getAttribute('aria-label') || ''}. `));
-    speak(clone.innerText);
-  },
+  speak: el => speak(cardText(el)),
+  'focus-read': el => focusRead(cardText(el, true)),
 
   // timer
   't-toggle': () => { timer.intention = $('#t-intent')?.value || timer.intention; timerToggle(); },
@@ -1232,7 +1284,7 @@ const actions = {
     const c = state.decks.find(x => x.id === el.dataset.deck).cards.find(x => x.id === el.dataset.id);
     el.closest('.task').outerHTML = `<form class="row edit-card task" data-deck="${esc(el.dataset.deck)}" data-id="${esc(c.id)}">
       <div class="grow"><input name="front" required value="${esc(c.front)}" aria-label="Front"></div>
-      <div class="grow"><input name="back" required value="${esc(c.back)}" aria-label="Back"></div>
+      <div class="grow"><input name="back" ${Logic.isCloze(c.front) ? '' : 'required'} value="${esc(c.back)}" aria-label="Back"></div>
       ${c.img ? '<label class="muted"><input type="checkbox" name="noimg"> Remove picture</label>' : ''}
       ${state.decks.length > 1 ? `<label>Deck <select name="deck">${opts(state.decks.map(x => [x.id, x.name]), el.dataset.deck)}</select></label>` : ''}
       <button class="btn small" type="submit">Save</button></form>`;
@@ -1329,8 +1381,10 @@ const actions = {
     }
     record(q.subject, q.topic, max ? (got / max) * 100 : 0, 'self');
     trackRedo(q, max ? (got / max) * 100 : 0);
+    q.got = got;
     self.innerHTML = `<div class="card ${got / max >= 0.7 ? 'good-box' : got / max < 0.4 ? 'bad-box' : 'warn-box'}"><b>${got} / ${max}</b> saved to My progress.
       <span class="muted">Compare with the model answer, then try again tomorrow.</span></div>`;
+    if (box.dataset.src === 'mock') mockScored();
   },
   'missed-cards': () => {
     const L = markerUI.last; if (!L) return;
@@ -1611,6 +1665,7 @@ view.addEventListener('submit', async e => {
     const d = readForm(f); state.decks.push({ id: uid(), name: d.name.trim(), subject: d.subject, cards: [] }); save(); render();
   } else if (f.classList.contains('add-card')) {
     const d = Object.fromEntries(new FormData(f));
+    if (!d.back.trim() && !Logic.isCloze(d.front)) { toast('Add the answer on the back, or put the word to hide in {{double curly brackets}}.'); return; }
     const card = { id: uid(), front: d.front.trim(), back: d.back.trim(), box: 1 };
     // shortcut: pictures live in localStorage (~10 MB total), so keep them small; move to files if students add hundreds.
     if (d.img?.size) {
@@ -1625,9 +1680,11 @@ view.addEventListener('submit', async e => {
     const deck = state.decks.find(x => x.id === f.dataset.id);
     const d = Object.fromEntries(new FormData(f));
     try {
-      const r = await askAI(Logic.PROMPTS.flashcards(d.topic, deck.subject, state.settings.level, d.count), { btn });
-      (r.cards || []).forEach(c => deck.cards.push({ id: uid(), front: String(c.front), back: String(c.back), box: 1 })); cardsUI.open = deck.id;
-      save(); render(); toast(`Added ${(r.cards || []).length} cards`);
+      const cloze = d.kind === 'cloze';
+      const r = await askAI(Logic.PROMPTS.flashcards(d.topic, deck.subject, state.settings.level, d.count, cloze), { btn });
+      const cards = (r.cards || []).filter(c => str(c.front) && (cloze ? Logic.isCloze(c.front) : str(c.back)));
+      cards.forEach(c => deck.cards.push({ id: uid(), front: String(c.front), back: cloze ? '' : String(c.back), box: 1 })); cardsUI.open = deck.id;
+      save(); render(); toast(`Added ${cards.length} cards`);
     } catch (err) { toast(err.message); }
   } else if (f.id === 'explain-form') {
     const d = readForm(f);
@@ -1670,17 +1727,7 @@ view.addEventListener('submit', async e => {
       try {
         const list = await askBatches(Logic.batchPlan(d.topic, want - qs.length, 'practice'),
           b => Logic.PROMPTS.practice(b.topic, d.subject, d.level, d.board, b.count, max, d.difficulty, b.focus), btn);
-        const fresh = list.filter(q => str(q.question) && Number(q.marks) > 0).map(q => ({
-          id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), marks: Math.min(Number(q.marks), max),
-          type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
-          question: String(q.question), case_study: str(q.case_study), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
-          answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: (q.mark_scheme || []).map(x => str(x) || String(x)),
-          model_answer: str(q.model_answer), source: 'ai' }));
-        const parts = Logic.topicParts(d.topic);
-        fresh.splice(0, fresh.length, ...fresh.filter(q => Logic.topicMatch(q, parts)));
-        const known = new Set(state.bank.map(q => q.question));
-        state.bank.push(...fresh.filter(q => !known.has(q.question))); save();
-        qs = [...qs, ...fresh];
+        qs = [...qs, ...aiPractice(list, d, max)];
       } catch (err) {
         if (!qs.length) practiceUI.html = aiError(err);
         else toast(`Showing ${qs.length} bank question(s). The AI could not write more: ${err.message}`);
@@ -1699,6 +1746,7 @@ view.addEventListener('input', e => {
 });
 document.querySelector('.side-tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) sideTool(b.id); });
 document.addEventListener('keydown', e => {
+  if (hooks.key.some(f => f(e))) return;
   if (e.key === 'Escape') { $('#help')?.remove(); return; }
   if (e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); sideTool('ruler-btn'); return; }
   if (e.target.id === 'type-ans' && e.key === 'Enter') { e.preventDefault(); actions.flip(); return; }
@@ -1754,9 +1802,4 @@ function showTour() {
   box.querySelector('[data-tour="next"]').focus();
 }
 
-applySettings();
-go('home');
-window.api?.providers().then(p => { settingsUI.providers = p; }).catch(() => {});
-window.api?.onUpdate?.(showUpdate);
-window.api?.updateStatus?.().then(showUpdate).catch(() => {});
-if (!state.toured) showTour();
+// The app starts at the end of features.js, once every page is defined.
