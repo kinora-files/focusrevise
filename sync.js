@@ -22,7 +22,7 @@ function setup({ mainWindow, log }) {
   // Each note is checked here: only plain fields of a sane size reach the app.
   const clean = n => n && typeof n.id === 'string' && n.id.length <= 40 && (n.deleted
     ? { id: n.id, deleted: true, updated: Number(n.updated) || 0 }
-    : { id: n.id, name: String(n.name || 'Note').slice(0, 120), subject: String(n.subject || '').slice(0, 40), text: String(n.text || '').slice(0, 100000), updated: Number(n.updated) || 0 });
+    : { id: n.id, name: String(n.name || 'Note').slice(0, 120), subject: String(n.subject || '').slice(0, 40), text: String(n.text || '').slice(0, 100000), ...(typeof n.html === 'string' && n.html.length <= 4e6 ? { html: n.html } : {}), updated: Number(n.updated) || 0 });
 
   function start() {
     server = http.createServer((req, res) => {
@@ -34,7 +34,7 @@ function setup({ mainWindow, log }) {
       if (req.method === 'GET' && url.pathname === '/fr/ping') { res.writeHead(200, head); res.end(JSON.stringify({ ok: true, app: 'FocusRevise', version: app.getVersion() })); return; }
       if (req.method === 'POST' && url.pathname === '/fr/notes') {
         let body = '';
-        req.on('data', c => { body += c; if (body.length > 20e6) req.destroy(); });
+        req.on('data', c => { body += c; if (body.length > 60e6) req.destroy(); });
         req.on('end', async () => {
           try {
             const notes = (JSON.parse(body).notes || []).slice(0, 5000).map(clean).filter(Boolean);

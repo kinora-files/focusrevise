@@ -20,7 +20,10 @@ body {
   font-family: var(--font); font-size: var(--size); line-height: var(--lh); letter-spacing: var(--ls); word-spacing: 0.12em;
 }
 .sidebar { width: 250px; flex-shrink: 0; background: var(--panel); border-right: 2px solid var(--line); padding: 16px 10px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
-.brand { font-weight: bold; font-size: 1.25em; padding: 6px 12px 16px; color: var(--accent); }
+.brand { font-weight: bold; font-size: 1.25em; padding: 6px 12px 16px 48px; color: var(--accent); }
+/* Menu button: hides the sidebar on a PC; on a phone the sidebar is a slide-out menu, closed by default. */
+.nav-toggle { position: fixed; top: 12px; left: 12px; z-index: 60; width: 40px; height: 40px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); color: var(--text); font-size: 20px; cursor: pointer; line-height: 1; }
+
 .nav { text-align: left; background: none; border: 0; padding: 10px 12px; border-radius: 10px; font: inherit; color: var(--text); cursor: pointer; font-size: 0.95em; }
 .nav:hover { background: var(--accent-soft); }
 .nav.active { background: var(--accent); color: #fff; }
@@ -248,3 +251,22 @@ body.plain-view .card { box-shadow: none; }
 body.wind-down #view, body.wind-down .sidebar { filter: sepia(.25) brightness(.92); }
 .just-start .btn.big { font-size: 1.25em; padding: 12px 22px; }
 .spec-list { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+/* Rich notes editor: pasted pictures and tables. */
+.note-body { min-height: 320px; max-height: 70vh; overflow-y: auto; background: var(--bg); border: 2px solid var(--line); border-radius: 10px; padding: 12px 14px; outline: none; }
+.note-body:focus { border-color: var(--accent); }
+.note-body:empty::before { content: attr(data-ph); color: var(--muted); }
+.note-body img { max-width: 100%; height: auto; border-radius: 6px; display: block; margin: 6px 0; }
+.note-body table { border-collapse: collapse; margin: 8px 0; max-width: 100%; }
+.note-body td, .note-body th { border: 1px solid var(--line); padding: 4px 8px; min-width: 60px; vertical-align: top; }
+.note-tools { gap: 6px; }
+.ask-hit mark { background: var(--warn-soft); color: inherit; border-radius: 3px; padding: 0 2px; }
+/* Menu hidden on a PC, slide-out menu on a phone (last, so it wins over the rules above). */
+body.nav-hide .sidebar { display: none; }
+body.nav-hide main { padding-left: 64px; }
+@media (max-width: 760px) {
+  .sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 50; width: min(82vw, 290px); transform: translateX(-105%); transition: transform .2s; box-shadow: 4px 0 18px rgba(0,0,0,.18); }
+  body.nav-open .sidebar { transform: none; }
+  body.nav-hide .sidebar { display: flex; }
+  main, body.nav-hide main { padding: 64px 14px 60px; }
+  #toast { left: 14px; right: 14px; bottom: 14px; }
+}

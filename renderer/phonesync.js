@@ -38,7 +38,8 @@
     if (!c.host || !c.code || sync.busy || !window.noteMerge) return;
     sync.busy = true;
     try {
-      const notes = [...S.notes.filter(n => n.typed).map(n => ({ id: n.id, name: n.name, subject: n.subject, text: n.text, updated: n.updated || 0 })), ...(S.noteTomb || [])];
+      // shortcut: sends every typed note (pictures too) each time; send only changes if syncing gets slow.
+      const notes = [...window.noteList(), ...(S.noteTomb || [])];
       const host = /:\d+$/.test(c.host) ? c.host : `${c.host}:47821`;
       const r = await fetch(`http://${host}/fr/notes`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Code': c.code }, body: JSON.stringify({ notes }), signal: AbortSignal.timeout(10000) });
       const d = await r.json().catch(() => ({}));

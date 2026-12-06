@@ -55,3 +55,14 @@ const dc = L3.dumpCheck('Osmosis is the diffusion of water across a membrane. Ac
 assert.deepStrictEqual([dc.covered.length, dc.missed.length, dc.score], [1, 1, 50]);
 const mg = L3.mergeNotes([{ id: 'a', text: 'old', updated: 1 }, { id: 'b', text: 'pc', updated: 5 }], [{ id: 'a', text: 'new', updated: 2 }, { id: 'b', deleted: true, updated: 3 }]);
 assert.deepStrictEqual(mg.map(n => n.text || 'del'), ['new', 'pc']);
+const bs = L3.bestSentences('Neurons are cells. Synaptic transmission is sending information between neurons. The gap is the synaptic cleft. Dogs bark.', 'explain synaptic transmission', 2);
+assert.deepStrictEqual(bs, ['Synaptic transmission is sending information between neurons.', 'The gap is the synaptic cleft.']);
+// Every generated maths question: no broken text, and its own answer passes the quick check.
+for (const k of Object.keys(L3.GEN)) for (let s = 1; s < 200; s++) {
+  const q = L3.makeQuestion(k, s * 7919);
+  assert.ok(!/undefined|NaN|Infinity/.test(q.q + q.answer + q.show), `${k}: ${q.q}`);
+  assert.notStrictEqual(L3.quickCheck(q, q.answer), false, `${k}: ${q.answer}`);
+}
+const qi = { kind: 'ineq', values: [-4, 3], inside: true };
+assert.strictEqual(L3.quickCheck(qi, '-4 < x < 3'), true);
+assert.strictEqual(L3.quickCheck(qi, 'x < -4 or x > 3'), false);

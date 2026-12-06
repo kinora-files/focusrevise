@@ -608,6 +608,8 @@ async function dictate(target) {
 }
 function insertText(el, text) {
   if (!text || !document.contains(el)) { toast(text ? 'The text box has gone: open the page again.' : "I couldn't make out any words. Try again."); return; }
+  // Rich notes box (contenteditable): add the words at the end.
+  if (el.isContentEditable) { el.focus(); getSelection().selectAllChildren(el); getSelection().collapseToEnd(); document.execCommand('insertText', false, ` ${text}`); toast('Added. Check it says what you meant.'); return; }
   const s = el.selectionStart ?? el.value.length, end = el.selectionEnd ?? s, before = el.value.slice(0, s);
   el.value = before + (before && !/\s$/.test(before) ? ' ' : '') + text + el.value.slice(end);
   el.dispatchEvent(new Event('input', { bubbles: true }));

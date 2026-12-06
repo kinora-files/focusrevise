@@ -31,7 +31,11 @@ function load(text) {
 const fromSaved = s => ({ ...structuredClone(DEFAULTS), ...s, settings: { ...DEFAULTS.settings, ...s.settings } });
 // Saves are grouped (one write per 0.4 s) and written at once when the app closes.
 function save() {
-  if (!window.api?.store) { localStorage.setItem(KEY, JSON.stringify(state)); return; }
+  if (!window.api?.store) {
+    // shortcut: web/phone keep everything in localStorage (about 5 MB); move to IndexedDB if notes with pictures outgrow it.
+    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+    catch { toast('Storage is full: the last change was NOT saved. Delete some pictures or old notes.'); return false; }
+  }
   clearTimeout(save.t);
   save.t = setTimeout(() => window.api.store.save(JSON.stringify(state)), 400);
 }
@@ -221,7 +225,10 @@ function applySettings() {
   const s = state.settings, r = document.documentElement.style;
   r.setProperty('--font', s.font); r.setProperty('--size', s.size + 'px');
   r.setProperty('--lh', s.lh); r.setProperty('--ls', s.ls + 'em');
-  document.body.className = `tint-${s.tint}${s.reduceMotion ? ' reduce-motion' : ''}`;
+  // Keep other body classes (menu open/hidden, plain view…): swap only the tint and motion ones.
+  const b = document.body.classList;
+  [...b].filter(c => c.startsWith('tint-')).forEach(c => b.remove(c));
+  b.add(`tint-${s.tint}`); b.toggle('reduce-motion', !!s.reduceMotion);
   $('#ruler').hidden = !s.ruler;
   $('#ruler-btn')?.setAttribute('aria-pressed', String(!!s.ruler));
 }
@@ -867,11 +874,39 @@ function studyView() {
       <button class="btn ghost small" data-act="card-type" aria-pressed="${!!state.settings.cardType}">⌨️ Type answers: ${state.settings.cardType ? 'on' : 'off'}</button>
       <div class="grow"></div><button class="btn ghost small" data-act="study-exit">Stop</button></div>`}`;
 }
-// After flipping a typed card: how much of the answer it matched (offline), or the AI's mark if asked for.
-const typedResult = (typed, pct, ai, tip) => typed ? `<div class="typed-res" style="margin-top:12px"><div class="muted">You typed: ${esc(typed)}</div>
-  <p style="margin:6px 0"><b>${pct}%</b> ${ai ? 'AI mark' : 'match with the answer'} ${pct >= 80 ? '✅' : pct >= 40 ? '🟡' : '❌'} · suggested: <b>${tip}</b></p>
-  <span class="bar"><span style="width:${pct}%" class="${pct >= 80 ? 'good' : pct >= 40 ? 'warn' : 'bad'}"></span></span>
-  ${ai?.feedback ? `<p class="muted" style="margin:6px 0 0">${esc(ai.feedback)}</p>` : `<button class="btn ghost small" data-act="card-ai" style="margin-top:6px">🤖 How well do I know it? (AI)</button>`}</div>` : '<div class="muted" style="margin-top:12px">You typed nothing.</div>';
+// After flipping a typed card: the AI marks it by meaning (key points got / missed); the offline word match shows until then.
+const typedResult = (typed, pct, ai, tip) => {
+  if (!typed) return '<div class="muted" style="margin-top:12px">You typed nothing.</div>';
+  const marked = ai && Number.isFinite(ai.score), icon = g => (g === 'yes' ? '✅' : g === 'partly' ? '🟡' : '❌');
+  const list = (title, items) => (items?.length ? `<p style="margin:8px 0 2px"><b>${title}</b></p><ul style="margin:0">${items.join('')}</ul>` : '');
+  const more = marked
+    ? list('Key points in the answer', ai.points?.map(p => `<li>${icon(p.got)} ${esc(p.point)}</li>`)) + list('Why not higher', ai.missed?.map(m => `<li>${esc(m)}</li>`))
+      + (ai.feedback ? `<p class="muted" style="margin:6px 0 0">${esc(ai.feedback)}</p>` : '')
+    : ai?.busy ? '<p class="muted" style="margin:6px 0 0"><span class="spinner"></span>The AI is marking it by meaning…</p>'
+    : `${ai?.error ? `<p class="muted" style="margin:6px 0 0">AI marking failed: ${esc(ai.error)}</p>` : ''}<button class="btn ghost small" data-act="card-ai" style="margin-top:6px">🤖 Mark it by meaning (AI)</button>`;
+  return `<div class="typed-res" style="margin-top:12px;text-align:left"><div class="muted">You typed: ${esc(typed)}</div>
+  <p style="margin:6px 0"><b>${pct}%</b> ${marked ? 'AI mark (by meaning)' : 'word match'} ${pct >= 80 ? '✅' : pct >= 40 ? '🟡' : '❌'} · suggested: <b>${tip}</b></p>
+  <span class="bar"><span style="width:${pct}%" class="${pct >= 80 ? 'good' : pct >= 40 ? 'warn' : 'bad'}"></span></span>${more}</div>`;
+};
+// AI marking of a typed flashcard answer: first works out what the answer is trying to say, then checks each point.
+async function markCard(card) {
+  const [q, a] = cardSides(card), typed = cardsUI.typed.trim();
+  if (!typed) return;
+  cardsUI.ai = { id: card.id, busy: true }; render();
+  try {
+    const r = await askAI([{ role: 'system', content: `You mark a UK GCSE/A-level student's typed flashcard answer.
+Step 1: work out the key idea(s) the correct answer is trying to convey: 1 to 4 short points, the core idea first. Leave out wording that is only padding (e.g. "as a general rule").
+Step 2: for each point decide if the student's answer conveys it: "yes", "partly" or "no". The same meaning in different words counts as yes (e.g. "controls the opposite side" = "contralateral"). Ignore spelling and grammar.
+Step 3: score 0-100 for how well they know the idea and can convey it. Guide: core idea right in their own words, nothing important missing = 85-100; core idea right but a detail missing or slightly vague = 65-85; partly right = 35-65; mostly wrong or missing = 0-35. Wrong claims lose marks. Extra correct detail never loses marks. Be fair, not generous.
+Reply as JSON only: {"points":[{"point":"...","got":"yes|partly|no"}],"score":0-100,"missed":["each thing they missed or got wrong, short and specific; empty if nothing"],"feedback":"one short encouraging sentence"}` },
+      { role: 'user', content: `Card: ${q}\nCorrect answer: ${a}\nStudent typed: ${typed.slice(0, 2000)}` }], { light: true, cache: true });
+    if (cardsUI.ai?.id !== card.id) return;
+    const six = x => (Array.isArray(x) ? x : []).slice(0, 6);
+    cardsUI.ai = { id: card.id, score: Math.max(0, Math.min(100, Math.round(Number(r.score) || 0))), feedback: str(r.feedback || ''),
+      points: six(r.points).map(p => ({ point: str(p?.point || p), got: ['yes', 'partly', 'no'].includes(p?.got) ? p.got : 'no' })), missed: six(r.missed).map(str).filter(Boolean) };
+  } catch (e) { if (cardsUI.ai?.id === card.id) cardsUI.ai = { id: card.id, error: e.message }; }
+  if (cardsUI.queue[0]?.id === card.id && current === 'cards') render();
+}
 // Question and answer sides, swapped when "show the answer side first" is on. Gap cards always show the gap first.
 const cardSides = c => (Logic.isCloze(c.front) ? Logic.clozeSides(c.front, c.back) : state.settings.cardReverse ? [c.back, c.front] : [c.front, c.back]);
 
@@ -1297,6 +1332,9 @@ const actions = {
   flip: () => {
     const t = $('#type-ans'); if (t) cardsUI.typed = t.value;
     cardsUI.flipped = !cardsUI.flipped; render();
+    // Typed an answer: the AI marks it straight away (the word match shows meanwhile, and if the AI is not available).
+    const c = cardsUI.queue[0];
+    if (cardsUI.flipped && c && state.settings.cardType && cardsUI.typed.trim() && cardsUI.ai?.id !== c.id) markCard(c);
   },
   grade: el => {
     const deck = state.decks.find(d => d.id === cardsUI.studying);
@@ -1314,17 +1352,7 @@ const actions = {
     cardsUI.flipped = false; cardsUI.typed = ''; cardsUI.ai = null; logActivity(); render();
   },
   'card-type': () => { state.settings.cardType = !state.settings.cardType; save(); render(); if (state.settings.cardType) $('#type-ans')?.focus(); },
-  'card-ai': async el => {
-    const card = cardsUI.queue[0]; if (!card) return;
-    const [q, a] = cardSides(card);
-    try {
-      const r = await askAI([{ role: 'system', content: 'You mark a UK GCSE/A-level student\'s flashcard answer. Judge the meaning, not the exact words: a correct idea in their own words scores high. Ignore spelling. Be kind and brief (under 25 words of feedback). Reply as JSON: {"score": 0-100 for how well they know and can convey the idea, "feedback": "what was right and what was missing"}' },
-        { role: 'user', content: `Card: ${q}
-Correct answer: ${a}
-Student typed: ${cardsUI.typed.slice(0, 2000)}` }], { btn: el, light: true });
-      cardsUI.ai = { id: card.id, score: Math.max(0, Math.min(100, Math.round(Number(r.score)))), feedback: str(r.feedback || '') }; render();
-    } catch (e) { toast(e.message); }
-  },
+  'card-ai': () => { if (cardsUI.queue[0]) markCard(cardsUI.queue[0]); },
   'card-undo': () => {
     const h = cardsUI.history.pop(); if (!h) return;
     const deck = state.decks.find(d => d.id === cardsUI.studying);
@@ -1615,8 +1643,21 @@ const changeActions = {
 
 // ---------- Event wiring ----------
 document.querySelector('.sidebar').addEventListener('click', e => {
-  const b = e.target.closest('.nav'); if (b) go(b.dataset.view);
+  const b = e.target.closest('.nav'); if (b) { go(b.dataset.view); document.body.classList.remove('nav-open'); }
 });
+// ☰ button: on a phone it slides the menu out (and a tap outside closes it); on a PC it hides the sidebar, remembered.
+{
+  const phone = () => matchMedia('(max-width: 760px)').matches, btn = $('#nav-toggle');
+  const sync = () => btn.setAttribute('aria-expanded', String(phone() ? document.body.classList.contains('nav-open') : !document.body.classList.contains('nav-hide')));
+  if (localStorage.getItem('fr-nav-hide') === '1') document.body.classList.add('nav-hide');
+  btn.addEventListener('click', () => {
+    if (phone()) document.body.classList.toggle('nav-open');
+    else localStorage.setItem('fr-nav-hide', document.body.classList.toggle('nav-hide') ? '1' : '0');
+    sync();
+  });
+  view.addEventListener('pointerdown', () => { if (document.body.classList.contains('nav-open')) { document.body.classList.remove('nav-open'); sync(); } });
+  sync();
+}
 $('#mini-timer').addEventListener('click', () => go('focus'));
 view.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
@@ -1707,7 +1748,9 @@ view.addEventListener('submit', async e => {
     save(); render(); toast('Timings saved');
   } else if (f.classList.contains('deck-edit')) {
     const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.id);
-    deck.name = d.name.trim() || deck.name; deck.subject = d.subject; deck.group = (d.group || '').trim().slice(0, 40); cardsUI.open = deck.id; save(); render(); toast('Deck saved');
+    deck.name = d.name.trim() || deck.name; deck.subject = d.subject; deck.group = (d.group || '').trim().slice(0, 40);
+    // Saved: close the deck's panel and bring the deck back into view (no scrolling back up past every card).
+    cardsUI.open = null; save(); render(); view.querySelector(`[data-deck-drop="${deck.id}"]`)?.scrollIntoView({ block: 'nearest' }); toast('Deck saved');
   } else if (f.classList.contains('edit-card')) {
     const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.deck);
     deck.cards = deck.cards.map(c => {

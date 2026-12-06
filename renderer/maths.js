@@ -11,8 +11,16 @@
   const math = async (op, args) => { const r = await M(op, args); if (!r.ok) throw new Error(r.error || 'The maths checker failed.'); return r.data; };
   const shuffle = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
-  const ui = { tab: 'practice', kind: 'quadratic', q: null, result: '', fn: 'x^2', a: 1, b: 1, c: 0, d: 0, gg: false, der: 0, order: [], pool: [], derDone: '' };
-  const newQ = () => { ui.q = L3.makeQuestion(ui.kind, (Math.random() * 2 ** 31) >>> 0); ui.result = ''; };
+  const ui = { tab: 'practice', kind: 'quadratic', lvl: S.settings.level === 'alevel' ? 'alevel' : 'all', q: null, result: '', fn: 'x^2', a: 1, b: 1, c: 0, d: 0, gg: false, der: 0, order: [], pool: [], derDone: '' };
+  // Topics by level; A-level ones are tagged with their Edexcel Pure chapter (Logic2.PURE has the titles).
+  const LV = { all: () => true, gcse: g => !g.ch && g.level === 'gcse', y1: g => g.ch?.[0] === 1, y2: g => g.ch?.[0] === 2, alevel: g => g.level === 'alevel' };
+  const kindsIn = lvl => Object.entries(L3.GEN).filter(([, g]) => LV[lvl](g)).sort(([, a], [, b]) => (a.ch ? a.ch[0] * 100 + a.ch[1] : 0) - (b.ch ? b.ch[0] * 100 + b.ch[1] : 0));
+  const inLevel = k => LV[ui.lvl](L3.GEN[k]);
+  const chapter = ch => (window.Logic2?.PURE || []).find(([y, c]) => y === ch[0] && c === ch[1])?.[2] || '';
+  const newQ = () => {
+    const pool = kindsIn(ui.lvl).map(([k]) => k), kind = ui.kind === 'mix' ? pool[Math.floor(Math.random() * pool.length)] : ui.kind;
+    ui.q = L3.makeQuestion(kind, (Math.random() * 2 ** 31) >>> 0); ui.result = '';
+  };
 
   // ---------- Graph transformations ----------
   const BASE = [['x^2', 'y = x²'], ['x^3', 'y = x³'], ['sin(x)', 'y = sin x'], ['cos(x)', 'y = cos x'], ['sqrt(x)', 'y = √x'], ['abs(x)', 'y = |x|'], ['exp(x)', 'y = eˣ'], ['1/x', 'y = 1/x']];
@@ -38,11 +46,17 @@
       <div class="row">${t}</div>${{ practice: practiceView, check: checkView, graphs: graphsView, derive: deriveView }[ui.tab]()}`;
   };
   function practiceView() {
-    if (!ui.q || ui.q.type !== ui.kind) newQ();
-    const kinds = Object.entries(L3.GEN).map(([k, g]) => [k, `${g.name} (${g.level === 'alevel' ? 'A-level' : 'GCSE'})`]);
-    const st = S.mathStats;
-    return `<div class="card stack"><div class="row"><label>Topic <select data-act-change="ml" name="kind" style="width:auto">${opts(kinds, ui.kind)}</select></label>
+    if (!ui.q || (ui.kind !== 'mix' && ui.q.type !== ui.kind) || (ui.kind === 'mix' && !inLevel(ui.q.type))) newQ();
+    const st = S.mathStats, list = kindsIn(ui.lvl);
+    // Grouped like the Edexcel books: GCSE, then Pure Year 1 and Year 2 by chapter.
+    const groups = [['gcse', 'GCSE'], [1, 'A-level Year 1 (Edexcel Pure 1)'], [2, 'A-level Year 2 (Edexcel Pure 2)']]
+      .map(([y, label]) => [label, list.filter(([, g]) => (y === 'gcse' ? !g.ch : g.ch?.[0] === y))]).filter(([, l]) => l.length);
+    const label = g => (g.ch ? `Ch ${g.ch[1]} ${chapter(g.ch)}: ${g.name}` : g.name);
+    const sel = `<option value="mix" ${ui.kind === 'mix' ? 'selected' : ''}>🔀 Mixed: any topic below</option>` + groups.map(([gl, l]) => `<optgroup label="${esc(gl)}">${opts(l.map(([k, g]) => [k, label(g)]), ui.kind)}</optgroup>`).join('');
+    return `<div class="card stack"><div class="row"><label>Level <select data-act-change="ml" name="lvl" style="width:auto">${opts([['all', 'Everything'], ['gcse', 'GCSE'], ['y1', 'A-level Year 1'], ['y2', 'A-level Year 2'], ['alevel', 'A-level (both years)']], ui.lvl)}</select></label>
+        <label>Topic <select data-act-change="ml" name="kind" style="width:auto;max-width:100%">${sel}</select></label>
         <button class="btn ghost small" data-act="ml-new">New question</button><span class="muted grow" style="text-align:right">${st.right}/${st.tried} right so far</span></div>
+      ${ui.q.ch ? `<p class="muted" style="margin:0">📘 Edexcel Pure Year ${ui.q.ch[0]}, Chapter ${ui.q.ch[1]}: ${esc(chapter(ui.q.ch))}${ui.kind === 'mix' ? ` · ${esc(ui.q.name)}` : ''}</p>` : ui.kind === 'mix' ? `<p class="muted" style="margin:0">${esc(ui.q.name)} (GCSE)</p>` : ''}
       <p style="font-size:1.25em">${ui.q.q}</p>
       ${M ? `<form id="ml-form" class="row"><div class="grow"><input name="ans" autocomplete="off" placeholder="Your answer, e.g. 3x^2 - 2x + 1   or   x = 2 or x = -5" aria-label="Your answer"></div><button class="btn" type="submit">Check</button></form>
         <p class="muted" style="margin:0">Type powers with ^ (x^2), fractions with / and brackets. Any correct form counts: 2(x+1) and 2x+2 are both right.</p>`
@@ -147,7 +161,9 @@
   changeActions.ml = el => {
     const v = el.type === 'range' ? Number(el.value) : el.value;
     if (el.name === 'der') { ui.der = Number(v); ui.order = []; ui.pool = []; ui.derDone = ''; } else ui[el.name] = v;
-    if (el.name === 'kind') newQ();
+    // New level: keep the topic if it is in that level, else switch to mixed questions from it.
+    if (el.name === 'lvl' && ui.kind !== 'mix' && !inLevel(ui.kind)) ui.kind = 'mix';
+    if (el.name === 'kind' || el.name === 'lvl') newQ();
     render();
   };
   // Warm the checker in the background the first time the lab opens.

@@ -184,12 +184,84 @@
   const noteText = n => (n.typed ? n.text : n.pages.join('\n\n')) || '';
   const touch = n => { n.updated = Date.now(); n.pages = [n.text]; n.chunks = Logic2.chunkPages(n.pages); };
   views.dump = () => views.notes();
+
+  // Typed notes are rich text: pasted tables and pictures stay. Anything pasted or synced in is cleaned first:
+  // only plain formatting tags survive, no attributes except a picture's data: address and table cell spans.
+  const KEEP = new Set('P BR B STRONG I EM U S SUB SUP UL OL LI TABLE THEAD TBODY TFOOT TR TD TH CAPTION H1 H2 H3 H4 DIV SPAN IMG BLOCKQUOTE PRE CODE HR'.split(' '));
+  const DROP = new Set('SCRIPT STYLE IFRAME OBJECT EMBED META LINK TEMPLATE SVG MATH NOSCRIPT TITLE FORM INPUT BUTTON SELECT TEXTAREA VIDEO AUDIO'.split(' '));
+  // A <template> is inert: nothing in it loads or runs while it is cleaned.
+  const parse = html => { const t = document.createElement('template'); t.innerHTML = `<div>${html}</div>`; return t.content.firstChild; };
+  function cleanHtml(html) {
+    const root = parse(html);
+    const walk = el => {
+      for (const c of [...el.children]) {
+        if (DROP.has(c.tagName)) { c.remove(); continue; }
+        walk(c);
+        if (!KEEP.has(c.tagName)) { c.replaceWith(...c.childNodes); continue; }
+        for (const a of [...c.attributes]) {
+          const ok = (c.tagName === 'IMG' && a.name === 'src' && /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(a.value)) || (/^T[DH]$/.test(c.tagName) && /^(colspan|rowspan)$/.test(a.name) && /^\d{1,2}$/.test(a.value));
+          if (!ok) c.removeAttribute(a.name);
+        }
+        if (c.tagName === 'IMG' && !c.hasAttribute('src')) c.remove();
+      }
+    };
+    walk(root);
+    return root.innerHTML;
+  }
+  // Plain text of a rich note (for brain dumps, Ask your notes and search): table rows become "a | b | c" lines.
+  function htmlText(html) {
+    const d = parse(html);
+    d.querySelectorAll('img').forEach(i => i.remove());
+    d.querySelectorAll('tr').forEach(tr => tr.replaceWith(`${[...tr.children].map(td => td.textContent.trim()).join(' | ')}\n`));
+    d.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+    d.querySelectorAll('li').forEach(li => li.prepend('• '));
+    d.querySelectorAll('p,div,li,h1,h2,h3,h4,table,blockquote,pre').forEach(b => b.append('\n'));
+    return d.textContent.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  const textHtml = t => esc(t || '').replace(/\n/g, '<br>');
+  // Pictures are shrunk before they go in, so notes stay small enough to save and sync.
+  async function shrink(file, max = 1100) {
+    const img = await createImageBitmap(file), k = Math.min(1, max / Math.max(img.width, img.height));
+    const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) }), g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.75);
+  }
   const editor = n => `<form id="note-edit" class="card stack" data-id="${esc(n.id)}"><div class="row">
       <div class="grow"><label>Title</label><input name="name" required value="${esc(n.name)}" placeholder="e.g. Elasticity"></div>
       <div><label>Subject</label><select name="subject">${opts(SUBJECTS.map(x => [x, x]), n.subject || S.settings.subject)}</select></div></div>
-    <label>Notes</label><textarea name="text" rows="14" placeholder="Type your notes. Short lines are fine.">${esc(n.text)}</textarea>
-    <div class="row"><button class="btn" type="submit">💾 Save</button><button class="btn ghost small" type="button" data-act="dictate" data-target="#note-edit textarea">🎤 Say it</button>
+    <div class="row note-tools" role="toolbar" aria-label="Formatting">
+      <button class="btn ghost small" type="button" data-act="nfmt" data-c="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button class="btn ghost small" type="button" data-act="nfmt" data-c="insertUnorderedList" title="Bullet list">• List</button>
+      <button class="btn ghost small" type="button" data-act="nfmt" data-c="formatBlock" data-v="h3" title="Heading">H</button>
+      <button class="btn ghost small" type="button" data-act="ntable" title="Add a table">▦ Table</button>
+      <button class="btn ghost small" type="button" data-act="nrow" title="Add a row to the table">+ Row</button>
+      <button class="btn ghost small" type="button" data-act="ncol" title="Add a column to the table">+ Column</button>
+      <label class="btn ghost small" title="Add a picture">🖼️ Picture<input type="file" accept="image/*" id="note-pic" hidden></label>
+      <span class="muted">Paste pictures and tables straight in (Ctrl+V).</span></div>
+    <div id="note-body" class="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Notes" data-ph="Type your notes. Paste screenshots, pictures and tables here too.">${cleanHtml(n.html || textHtml(n.text))}</div>
+    <div class="row"><button class="btn" type="submit">💾 Save</button><button class="btn ghost small" type="button" data-act="dictate" data-target="#note-body">🎤 Say it</button>
       <div class="grow"></div><button class="btn ghost small" type="button" data-act="note-cancel">Cancel</button></div></form>`;
+  const putHtml = h => { $('#note-body')?.focus(); document.execCommand('insertHTML', false, h); };
+  view.addEventListener('paste', async e => {
+    if (!e.target.closest?.('#note-body')) return;
+    const cd = e.clipboardData, files = [...cd.files].filter(f => f.type.startsWith('image/'));
+    const html = cd.getData('text/html') ? cleanHtml(cd.getData('text/html')) : '', plain = cd.getData('text/plain');
+    e.preventDefault();
+    // A screenshot (no text with it) goes in as a picture; a table or formatted text keeps its layout.
+    if (files.length && !parse(html).textContent.trim()) { for (const f of files) putHtml(`<img src="${await shrink(f)}"><br>`); }
+    else if (html) putHtml(html);
+    else document.execCommand('insertText', false, plain);
+  });
+  view.addEventListener('change', async e => {
+    if (e.target.id !== 'note-pic' || !e.target.files[0]) return;
+    putHtml(`<img src="${await shrink(e.target.files[0])}"><br>`); e.target.value = '';
+  });
+  actions.nfmt = el => { $('#note-body')?.focus(); document.execCommand(el.dataset.c, false, el.dataset.v ? `<${el.dataset.v}>` : null); };
+  // Tables: start with 3 x 3; "+ Row" / "+ Column" grow the table the cursor is in.
+  actions.ntable = () => putHtml(`<table>${'<tr><td><br></td><td><br></td><td><br></td></tr>'.repeat(3)}</table><br>`);
+  const cell = () => { const n = getSelection().anchorNode; return (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.('#note-body td, #note-body th'); };
+  actions.nrow = () => { const c = cell(); if (!c) { toast('Click inside a table first.'); return; } const tr = c.parentElement, n = tr.cloneNode(true); n.querySelectorAll('td,th').forEach(x => { x.innerHTML = '<br>'; }); tr.after(n); };
+  actions.ncol = () => { const c = cell(); if (!c) { toast('Click inside a table first.'); return; } const i = [...c.parentElement.children].indexOf(c); c.closest('table').querySelectorAll('tr').forEach(tr => { const td = document.createElement('td'); td.innerHTML = '<br>'; (tr.children[i] || tr.lastElementChild)?.after(td); }); };
   const dumpCard = () => dump.end ? `<div class="card stack" id="dump-card"><div class="row"><h2 class="grow" style="margin:0">🧠 ${esc(dump.topic)}</h2><b id="dump-left"></b></div>
       <p class="muted">Checked against: ${esc(dump.names.join(', '))}. Don't look at them now!</p>
       <textarea id="dump-text" rows="12" placeholder="Everything you remember: key words, facts, examples, diagrams in words…">${esc(dump.text)}</textarea>
@@ -200,12 +272,19 @@
       ${ctxFields()}<div><label>Topic</label><input name="topic" value="${esc(dump.topic)}" placeholder="e.g. Price elasticity of demand (optional if you ticked notes)"></div>
       <button class="btn" type="submit">⏱ Start 5 minutes</button></form>`;
   const dumpResult = () => {
-    const r = dump.result;
+    const r = dump.result, icon = g => (g === 'yes' ? '✅' : g === 'partly' ? '🟡' : '❌');
+    const tally = r.sections ? r.sections.flatMap(s => s.points) : [];
     return `<div class="card"><h2 style="margin-top:0">You remembered ${r.score ?? '?'}% of the key points in your notes</h2>${r.offline ? '<p class="muted">Checked on this device by matching key words (AI was not available).</p>' : ''}
-      <h3>✅ You remembered</h3><ul>${(r.covered || []).map(x => `<li>${esc(str(x))}</li>`).join('') || '<li>Nothing yet: that\'s fine, try again.</li>'}</ul>
-      <h3>❌ You missed</h3><ul>${(r.missed || []).map(x => `<li>${esc(str(x))}</li>`).join('') || '<li>Nothing. Great work!</li>'}</ul>
+      ${r.sections ? `<p class="muted">${tally.filter(p => p.got === 'yes').length} ✅ remembered · ${tally.filter(p => p.got === 'partly').length} 🟡 partly · ${tally.filter(p => p.got === 'no').length} ❌ missed, out of ${tally.length} key points from the whole of your notes.</p>
+        ${r.sections.map(s => `<h3>${esc(s.heading)}</h3><ul class="dump-list">${s.points.map(p => `<li>${icon(p.got)} ${esc(p.point)}</li>`).join('')}</ul>`).join('')}`
+      : `<h3>✅ You remembered</h3><ul>${(r.covered || []).map(x => `<li>${esc(str(x))}</li>`).join('') || '<li>Nothing yet: that\'s fine, try again.</li>'}</ul>
+      <h3>❌ You missed</h3><ul>${(r.missed || []).map(x => `<li>${esc(str(x))}</li>`).join('') || '<li>Nothing. Great work!</li>'}</ul>`}
       ${(r.wrong || []).length ? `<h3>⚠️ Check these (they don't match your notes)</h3><ul>${r.wrong.map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>` : ''}
       <div class="row"><button class="btn ghost" data-act="dump-cards">🃏 Make flashcards for what I missed</button><button class="btn ghost" data-act="dump-again">Try again</button></div></div>`;
+  };
+  const markWords = (text, q) => {
+    const want = new Set(Logic3.keyWords(q));
+    return String(text).split(/(\s+)/).map(w => (want.has(Logic3.keyWords(w)[0]) ? `<mark>${esc(w)}</mark>` : esc(w))).join('');
   };
   views.notes = () => {
     if (notesUI.edit) return `<h1>📒 ${notesUI.edit.name ? 'Edit note' : 'New note'}</h1>${editor(notesUI.edit)}`;
@@ -227,7 +306,12 @@
         <button class="btn" type="submit">Ask</button></div>
         <label><input type="checkbox" name="offline"> Just show the matching parts (no AI)</label></form>` : ''}
     <div id="notes-out">${notesUI.answer ? `<div class="card"><div class="row"><h3 class="grow" style="margin:0">Answer</h3><button class="btn ghost small" data-act="speak">🔊 Read aloud</button></div><p style="white-space:pre-wrap">${esc(notesUI.answer)}</p></div>` : ''}
-      ${notesUI.hits.length ? `<h3>From your notes</h3>${notesUI.hits.map((h, i) => `<details class="card" ${i ? '' : 'open'}><summary>[${i + 1}] ${esc(h.name)}, page ${h.page}</summary><p>${esc(h.text)}</p></details>`).join('')}` : ''}</div>`;
+      ${notesUI.hits.length ? `<h3>From your notes</h3>${notesUI.hits.map((h, i) => {
+        // Just the sentences that answer the question, key words highlighted; the whole passage is one click away.
+        const best = Logic3.bestSentences(h.text, notesUI.q, 3);
+        return `<div class="card ask-hit"><b>[${i + 1}] ${esc(h.name)}, page ${h.page}</b>${best.length ? `<ul style="margin:6px 0">${best.map(s => `<li>${markWords(s, notesUI.q)}</li>`).join('')}</ul>` : ''}
+          <details ${best.length ? '' : 'open'}><summary class="muted">Show the whole part</summary><p>${markWords(h.text, notesUI.q)}</p></details></div>`;
+      }).join('')}` : ''}</div>`;
   };
   setInterval(() => {
     if (!dump.end) return;
@@ -256,17 +340,51 @@
       if (!hits.length) { toast("Your notes don't seem to cover that topic. Tick the notes to use instead."); return; }
       text = hits.map(h => h.text).join('\n'); names = [...new Set(hits.map(h => h.name))];
     }
-    Object.assign(dump, { topic: d.topic.trim() || names.join(', ').slice(0, 80), ctx: d, end: Date.now() + 300000, text: '', result: null, notes: text.slice(0, 14000), names });
+    if (text.length > NOTES_MAX) toast('Those notes are very long: only the first part is checked. Tick fewer notes for a full check.');
+    Object.assign(dump, { topic: d.topic.trim() || names.join(', ').slice(0, 80), ctx: d, end: Date.now() + 300000, text: '', result: null, notes: text.slice(0, NOTES_MAX), names });
+    // The checklist of key points is made while the student writes (and kept, so every try is marked on the same list).
+    dump.points = keyPoints(dump.notes).catch(() => null);
     render(); $('#dump-text')?.focus();
   }
+  const NOTES_MAX = 30000;
+  // Every key point in the notes, section by section, from start to end (not a summary of the main ideas).
+  const keyPoints = async notes => {
+    const r = await askAI([{ role: 'system', content: 'You turn a student\'s revision notes into a checklist of key points. Use ONLY what the notes say.' },
+      { role: 'user', content: `Go through the WHOLE of the notes below, from the first line to the last, section by section. For each section list every key point a student must remember to know it: definitions, facts, each step of a process, causes and effects, examples, numbers, names, and what tables or diagrams show. Do not merge points into a summary and do not skip the end. Each point short (under 20 words), in the notes' own words. Use the notes' headings for sections (or make short ones). About one point per 40 words of notes, between 6 and 45 points.
+Reply as JSON: {"sections":[{"heading":"...","points":["...", "..."]}]}
+
+NOTES:
+"""${notes}"""` }], { cache: true });
+    const sections = (r.sections || []).map(s => ({ heading: str(s.heading) || 'Notes', points: (s.points || []).map(str).filter(Boolean).slice(0, 25) })).filter(s => s.points.length);
+    if (!sections.length) throw new Error('no points');
+    return sections;
+  };
   Object.assign(actions, {
     'dump-check': async el => {
       dump.text = $('#dump-text').value.trim();
       if (dump.text.length < 10) { toast('Write a little more first.'); return; }
       const c = dump.ctx;
       try {
-        dump.result = await askAI([{ role: 'system', content: `You are a strict but kind UK examiner. Use ONLY the student's own notes as the answer key: never add facts that are not in the notes. ${STYLE}` },
-          { role: 'user', content: `Topic: ${dump.topic} (${c.subject}, ${lvl(c.level)}). From the NOTES below, list the 8-12 most important points (each one short, in the notes' own words where possible). Then compare them with the student's brain dump. Reply as JSON: {"covered": [key points they remembered], "missed": [key points from the notes they missed], "wrong": [anything in the brain dump that contradicts the notes, with what the notes say], "score": percent of the key points covered}.\n\nNOTES:\n"""${dump.notes}"""\n\nBRAIN DUMP:\n"""${dump.text.slice(0, 6000)}"""` }], { btn: el });
+        const old = el.innerHTML; el.disabled = true; el.innerHTML = '<span class="spinner"></span>Checking every key point…';
+        let sections;
+        try { sections = (await dump.points) || await keyPoints(dump.notes); } finally { el.disabled = false; el.innerHTML = old; }
+        dump.points = Promise.resolve(sections);
+        const flat = sections.flatMap(s => s.points);
+        const r = await askAI([{ role: 'system', content: `You are a fair UK examiner checking a ${lvl(c.level)} ${c.subject} student's brain dump against a checklist made from their own notes. Judge meaning, not wording: the same idea in other words counts. Ignore spelling.` },
+          { role: 'user', content: `For EACH numbered key point, say whether the brain dump shows the student remembered it: "yes" (the idea is there), "partly" (mentioned but vague or incomplete) or "no". Also list anything in the brain dump that contradicts the key points, with what the notes say.
+Reply as JSON: {"marks":[{"n":1,"got":"yes|partly|no"}, ...one for every point...],"wrong":["..."]}
+
+KEY POINTS:
+${flat.map((p, i) => `${i + 1}. ${p}`).join('\n')}
+
+BRAIN DUMP:
+"""${dump.text.slice(0, 8000)}"""` }], { btn: el });
+        const got = new Map((r.marks || []).map(m => [Number(m.n), ['yes', 'partly', 'no'].includes(m.got) ? m.got : 'no']));
+        let i = 0;
+        const marked = sections.map(s => ({ heading: s.heading, points: s.points.map(p => ({ point: p, got: got.get(++i) || 'no' })) }));
+        const all = marked.flatMap(s => s.points);
+        dump.result = { sections: marked, wrong: (r.wrong || []).map(str).filter(Boolean), missed: all.filter(p => p.got !== 'yes').map(p => p.point),
+          score: Math.round((all.reduce((n, p) => n + (p.got === 'yes' ? 1 : p.got === 'partly' ? 0.5 : 0), 0) / all.length) * 100) };
       } catch (e) {
         dump.result = { ...Logic3.dumpCheck(dump.notes, dump.text), offline: true };
       }
@@ -307,23 +425,39 @@
     'note-sel': el => { if (el.checked) notesUI.sel.add(el.dataset.id); else notesUI.sel.delete(el.dataset.id); render(); },
     'note-filter': el => { notesUI.filter = el.value; render(); },
   });
-  view.addEventListener('input', e => { if (e.target.id === 'dump-text') dump.text = e.target.value; });
+  view.addEventListener('input', e => {
+    if (e.target.id === 'dump-text') dump.text = e.target.value;
+    // Keep what is being typed in the note editor, so a re-render (timer, sync) doesn't lose it.
+    if (notesUI.edit && e.target.id === 'note-body') notesUI.edit.html = e.target.innerHTML;
+    if (notesUI.edit && e.target.closest?.('#note-edit') && ['name', 'subject'].includes(e.target.name)) notesUI.edit[e.target.name] = e.target.value;
+  });
   view.addEventListener('submit', e => {
     if (e.target.id !== 'note-edit') return;
     e.preventDefault(); e.stopImmediatePropagation();
-    const d = Object.fromEntries(new FormData(e.target)), n = { ...notesUI.edit, name: d.name.trim().slice(0, 120), subject: d.subject, text: d.text.slice(0, 100000), typed: true };
+    const d = Object.fromEntries(new FormData(e.target)), html = cleanHtml($('#note-body').innerHTML);
+    if (html.length > 4e6) { toast('This note is too big (too many pictures). Split it into two notes.'); return; }
+    const n = { ...notesUI.edit, name: d.name.trim().slice(0, 120), subject: d.subject, html, text: htmlText(html).slice(0, 100000), typed: true };
     delete n.isNew; touch(n);
+    const before = S.notes;
     S.notes = S.notes.some(x => x.id === n.id) ? S.notes.map(x => (x.id === n.id ? n : x)) : [n, ...S.notes];
-    notesUI.edit = null; save(); render(); toast('Note saved.'); window.noteSync?.();
+    if (save() === false) { S.notes = before; return; } // phone storage full: keep the editor open, nothing lost yet
+    notesUI.edit = null; render(); toast('Note saved.'); window.noteSync?.();
   }, true);
+  // The typed notes as they travel between phone and PC (rich text in html, plain text for older app versions).
+  window.noteList = () => S.notes.filter(n => n.typed).map(n => ({ id: n.id, name: n.name, subject: n.subject, text: n.text, html: n.html, updated: n.updated || 0 }));
   // Notes typed on the phone arrive here (see sync in desk.js / the phone app).
   window.noteMerge = incoming => {
-    const typed = S.notes.filter(n => n.typed).map(n => ({ id: n.id, name: n.name, subject: n.subject, text: n.text, updated: n.updated || 0 }));
+    const typed = window.noteList();
     const merged = Logic3.mergeNotes([...typed, ...S.noteTomb], incoming);
     const live = merged.filter(n => !n.deleted), dead = merged.filter(n => n.deleted);
     const files = S.notes.filter(n => !n.typed && !dead.some(t => t.id === n.id));
     const byId = new Map(S.notes.map(n => [n.id, n]));
-    S.notes = [...live.map(n => { const o = byId.get(n.id); if (o && o.updated === n.updated) return o; const x = { ...n, typed: true }; x.pages = [x.text]; x.chunks = Logic2.chunkPages(x.pages); return x; }), ...files];
+    S.notes = [...live.map(n => {
+      const o = byId.get(n.id); if (o && o.updated === n.updated) return o;
+      // From the other device: clean its formatting again here, never trust it.
+      const x = { ...n, typed: true }; if (x.html) { x.html = cleanHtml(x.html); x.text = htmlText(x.html); } else delete x.html;
+      x.pages = [x.text]; x.chunks = Logic2.chunkPages(x.pages); return x;
+    }), ...files];
     S.noteTomb = dead.slice(-500);
     save(); if (current === 'notes' && !notesUI.edit) render();
     return merged;
@@ -340,7 +474,7 @@
       if (!notesUI.hits.length) { notesUI.answer = "I couldn't find that in your notes. Try other words, or use Explain a topic."; render(); return; }
       if (!d.offline) {
         try {
-          notesUI.answer = String(await askAI([{ role: 'system', content: `Answer ONLY from the student's notes below. ${STYLE} After each fact put the source number like [1]. If the notes don't say, write "Your notes don't cover this."` },
+          notesUI.answer = String(await askAI([{ role: 'system', content: `Answer ONLY from the student's notes below. Skim them and pick out only the facts that answer the question; leave out everything else. Answer in short bullet points, in a logical order (e.g. the steps of a process in sequence). ${STYLE} After each fact put the source number like [1]. If the notes don't say, write "Your notes don't cover this."` },
             { role: 'user', content: `Question: ${notesUI.q}\n\nNotes:\n${notesUI.hits.map((h, i) => `[${i + 1}] (${h.name}, page ${h.page}) ${h.text}`).join('\n\n')}` }], { json: false, btn, cache: true })).replace(/\\\(|\\\)/g, '');
         } catch (err) { notesUI.answer = null; render(); $('#notes-out').insertAdjacentHTML('afterbegin', aiError(err)); return; }
       }

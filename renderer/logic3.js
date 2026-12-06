@@ -214,7 +214,149 @@
       return { q: `Find the gradient of \\(y = ${f}\\) at \\(x = ${x0}\\).`, kind: 'number', value: 3 * a * x0 * x0 + b, tol: 1e-9, answer: String(3 * a * x0 * x0 + b), show: `\\(${3 * a * x0 * x0 + b}\\)` };
     } },
   };
-  function makeQuestion(kind, seed) { const g = GEN[kind]; const q = g.make(rng(seed)); return { ...q, type: kind, name: g.name, level: g.level, seed }; }
+  // v1.8: more topics. A-level ones carry their Edexcel Pure chapter: ch [year, chapter] (see Logic2.PURE).
+  const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
+  const sf3 = v => { const p = 10 ** (Math.floor(Math.log10(Math.abs(v))) - 2); return { value: Math.round(v / p) * p, tol: p * 0.51, s: (Math.round(v / p) * p).toPrecision(3) }; };
+  const ngcd = (a, b) => (b ? ngcd(b, a % b) : Math.abs(a));
+  const frac = (p, q) => { const g = ngcd(p, q) * Math.sign(q); return q / g === 1 ? String(p / g) : `${p / g}/${q / g}`; };
+  const texFrac = (p, q) => { const g = ngcd(p, q) * Math.sign(q), a = p / g, b = q / g; return b === 1 ? String(a) : `${a < 0 ? '-' : ''}\\frac{${Math.abs(a)}}{${b}}`; };
+  const TRIPLES = [[3, 4, 5], [5, 12, 13], [6, 8, 10], [8, 15, 17], [7, 24, 25], [9, 12, 15]];
+  const choose = (n, k) => { let v = 1; for (let i = 1; i <= k; i++) v = (v * (n - k + i)) / i; return v; };
+  Object.assign(GEN, {
+    linear: { name: 'Solve a linear equation', level: 'gcse', make(r) {
+      const x = ri(r, -9, 9), a = ri(r, 2, 9), c = ri(r, 1, 9, [a]), b = ri(r, -12, 12), d = (a - c) * x + b;
+      return { q: `Solve \\(${poly([[a, 1], [b, 0]])} = ${poly([[c, 1], [d, 0]])}\\).`, kind: 'number', value: x, answer: `x = ${x}`, show: `\\(x = ${x}\\)` };
+    } },
+    pythag: { name: "Pythagoras' theorem", level: 'gcse', make(r) {
+      const [a, b, c] = pick(r, TRIPLES), k = ri(r, 1, 3);
+      return { q: `A right-angled triangle has shorter sides ${a * k} cm and ${b * k} cm. Find the hypotenuse.`, kind: 'number', value: c * k, answer: `${c * k} cm`, show: `${c * k} cm` };
+    } },
+    surd: { name: 'Simplify surds', level: 'alevel', ch: [1, 1], make(r) {
+      const a = ri(r, 2, 7), b = pick(r, [2, 3, 5, 6, 7]);
+      return { q: `Simplify \\(\\sqrt{${a * a * b}}\\). (Type √ as sqrt, e.g. 3sqrt(2).)`, kind: 'expr', reject: `(sqrt|√)\\s*\\(?\\s*${a * a * b}\\b`, answer: `${a}sqrt(${b})`, show: `\\(${a}\\sqrt{${b}}\\)` };
+    } },
+    rationalise: { name: 'Rationalise the denominator', level: 'alevel', ch: [1, 1], make(r) {
+      const b = pick(r, [2, 3, 5, 6, 7]), a = ri(r, 1, 6) * pick(r, [1, b]);
+      return { q: `Rationalise the denominator: \\(\\dfrac{${a}}{\\sqrt{${b}}}\\).`, kind: 'expr', reject: '/\\s*\\(?\\s*(sqrt|√)', answer: `${a}sqrt(${b})/${b}`, show: `\\(${a % b ? `\\frac{${a}\\sqrt{${b}}}{${b}}` : `${a / b === 1 ? '' : a / b}\\sqrt{${b}}`}\\)` };
+    } },
+    discriminant: { name: 'The discriminant', level: 'alevel', ch: [1, 2], make(r) {
+      const a = ri(r, 1, 5), b = ri(r, -9, 9, [0]), c = ri(r, -9, 9, [0]), D = b * b - 4 * a * c;
+      return { q: `Find the discriminant of \\(${poly([[a, 2], [b, 1], [c, 0]])}\\). How many real roots does it have?`, kind: 'number', value: D, answer: `${D} (${D > 0 ? 'two real roots' : D ? 'no real roots' : 'one repeated root'})`, show: `\\(b^2 - 4ac = ${D}\\): ${D > 0 ? 'two real roots' : D ? 'no real roots' : 'one repeated root'}` };
+    } },
+    qineq: { name: 'Quadratic inequalities', level: 'alevel', ch: [1, 3], make(r) {
+      const p = ri(r, -7, 6), q = ri(r, p + 1, 8), inside = r() < 0.5;
+      return { q: `Solve \\(${poly([[1, 2], [-(p + q), 1], [p * q, 0]])} ${inside ? '<' : '>'} 0\\). (e.g. type "2 < x < 5" or "x < 2 or x > 5")`, kind: 'ineq', values: [p, q], inside,
+        answer: inside ? `${p} < x < ${q}` : `x < ${p} or x > ${q}`, show: inside ? `\\(${p} < x < ${q}\\)` : `\\(x < ${p}\\) or \\(x > ${q}\\)` };
+    } },
+    perp: { name: 'Perpendicular gradients', level: 'alevel', ch: [1, 5], make(r) {
+      const p = ri(r, -5, 5, [0]), q = ri(r, 1, 4), c = ri(r, -9, 9);
+      return { q: `Line \\(L\\) has equation \\(y = ${texFrac(p, q).replace(/^(-?)1$/, '$1')}x ${c < 0 ? '-' : '+'} ${Math.abs(c)}\\). Find the gradient of a line perpendicular to \\(L\\).`, kind: 'number', value: -q / p, answer: frac(-q, p), show: `\\(${texFrac(-q, p)}\\)` };
+    } },
+    distance: { name: 'Distance between two points', level: 'alevel', ch: [1, 5], make(r) {
+      const [a, b, c] = pick(r, TRIPLES), x1 = ri(r, -6, 6), y1 = ri(r, -6, 6), sx = pick(r, [1, -1]), sy = pick(r, [1, -1]);
+      return { q: `Find the distance between \\((${x1}, ${y1})\\) and \\((${x1 + sx * a}, ${y1 + sy * b})\\).`, kind: 'number', value: c, answer: String(c), show: `\\(${c}\\)` };
+    } },
+    circle: { name: 'Circles: radius from the equation', level: 'alevel', ch: [1, 6], make(r) {
+      const a = ri(r, -6, 6, [0]), b = ri(r, -6, 6), rad = ri(r, 2, 9), k = a * a + b * b - rad * rad;
+      return { q: `A circle has equation \\(x^2 + y^2${term(-2 * a, 1)}${term(-2 * b, 1, 'y')}${term(k, 0)} = 0\\). Find its radius. (Hint: complete the square.)`, kind: 'number', value: rad, answer: `${rad} (centre (${a}, ${b}))`, show: `radius \\(${rad}\\), centre \\((${a}, ${b})\\)` };
+    } },
+    remainder: { name: 'Remainder and factor theorem', level: 'alevel', ch: [1, 7], make(r) {
+      const p = ri(r, -6, 6), q = ri(r, -9, 9), s = ri(r, -9, 9), a = ri(r, -3, 3, [0]), f = a ** 3 + p * a * a + q * a + s;
+      return { q: `Find the remainder when \\(f(x) = ${poly([[1, 3], [p, 2], [q, 1], [s, 0]])}\\) is divided by \\((x ${a < 0 ? '+' : '-'} ${Math.abs(a)})\\).`, kind: 'number', value: f, answer: String(f), show: `\\(f(${a}) = ${f}\\)${f ? '' : ', so it is a factor'}` };
+    } },
+    binomial: { name: 'Binomial expansion: a coefficient', level: 'alevel', ch: [1, 8], make(r) {
+      const n = ri(r, 4, 7), a = ri(r, 1, 3), b = ri(r, -3, 3, [0]), k = ri(r, 2, 3), v = choose(n, k) * a ** (n - k) * b ** k;
+      return { q: `Find the coefficient of \\(x^{${k}}\\) in the expansion of \\((${a} ${b < 0 ? '-' : '+'} ${Math.abs(b) === 1 ? '' : Math.abs(b)}x)^{${n}}\\).`, kind: 'number', value: v, answer: String(v), show: `\\(\\binom{${n}}{${k}} \\times ${a}^{${n - k}} \\times (${b})^{${k}} = ${v}\\)` };
+    } },
+    cosrule: { name: 'The cosine rule', level: 'alevel', ch: [1, 9], make(r) {
+      const b = ri(r, 4, 15), c = ri(r, 4, 15), A = ri(r, 6, 24) * 5, v = sf3(Math.sqrt(b * b + c * c - 2 * b * c * Math.cos((A * Math.PI) / 180)));
+      return { q: `In triangle ABC, AB = ${c} cm, AC = ${b} cm and angle A = ${A}°. Find BC to 3 significant figures.`, kind: 'number', value: v.value, tol: v.tol, answer: `${v.s} cm`, show: `${v.s} cm` };
+    } },
+    trigeq: { name: 'Trig equations (0° to 360°)', level: 'alevel', ch: [1, 10], make(r) {
+      const [f, k, xs] = pick(r, [['sin', '\\frac{1}{2}', [30, 150]], ['sin', '-\\frac{1}{2}', [210, 330]], ['cos', '\\frac{1}{2}', [60, 300]], ['cos', '-\\frac{1}{2}', [120, 240]],
+        ['tan', '1', [45, 225]], ['tan', '-1', [135, 315]], ['sin', '\\frac{\\sqrt{3}}{2}', [60, 120]], ['cos', '\\frac{\\sqrt{3}}{2}', [30, 330]], ['tan', '\\sqrt{3}', [60, 240]], ['sin', '-\\frac{\\sqrt{2}}{2}', [225, 315]]]);
+      return { q: `Solve \\(\\${f} x = ${k}\\) for \\(0° \\le x < 360°\\).`, kind: 'set', values: xs, answer: `x = ${xs[0]}° or x = ${xs[1]}°`, show: `\\(x = ${xs[0]}°\\) or \\(x = ${xs[1]}°\\)` };
+    } },
+    vecmag: { name: 'Magnitude of a vector', level: 'alevel', ch: [1, 11], make(r) {
+      const [a, b, c] = pick(r, TRIPLES), sa = pick(r, [1, -1]), sb = pick(r, [1, -1]);
+      return { q: `Find \\(|${sa * a}\\mathbf{i} ${sb < 0 ? '-' : '+'} ${b}\\mathbf{j}|\\).`, kind: 'number', value: c, answer: String(c), show: `\\(\\sqrt{${a}^2 + ${b}^2} = ${c}\\)` };
+    } },
+    stationary: { name: 'Stationary points', level: 'alevel', ch: [1, 12], make(r) {
+      const p = ri(r, -4, 3), q = ri(r, p + 1, 5), c = ri(r, -9, 9);
+      return { q: `Find the x-coordinates of the stationary points of \\(y = ${poly([[2, 3], [-3 * (p + q), 2], [6 * p * q, 1], [c, 0]])}\\).`, kind: 'set', values: [p, q], answer: `x = ${p} or x = ${q}`, show: `\\(\\frac{dy}{dx} = 6(x ${p < 0 ? '+' : '-'} ${Math.abs(p)})(x ${q < 0 ? '+' : '-'} ${Math.abs(q)}) = 0\\): \\(x = ${p}\\) or \\(x = ${q}\\)` };
+    } },
+    definite: { name: 'Definite integrals', level: 'alevel', ch: [1, 13], make(r) {
+      const k = ri(r, 1, 3) * 3, m = ri(r, -6, 6, [0]), a = ri(r, -2, 1), b = ri(r, a + 1, 4), v = (k * (b ** 3 - a ** 3)) / 3 + m * (b - a);
+      return { q: `Evaluate \\(\\displaystyle\\int_{${a}}^{${b}} (${poly([[k, 2], [m, 0]])})\\,dx\\).`, kind: 'number', value: v, answer: String(v), show: `\\(${v}\\)` };
+    } },
+    expeq: { name: 'Exponential equations', level: 'alevel', ch: [1, 14], make(r) {
+      const a = ri(r, 2, 7), b = ri(r, 10, 90, [16, 25, 27, 32, 36, 49, 64, 81]), v = sf3(Math.log(b) / Math.log(a));
+      return { q: `Solve \\(${a}^x = ${b}\\), giving \\(x\\) to 3 significant figures.`, kind: 'number', value: v.value, tol: v.tol, answer: v.s, show: `\\(x = \\frac{\\ln ${b}}{\\ln ${a}} = ${v.s}\\)` };
+    } },
+    loglaws: { name: 'Laws of logarithms', level: 'alevel', ch: [1, 14], make(r) {
+      const a = pick(r, [2, 3, 5]), m = ri(r, 1, 3), n = ri(r, 1, 3), t = pick(r, [3, 6, 7].filter(x => x % a)), v = m + n;
+      return { q: `Find the exact value of \\(\\log_{${a}} ${t * a ** m} + \\log_{${a}} ${a ** n} - \\log_{${a}} ${t}\\).`, kind: 'number', value: v, answer: String(v), show: `\\(\\log_{${a}} ${a ** v} = ${v}\\)` };
+    } },
+    composite: { name: 'Composite functions', level: 'alevel', ch: [2, 2], make(r) {
+      const a = ri(r, 2, 5), b = ri(r, -6, 6, [0]), c = ri(r, -5, 5), k = ri(r, -3, 3), v = a * (k * k + c) + b;
+      return { q: `\\(f(x) = ${poly([[a, 1], [b, 0]])}\\) and \\(g(x) = ${poly([[1, 2], [c, 0]])}\\). Find \\(fg(${k})\\).`, kind: 'number', value: v, answer: String(v), show: `\\(g(${k}) = ${k * k + c}\\), so \\(fg(${k}) = ${v}\\)` };
+    } },
+    inverse: { name: 'Inverse functions', level: 'alevel', ch: [2, 2], make(r) {
+      const a = ri(r, 2, 6), b = ri(r, -9, 9, [0]);
+      return { q: `\\(f(x) = ${poly([[a, 1], [b, 0]])}\\). Find \\(f^{-1}(x)\\).`, kind: 'expr', answer: `(x ${b < 0 ? '+' : '-'} ${Math.abs(b)})/${a}`, show: `\\(f^{-1}(x) = \\frac{x ${b < 0 ? '+' : '-'} ${Math.abs(b)}}{${a}}\\)` };
+    } },
+    arith: { name: 'Arithmetic series', level: 'alevel', ch: [2, 3], make(r) {
+      const a = ri(r, -10, 20), d = ri(r, -4, 7, [0]), n = ri(r, 8, 30), v = (n / 2) * (2 * a + (n - 1) * d);
+      return { q: `An arithmetic series has first term ${a} and common difference ${d}. Find the sum of the first ${n} terms.`, kind: 'number', value: v, answer: String(v), show: `\\(S_{${n}} = \\frac{${n}}{2}(2(${a}) + ${n - 1}(${d})) = ${v}\\)` };
+    } },
+    geoinf: { name: 'Geometric sum to infinity', level: 'alevel', ch: [2, 3], make(r) {
+      const [p, q] = pick(r, [[1, 2], [-1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [-1, 3]]), a = ri(r, 1, 12) * q * (q - p);
+      return { q: `A geometric series has first term ${a} and common ratio \\(${texFrac(p, q)}\\). Find the sum to infinity.`, kind: 'number', value: (a * q) / (q - p), tol: 1e-6, answer: frac(a * q, q - p), show: `\\(\\frac{a}{1 - r} = ${texFrac(a * q, q - p)}\\)` };
+    } },
+    radians: { name: 'Degrees to radians', level: 'alevel', ch: [2, 5], make(r) {
+      const deg = pick(r, [30, 45, 60, 90, 120, 135, 150, 210, 225, 240, 270, 300, 315, 330]), g = ngcd(deg, 180);
+      return { q: `Convert ${deg}° to radians, in terms of \\(\\pi\\). (Type π as pi.)`, kind: 'expr', answer: `${deg / g}*pi/${180 / g}`, show: `\\(${deg / g === 1 ? '' : deg / g}\\pi${180 / g === 1 ? '' : `/${180 / g}`}\\)` };
+    } },
+    arc: { name: 'Arc length and sector area', level: 'alevel', ch: [2, 5], make(r) {
+      const rad = ri(r, 3, 12), th = ri(r, 3, 25) / 10, area = r() < 0.5, v = sf3(area ? 0.5 * rad * rad * th : rad * th);
+      return { q: `A sector has radius ${rad} cm and angle ${th} radians. Find its ${area ? 'area' : 'arc length'} to 3 significant figures.`, kind: 'number', value: v.value, tol: v.tol, answer: `${v.s} ${area ? 'cm²' : 'cm'}`, show: `\\(${area ? `\\frac12 r^2\\theta` : 'r\\theta'} = ${v.s}\\)` };
+    } },
+    rform: { name: 'R sin(x + α): find R', level: 'alevel', ch: [2, 7], make(r) {
+      const [a, b, c] = pick(r, TRIPLES);
+      return { q: `Write \\(${a}\\sin x + ${b}\\cos x\\) in the form \\(R\\sin(x + \\alpha)\\). Find \\(R\\).`, kind: 'number', value: c, answer: String(c), show: `\\(R = \\sqrt{${a}^2 + ${b}^2} = ${c}\\)` };
+    } },
+    param: { name: 'Parametric differentiation', level: 'alevel', ch: [2, 8], make(r) {
+      const p = ri(r, -5, 5), q = ri(r, -6, 6), t0 = ri(r, -3, 3, [0]);
+      return { q: `A curve has \\(x = t^2 ${p < 0 ? '-' : '+'} ${Math.abs(p)}\\), \\(y = ${poly([[1, 3], [q, 1]], 't')}\\). Find \\(\\frac{dy}{dx}\\) when \\(t = ${t0}\\).`, kind: 'number', value: (3 * t0 * t0 + q) / (2 * t0), tol: 1e-6, answer: frac(3 * t0 * t0 + q, 2 * t0), show: `\\(\\frac{3t^2${term(q, 0)}}{2t} = ${texFrac(3 * t0 * t0 + q, 2 * t0)}\\)` };
+    } },
+    chain: { name: 'Chain rule', level: 'alevel', ch: [2, 9], make(r) {
+      const a = ri(r, 2, 5), b = ri(r, -7, 7, [0]), n = ri(r, 3, 6), lin = poly([[a, 1], [b, 0]]);
+      return { q: `Differentiate \\(y = (${lin})^{${n}}\\).`, kind: 'expr', answer: `${n * a}(${lin})^(${n - 1})`, show: `\\(${n * a}(${lin})^{${n - 1}}\\)` };
+    } },
+    explog: { name: 'Differentiate eˣ, ln x, sin, cos', level: 'alevel', ch: [2, 9], make(r) {
+      const k = ri(r, 2, 6), a = ri(r, 2, 5), which = ri(r, 0, 3);
+      const Q = [`${a}e^{${k}x}`, `\\ln(${k}x)`, `${a}\\sin(${k}x)`, `${a}\\cos(${k}x)`][which];
+      const A = [`${a * k}e^(${k}x)`, '1/x', `${a * k}cos(${k}x)`, `-${a * k}sin(${k}x)`][which];
+      const T = [`${a * k}e^{${k}x}`, '\\frac{1}{x}', `${a * k}\\cos(${k}x)`, `-${a * k}\\sin(${k}x)`][which];
+      return { q: `Differentiate \\(y = ${Q}\\) with respect to \\(x\\).`, kind: 'expr', answer: A, show: `\\(\\frac{dy}{dx} = ${T}\\)` };
+    } },
+    newton: { name: 'Newton-Raphson', level: 'alevel', ch: [2, 10], make(r) {
+      const p = ri(r, 1, 6), q = ri(r, 2, 15), x0 = ri(r, 1, 3), f = x0 ** 3 + p * x0 - q, d = 3 * x0 * x0 + p, x1 = x0 - f / d, v = Math.round(x1 * 1e4) / 1e4;
+      return { q: `\\(f(x) = x^3 + ${p}x - ${q}\\). Taking \\(x_0 = ${x0}\\), use one step of the Newton-Raphson method to find \\(x_1\\) to 4 decimal places.`, kind: 'number', value: v, tol: 0.00006, answer: v.toFixed(4), show: `\\(x_1 = ${x0} - \\frac{${f}}{${d}} = ${v.toFixed(4)}\\)` };
+    } },
+    intexp: { name: 'Integrate eˣ, sin, cos', level: 'alevel', ch: [2, 11], make(r) {
+      const k = ri(r, 2, 5), a = ri(r, 1, 4) * k, which = ri(r, 0, 2);
+      const I = [`${a}e^(${k}x)`, `${a}cos(${k}x)`, `${a}sin(${k}x)`][which], T = [`${a}e^{${k}x}`, `${a}\\cos ${k}x`, `${a}\\sin ${k}x`][which];
+      const F = [`${a / k}e^{${k}x}`, `${a / k}\\sin ${k}x`, `-${a / k}\\cos ${k}x`][which];
+      return { q: `Find \\(\\int ${T}\\,dx\\).`, kind: 'antideriv', integrand: I, answer: `${[`${a / k}e^(${k}x)`, `${a / k}sin(${k}x)`, `-${a / k}cos(${k}x)`][which]} + c`, show: `\\(${F} + c\\)` };
+    } },
+    vec3: { name: '3D vectors: magnitude', level: 'alevel', ch: [2, 12], make(r) {
+      const [a, b, c, m] = pick(r, [[2, 3, 6, 7], [1, 4, 8, 9], [2, 6, 9, 11], [4, 4, 7, 9], [6, 6, 7, 11], [2, 10, 11, 15], [1, 2, 2, 3]]);
+      return { q: `Find the magnitude of \\(${a}\\mathbf{i} - ${b}\\mathbf{j} + ${c}\\mathbf{k}\\).`, kind: 'number', value: m, answer: String(m), show: `\\(\\sqrt{${a}^2 + ${b}^2 + ${c}^2} = ${m}\\)` };
+    } },
+  });
+  Object.assign(GEN.diff, { ch: [1, 12] }); Object.assign(GEN.gradient, { ch: [1, 12] }); Object.assign(GEN.integrate, { ch: [1, 13] });
+  function makeQuestion(kind, seed) { const g = GEN[kind]; const q = g.make(rng(seed)); return { ...q, type: kind, name: g.name, level: g.level, ch: g.ch, seed }; }
   // Numbers from answers like "x = 2 or x = -3", "2, -3", "-3 and 2".
   const numbersIn = s => (String(s).replace(/[−–]/g, '-').match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || []).map(t => (t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t)));
   // Checks that don't need the algebra engine. Returns true/false, or null when the algebra engine must decide.
@@ -226,6 +368,12 @@
       const x = s.match(/x=(-?\d+(?:\.\d+)?)/), y = s.match(/y=(-?\d+(?:\.\d+)?)/);
       return !!(x && y && Number(x[1]) === q.values.x && Number(y[1]) === q.values.y);
     }
+    if (q.kind === 'ineq') {
+      // Right numbers, and the right shape: one region between them, or two outside ("or", a comma or ∪).
+      const ns = numbersIn(answer).sort((a, b) => a - b), two = /\bor\b|,|∪/i.test(answer);
+      return ns.length === 2 && ns[0] === q.values[0] && ns[1] === q.values[1] && two !== q.inside;
+    }
+    if (q.reject && new RegExp(q.reject, 'i').test(String(answer))) return false;
     if (q.mustHave && !String(answer).includes(q.mustHave)) return false;
     return null;
   }
@@ -233,7 +381,7 @@
   function toSympy(s) {
     let t = String(s || '').replace(/\\\(|\\\)|\$/g, '').replace(/\\left|\\right/g, '').replace(/[−–]/g, '-').replace(/×|\\times|\\cdot/g, '*').replace(/÷/g, '/');
     for (let i = 0; i < 5; i++) t = t.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '(($1)/($2))').replace(/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)');
-    t = t.replace(/²/g, '^2').replace(/³/g, '^3').replace(/\\pi|π/g, 'pi').replace(/\\ln/g, 'ln').replace(/\\(sin|cos|tan|log)/g, '$1')
+    t = t.replace(/√\s*(\d+|[a-z]|\([^()]*\))/gi, 'sqrt($1)').replace(/°/g, '').replace(/²/g, '^2').replace(/³/g, '^3').replace(/\\pi|π/g, 'pi').replace(/\\ln/g, 'ln').replace(/\\(sin|cos|tan|log)/g, '$1')
       .replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\,|\\ |\\;/g, ' ').replace(/^\s*(dy\/dx|f'\(x\)|y'|y)\s*=\s*/i, '').replace(/\+\s*c\s*$/i, '+ c');
     return t.trim();
   }
@@ -337,6 +485,14 @@
     for (const s of sents.filter(x => pick.includes(x))) (answerScore(dump, s) >= 50 ? covered : missed).push(s);
     return { covered, missed, wrong: [], score: pick.length ? Math.round((covered.length / pick.length) * 100) : 0 };
   }
+  // Ask your notes: the few sentences of a passage that answer the question (by key words), in their original order.
+  function bestSentences(text, q, n = 3) {
+    const want = [...new Set(keyWords(q))];
+    const sents = String(text).split(/(?<=[.!?:])\s+|\n+/).map(s => s.trim()).filter(Boolean);
+    if (!want.length) return sents.slice(0, n);
+    const scored = sents.map((s, i) => { const w = keyWords(s); return { s, i, hit: want.filter(x => w.some(g => near(g, x))).length }; });
+    return scored.filter(x => x.hit).sort((a, b) => b.hit - a.hit || a.i - b.i).slice(0, n).sort((a, b) => a.i - b.i).map(x => x.s);
+  }
   // Notes sync: newest edit of each note wins; deleted notes travel as { id, deleted: true, updated }.
   function mergeNotes(a, b) {
     const m = new Map();
@@ -344,7 +500,7 @@
     return [...m.values()];
   }
 
-  const api = { answerScore, dumpCheck, mergeNotes, keyWords, atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
+  const api = { answerScore, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);
