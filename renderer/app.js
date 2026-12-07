@@ -539,21 +539,14 @@ const views = {
   cards() {
     if (cardsUI.studying) return studyView();
     return `<h1>Flashcards</h1>
-      <p class="lead">Cards you get right come back less often. Cards you get wrong come back soon.</p>${slot('cards')}
-      <div class="card"><h2 style="margin-top:0">New deck</h2>
-        <form id="deck-form" class="row"><div class="grow"><input name="name" required placeholder="Deck name, e.g. Cell biology"></div>
-        <div class="grow"><select name="subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div>
-        <button class="btn" type="submit">Create</button></form>
-        <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="anki-import">⬆ Import Anki deck (.apkg) or text file (.txt)</button></div>
-        <p class="muted">Text files use Anki's format: one card per line, front and back separated by a <b>tab</b> (or set <code>#separator:</code> at the top, like Anki). Cloze cards work too.</p></div>
-      <p class="muted">Change when "Didn't know", "Hard" and "Knew it" cards come back: <button class="link" data-act="go" data-view="settings">Settings → Flashcard timings</button></p>
-      ${state.decks.length ? `<div class="card row"><b>When studying:</b>
-        <label><input type="checkbox" data-act-change="set" name="cardReverse" ${state.settings.cardReverse ? 'checked' : ''}> Show the answer side first (test it backwards)</label>
-        <label><input type="checkbox" data-act-change="set" name="cardType" ${state.settings.cardType ? 'checked' : ''}> Type my answer before I flip</label>
-        <label><input type="checkbox" data-act-change="set" name="cardSpeak" ${state.settings.cardSpeak ? 'checked' : ''}> Read each card aloud automatically</label></div>` : ''}
-      ${state.decks.length > 1 ? '<p class="muted">Tip: drag a deck by its name to reorder it or drop it on a group. Drag a card to reorder it or drop it on another deck. Put decks in a group with the Group box under "Add or see cards".</p>' : ''}
-      ${state.decks.length ? '<p class="muted">No mouse? Press Tab to reach a deck or card, ↑ ↓ to move between them, Enter to study a deck, and Alt + arrow keys to move it (Alt + ← → moves a card to another deck).</p>' : ''}
-      ${deckGroups().map(([g, decks]) => (deckGroups().length > 1 || g ? `<h2 class="group-head" data-group-drop="${esc(g)}">${g ? '📁 ' + esc(g).replace(/::/g, ' › ') : 'Not in a group'} <span class="muted">(${decks.length})</span></h2>` : '') + decks.map(d => {
+      <p class="lead">Cards you get right come back less often. Cards you get wrong come back soon.</p>
+      ${state.decks.length ? (() => { const due = state.decks.reduce((n, d) => n + d.cards.filter(c => Logic.isDue(c)).length, 0);
+        return `<div class="card due-sum"><button class="btn ghost small" style="float:right;margin-left:10px" data-act="go" data-view="cardbrowse">🔎 Browse all cards</button>${due ? `<b>${due} card${due === 1 ? '' : 's'} to review today.</b> Press <b>Study</b> on a deck below.` : '✅ <b>All caught up.</b> Nothing to review today.'}
+        <div class="row study-opts"><span class="muted">When studying:</span>
+        <label><input type="checkbox" data-act-change="set" name="cardType" ${state.settings.cardType ? 'checked' : ''}> Type my answer first</label>
+        <label><input type="checkbox" data-act-change="set" name="cardReverse" ${state.settings.cardReverse ? 'checked' : ''}> Answer side first</label>
+        <label><input type="checkbox" data-act-change="set" name="cardSpeak" ${state.settings.cardSpeak ? 'checked' : ''}> Read aloud</label></div></div>`; })() : ''}
+      ${deckGroups().map(([g, decks]) => (deckGroups().length > 1 || g ? `${decks.length ? `<h2 class="group-head" data-group-drop="${esc(g)}">${g ? '📁 ' + esc(g).replace(/::/g, ' › ') : 'Not in a group'} <span class="muted">(${decks.length})</span></h2>` : `<p class="group-head muted empty-drop" data-group-drop="">Drop a deck here to take it out of its group</p>`}` : '') + decks.map(d => {
         const due = d.cards.filter(c => Logic.isDue(c)).length;
         const known = d.cards.filter(c => (c.box || 1) >= 4).length, tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
         const pct = d.cards.length ? Math.round((known / d.cards.length) * 100) : 0;
@@ -588,6 +581,15 @@ const views = {
               <button class="btn ghost small" data-act="card-del" data-deck="${d.id}" data-id="${c.id}" aria-label="Delete">✕</button></div>`).join('')}
           </details></div>`;
       }).join('')).join('')}
+      <details class="card add-tools" ${state.decks.length ? '' : 'open'}><summary>➕ New deck, import, and more ways to add cards</summary>
+        ${slot('cards')}<h3>New deck</h3>
+        <form id="deck-form" class="row"><div class="grow"><input name="name" required placeholder="Deck name, e.g. Cell biology"></div>
+        <div class="grow"><select name="subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div>
+        <button class="btn" type="submit">Create</button></form>
+        <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="anki-import">⬆ Import Anki deck (.apkg) or text file (.txt)</button></div>
+        <p class="muted">Text files use Anki's format: one card per line, front and back separated by a <b>tab</b> (or set <code>#separator:</code> at the top, like Anki). Cloze cards work too.</p>
+        <p class="muted">Change when "Didn't know", "Hard" and "Knew it" cards come back: <button class="link" data-act="go" data-view="settings">Settings → Flashcard timings</button></p>
+        ${state.decks.length ? '<p class="muted">Tips: drag a deck by its name to reorder it or drop it on a group; drag a card onto another deck to move it. No mouse? Tab to a deck or card, ↑ ↓ to move between them, Enter to study, Alt + arrow keys to move it.</p>' : ''}</details>
       <datalist id="group-list">${[...new Set(state.decks.map(d => d.group).filter(Boolean))].map(g => `<option value="${esc(g)}">`).join('')}</datalist>`;
   },
 

@@ -10,27 +10,31 @@
 <body>
   <button id="nav-toggle" class="nav-toggle" aria-label="Show or hide the menu" aria-expanded="true" title="Show or hide the menu">☰</button>
   <nav class="sidebar" aria-label="Main">
-    <div class="brand">FocusRevise</div>
-    <input id="search" type="search" placeholder="🔍 Search" aria-label="Search">
+    <div class="side-top"><div class="brand">FocusRevise</div>
+    <input id="search" type="search" placeholder="🔍 Search" aria-label="Search"></div>
+    <div class="nav-group">Today</div>
     <button class="nav" data-view="home">🏠 <span>Home</span></button>
-    <button class="nav" data-view="focus">⏱️ <span>Focus timer</span></button>
     <button class="nav" data-view="planner">✅ <span>Planner</span></button>
+    <button class="nav" data-view="focus">⏱️ <span>Focus timer</span></button>
+    <div class="nav-group">Revise</div>
     <button class="nav" data-view="cards">🃏 <span>Flashcards</span></button>
+    <button class="nav" data-view="notes">📒 <span>Notes and brain dump</span></button>
     <button class="nav" data-view="explain">💡 <span>Explain a topic</span></button>
+    <button class="nav" data-view="tutor">🗣️ <span>Talk to a tutor</span></button>
+    <div class="nav-group">Test yourself</div>
     <button class="nav" data-view="practice">📝 <span>Practice questions</span></button>
     <button class="nav" data-view="mcq">🔘 <span>Multiple choice</span></button>
     <button class="nav" data-view="mock">🎯 <span>Mock exam</span></button>
-    <button class="nav" data-view="essay">🧾 <span>Essay planner</span></button>
     <button class="nav" data-view="marker">📷 <span>Mark my answer</span></button>
+    <button class="nav" data-view="essay">🧾 <span>Essay planner</span></button>
+    <div class="nav-group">Tools</div>
     <button class="nav" data-view="formulas">📐 <span>Formula sheets</span></button>
     <button class="nav" data-view="checklist">🗺️ <span>Topic checklist</span></button>
-    <button class="nav" data-view="tutor">🗣️ <span>Talk to a tutor</span></button>
-
-    <button class="nav" data-view="notes">📒 <span>Notes and brain dump</span></button>
     <button class="nav" data-view="lab">📉 <span>Diagrams and data</span></button>
     <button class="nav" data-view="sci">🔬 <span>Science tools</span></button>
-    <button class="nav" data-view="progress">📈 <span>My progress</span></button>
     <button class="nav" data-view="library">📚 <span>Question bank</span></button>
+    <div class="nav-group">You</div>
+    <button class="nav" data-view="progress">📈 <span>My progress</span></button>
     <button class="nav" data-view="settings">⚙️ <span>Settings</span></button>
     <div class="side-tools" aria-label="Reading tools">
       <button id="ts-dn" class="btn ghost small" title="Smaller text" aria-label="Smaller text">A−</button>
@@ -73,6 +77,7 @@
   <script src="more.js"></script>
   <script src="phonesync.js"></script>
   <script src="cloud.js"></script>
+  <script src="ui.js"></script>
   <script src="start.js"></script>
 </body>
 </html>

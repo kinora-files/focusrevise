@@ -270,3 +270,91 @@ body.nav-hide main { padding-left: 64px; }
   main, body.nav-hide main { padding: 64px 14px 60px; }
   #toast { left: 14px; right: 14px; bottom: 14px; }
 }.bad-text { color: var(--bad); }
+
+/* ===== v1.11 ease-of-use pass (last in the file, so it wins) ===== */
+[hidden] { display: none !important; } /* hidden always wins over display rules like .btn below */
+/* Menu: grouped, compact, top and bottom stay put while the middle scrolls. */
+.sidebar { gap: 1px; padding-top: 0; padding-bottom: 0; }
+.side-top { position: sticky; top: 0; z-index: 2; background: var(--panel); padding-top: 16px; }
+.side-tools { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0 14px; margin-top: auto; border-top: 1px solid var(--line); }
+.nav-group { font-size: .72em; font-weight: bold; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 14px 12px 4px; }
+.nav { padding: 7px 12px; border-left: 4px solid transparent; transition: background .15s; }
+.nav:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.nav.active { font-weight: bold; border-left-color: color-mix(in srgb, var(--accent) 60%, #000); }
+.sidebar::-webkit-scrollbar, main::-webkit-scrollbar { width: 10px; }
+.sidebar::-webkit-scrollbar-thumb, main::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; border: 2px solid var(--panel); }
+
+/* Pages: a little wider, a calm fade in, more room under the title. */
+main > * { max-width: 980px; }
+main > h1:first-of-type, main > .update-bar + h1 { font-size: 1.75em; margin-bottom: 4px; }
+.lead { font-size: 1em; }
+body:not(.reduce-motion) main.fade > * { animation: page-in .18s ease-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+::selection { background: var(--accent-soft); color: var(--text); }
+
+/* Cards: thinner border and a soft shadow instead of a heavy outline. */
+.card { border-width: 1px; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 10px rgba(0,0,0,.04); border-radius: 16px; padding: 20px 22px; }
+.card > h2:first-child, .card > h3:first-child { margin-top: 0; }
+.grid { gap: 16px; }
+
+/* Buttons: easy to hit (44px, 36px small), clear hover and press. */
+.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: filter .15s, background .15s, transform .05s; }
+.btn.small { min-height: 36px; padding: 4px 12px; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn.ghost:hover:not(:disabled) { background: var(--accent-soft); filter: none; }
+.btn:disabled { cursor: not-allowed; }
+.link:hover { text-decoration-thickness: 2px; }
+.link { min-height: 32px; }
+
+/* Typing: clear hover and focus, softer placeholder, coloured ticks. */
+input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--line) 55%, var(--accent)); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+::placeholder { color: var(--muted); opacity: .8; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); cursor: pointer; }
+select { cursor: pointer; }
+label:has(> input[type=checkbox]) { cursor: pointer; font-weight: normal; }
+
+/* Lists and folds */
+.task { padding: 10px 8px; border-radius: 8px; border-bottom-style: solid; border-bottom-color: color-mix(in srgb, var(--line) 60%, transparent); }
+.task:hover { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+details { border-radius: 10px; }
+details > summary { padding: 8px 4px; list-style-position: inside; }
+details > summary:hover { color: var(--accent); }
+.tag { padding: 2px 10px; white-space: nowrap; }
+
+/* Message at the bottom: centred, readable, slides up. */
+#toast { left: 50%; right: auto; bottom: 28px; transform: translate(-50%, 12px); box-shadow: 0 8px 28px rgba(0,0,0,.22); border-radius: 12px; padding: 14px 22px; transition: opacity .25s, transform .25s; text-align: center; }
+#toast.show { transform: translate(-50%, 0); }
+
+/* Settings: find box, jump buttons and folding sections (see ui.js). */
+.set-bar { position: sticky; top: -28px; z-index: 6; background: var(--bg); padding: 12px 0 10px; margin-bottom: 8px; }
+.set-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.set-chips button { font: inherit; font-size: .82em; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 99px; padding: 4px 12px; cursor: pointer; min-height: 32px; }
+.set-chips button:hover { border-color: var(--accent); color: var(--accent); }
+.fold-head { cursor: pointer; display: flex; align-items: center; gap: 8px; user-select: none; margin: 0 !important; }
+.fold-head::after { content: '▸'; margin-left: auto; color: var(--muted); transition: transform .15s; }
+.fold.open > .fold-head::after { transform: rotate(90deg); }
+.fold:not(.open) > :not(.fold-head) { display: none !important; }
+.fold:not(.open) { padding-top: 14px; padding-bottom: 14px; }
+.fold.open > .fold-head { margin-bottom: 10px !important; }
+.fold-head:hover { color: var(--accent); }
+
+@media (max-width: 760px) {
+  .card { padding: 16px; border-radius: 14px; }
+  .grid { grid-template-columns: 1fr; }
+  .btn { min-height: 46px; }
+  .nav { padding: 11px 12px; }
+  main > h1:first-of-type { font-size: 1.45em; }
+  .set-bar { top: -64px; }
+  #toast { left: 14px; right: 14px; transform: none; }
+  #toast.show { transform: none; }
+}
+.side-tools { gap: 4px; }
+.side-tools .btn.small { min-height: 32px; padding: 2px 8px; }
+.due-sum { font-size: 1.05em; }
+.study-opts { margin-top: 10px; font-size: .9em; gap: 4px 16px; }
+.add-tools > summary { font-size: 1.05em; }
+.add-tools[open] > summary { margin-bottom: 8px; }
+.empty-drop { font-size: .85em; border-style: dashed !important; border-color: var(--line) !important; text-align: center; margin: 10px 0; }
+@media (max-width: 760px) { .due-sum > .btn { float: none !important; display: flex; width: 100%; margin: 0 0 12px !important; } }
+@media (max-width: 760px) { body.nav-open main { filter: brightness(.75); transition: filter .2s; } }

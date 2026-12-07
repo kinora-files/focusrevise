@@ -47,7 +47,7 @@
             <button class="btn ghost small" data-act="card-edit" data-deck="${esc(d.id)}" data-id="${esc(c.id)}" aria-label="Edit">✎</button></div>`).join('') || '<p class="muted">No cards match.</p>'}
         ${list.length > B.limit ? `<button class="btn ghost" data-act="cb-more">Show more (${list.length - B.limit} hidden)</button>` : ''}</div>`;
   };
-  slots.cards = [...(slots.cards || []), () => (S.decks.some(d => d.cards.length) ? '<div class="row"><button class="btn ghost" data-act="go" data-view="cardbrowse">🔎 Browse and organise all cards (search, tags, suspend, move)</button></div>' : '')];
+  // The "Browse all cards" button sits in the Flashcards page summary card (app.js).
 
   const ticked = () => all().filter(x => B.sel.has(x.c.id));
   const done = msg => { save(); render(); toast(msg); };
