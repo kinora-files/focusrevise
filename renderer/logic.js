@@ -20,7 +20,8 @@
     return { ...card, box: next, due: now + Math.max(0, Number(wait) || 0) * DAY, lapses: (card.lapses || 0) + (grade === 'again' ? 1 : 0) };
   }
   const TRICKY = 4;
-  const isDue = (card, now = today()) => !card.due || card.due <= now;
+  // Suspended cards (card browser) never come up for review.
+  const isDue = (card, now = today()) => !card.susp && (!card.due || card.due <= now);
 
   const LEVEL_NAMES = { gcse: 'GCSE', alevel: 'A-level', igcse: 'IGCSE' };
 

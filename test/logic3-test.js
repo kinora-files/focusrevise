@@ -66,3 +66,8 @@ for (const k of Object.keys(L3.GEN)) for (let s = 1; s < 200; s++) {
 const qi = { kind: 'ineq', values: [-4, 3], inside: true };
 assert.strictEqual(L3.quickCheck(qi, '-4 < x < 3'), true);
 assert.strictEqual(L3.quickCheck(qi, 'x < -4 or x > 3'), false);
+// Flashcard mark: AI says 90 but two of three points only partly there -> the points score (75) wins.
+assert.strictEqual(L3.cardScore([{ got: 'yes' }, { got: 'partly' }, { got: 'partly' }], 90), 75);
+assert.strictEqual(L3.cardScore([{ got: 'yes' }], 92), 92);
+assert.strictEqual(L3.cardScore([], 40), 40);
+assert.strictEqual(L3.cardScore([{ got: 'no' }, { got: 'yes' }], undefined), 33);

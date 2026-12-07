@@ -485,6 +485,14 @@
     for (const s of sents.filter(x => pick.includes(x))) (answerScore(dump, s) >= 50 ? covered : missed).push(s);
     return { covered, missed, wrong: [], score: pick.length ? Math.round((covered.length / pick.length) * 100) : 0 };
   }
+  // Flashcard AI mark: the lower of the AI's overall score and the score worked out from its per-point verdicts
+  // (the core point, listed first, counts double). Stops a kind overall score when points were only partly there.
+  function cardScore(points, ai) {
+    const v = { yes: 1, partly: 0.5, no: 0 }, w = (points || []).map((_, i) => (i ? 1 : 2));
+    const total = w.reduce((a, b) => a + b, 0), pts = total ? (points.reduce((n, p, i) => n + (v[p.got] || 0) * w[i], 0) / total) * 100 : null;
+    const a = Number.isFinite(Number(ai)) && ai !== '' && ai != null ? Math.max(0, Math.min(100, Number(ai))) : null;
+    return Math.round(pts == null ? a ?? 0 : a == null ? pts : Math.min(pts, a));
+  }
   // Ask your notes: the few sentences of a passage that answer the question (by key words), in their original order.
   function bestSentences(text, q, n = 3) {
     const want = [...new Set(keyWords(q))];
@@ -500,7 +508,7 @@
     return [...m.values()];
   }
 
-  const api = { answerScore, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
+  const api = { answerScore, cardScore, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -551,7 +551,7 @@ const views = {
         <label><input type="checkbox" data-act-change="set" name="cardSpeak" ${state.settings.cardSpeak ? 'checked' : ''}> Read each card aloud automatically</label></div>` : ''}
       ${state.decks.length > 1 ? '<p class="muted">Tip: drag a deck by its name to reorder it or drop it on a group. Drag a card to reorder it or drop it on another deck. Put decks in a group with the Group box under "Add or see cards".</p>' : ''}
       ${state.decks.length ? '<p class="muted">No mouse? Press Tab to reach a deck or card, ↑ ↓ to move between them, Enter to study a deck, and Alt + arrow keys to move it (Alt + ← → moves a card to another deck).</p>' : ''}
-      ${deckGroups().map(([g, decks]) => (deckGroups().length > 1 || g ? `<h2 class="group-head" data-group-drop="${esc(g)}">${g ? '📁 ' + esc(g) : 'Not in a group'} <span class="muted">(${decks.length})</span></h2>` : '') + decks.map(d => {
+      ${deckGroups().map(([g, decks]) => (deckGroups().length > 1 || g ? `<h2 class="group-head" data-group-drop="${esc(g)}">${g ? '📁 ' + esc(g).replace(/::/g, ' › ') : 'Not in a group'} <span class="muted">(${decks.length})</span></h2>` : '') + decks.map(d => {
         const due = d.cards.filter(c => Logic.isDue(c)).length;
         const known = d.cards.filter(c => (c.box || 1) >= 4).length, tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
         const pct = d.cards.length ? Math.round((known / d.cards.length) * 100) : 0;
@@ -565,7 +565,7 @@ const views = {
           <details style="margin-top:10px" data-deck-open="${d.id}" ${cardsUI.open === d.id ? 'open' : ''}><summary>Add or see cards</summary>
             <form class="row deck-edit" data-id="${d.id}" style="margin-top:10px"><div class="grow"><input name="name" required value="${esc(d.name)}" aria-label="Deck name"></div>
               <div class="grow"><select name="subject" aria-label="Subject">${opts(SUBJECTS.map(x => [x, x]), d.subject)}</select></div>
-              <div class="grow"><input name="group" list="group-list" value="${esc(d.group || '')}" placeholder="Group (optional), e.g. Paper 1" aria-label="Group"></div>
+              <div class="grow"><input name="group" list="group-list" value="${esc(d.group || '')}" placeholder="Group (optional), e.g. Paper 1 or Paper 1::Cells" aria-label="Group"></div>
               <button class="btn ghost small" type="submit">Save</button>
               <button class="btn ghost small" type="button" data-act="deck-export" data-id="${d.id}">⬇ Export for Anki (.txt)</button>
               <button class="btn ghost small" type="button" data-act="deck-del" data-id="${d.id}">Delete deck</button></form>
@@ -895,15 +895,17 @@ async function markCard(card) {
   cardsUI.ai = { id: card.id, busy: true }; render();
   try {
     const r = await askAI([{ role: 'system', content: `You mark a UK GCSE/A-level student's typed flashcard answer.
-Step 1: work out the key idea(s) the correct answer is trying to convey: 1 to 4 short points, the core idea first. Leave out wording that is only padding (e.g. "as a general rule").
-Step 2: for each point decide if the student's answer conveys it: "yes", "partly" or "no". The same meaning in different words counts as yes (e.g. "controls the opposite side" = "contralateral"). Ignore spelling and grammar.
-Step 3: score 0-100 for how well they know the idea and can convey it. Guide: core idea right in their own words, nothing important missing = 85-100; core idea right but a detail missing or slightly vague = 65-85; partly right = 35-65; mostly wrong or missing = 0-35. Wrong claims lose marks. Extra correct detail never loses marks. Be fair, not generous.
+Step 1: work out the key idea(s) the correct answer is trying to convey: 1 to 6 short points, the core idea first. A list of examples of one idea is one point; separate reasons or facts are separate points. Leave out wording that is only padding (e.g. "as a general rule").
+Step 2: for each point decide what the student's answer shows, judging only what is written (never what they might have meant): "yes" = the idea is clearly stated, including any specific terms, reasons or examples the correct answer gives; "partly" = hinted at, vaguer or more general than the answer, or only some of its listed details (e.g. if the answer names social desirability, lying and misremembering, a general "they might guess wrong" is only partly); "no" = missing or wrong. The same meaning in different words still counts as yes (e.g. "controls the opposite side" = "contralateral"). Ignore spelling and grammar.
+Step 3: score 0-100 like a strict exam marker. Guide: every point yes = 85-100; core idea right but the specific reasons, terms or examples the answer gives are missing or only hinted at = 60-75; only partly right = 30-55; mostly wrong or missing = 0-30. Vague or general answers never get top marks. Wrong claims lose marks. Extra correct detail never loses marks.
 Reply as JSON only: {"points":[{"point":"...","got":"yes|partly|no"}],"score":0-100,"missed":["each thing they missed or got wrong, short and specific; empty if nothing"],"feedback":"one short encouraging sentence"}` },
       { role: 'user', content: `Card: ${q}\nCorrect answer: ${a}\nStudent typed: ${typed.slice(0, 2000)}` }], { light: true, cache: true });
     if (cardsUI.ai?.id !== card.id) return;
     const six = x => (Array.isArray(x) ? x : []).slice(0, 6);
-    cardsUI.ai = { id: card.id, score: Math.max(0, Math.min(100, Math.round(Number(r.score) || 0))), feedback: str(r.feedback || ''),
+    cardsUI.ai = { id: card.id, feedback: str(r.feedback || ''),
       points: six(r.points).map(p => ({ point: str(p?.point || p), got: ['yes', 'partly', 'no'].includes(p?.got) ? p.got : 'no' })), missed: six(r.missed).map(str).filter(Boolean) };
+    // The mark is checked against the points: the lower of the AI's overall score and the score from its points.
+    cardsUI.ai.score = Logic3.cardScore(cardsUI.ai.points, r.score);
   } catch (e) { if (cardsUI.ai?.id === card.id) cardsUI.ai = { id: card.id, error: e.message }; }
   if (cardsUI.queue[0]?.id === card.id && current === 'cards') render();
 }
@@ -1325,7 +1327,7 @@ const actions = {
   study: el => {
     const d = state.decks.find(x => x.id === el.dataset.id), cram = el.dataset.cram;
     Object.assign(cardsUI, { studying: d.id, flipped: false, cram: !!cram, history: [], typed: '' });
-    const pick = cram === 'tricky' ? c => (c.lapses || 0) >= Logic.TRICKY : cram ? () => true : c => Logic.isDue(c);
+    const pick = cram === 'tricky' ? c => !c.susp && (c.lapses || 0) >= Logic.TRICKY : cram ? c => !c.susp : c => Logic.isDue(c);
     cardsUI.queue = d.cards.filter(pick).sort(() => Math.random() - 0.5);
     render();
   },
@@ -1368,6 +1370,7 @@ const actions = {
     el.closest('.task').outerHTML = `<form class="row edit-card task" data-deck="${esc(el.dataset.deck)}" data-id="${esc(c.id)}">
       <div class="grow"><input name="front" required value="${esc(c.front)}" aria-label="Front"></div>
       <div class="grow"><input name="back" ${Logic.isCloze(c.front) ? '' : 'required'} value="${esc(c.back)}" aria-label="Back"></div>
+      <div><input name="tags" value="${esc((c.tags || []).join(' '))}" placeholder="Tags, e.g. paper1 hard" aria-label="Tags" style="width:170px"></div>
       ${c.img ? '<label class="muted"><input type="checkbox" name="noimg"> Remove picture</label>' : ''}
       ${state.decks.length > 1 ? `<label>Deck <select name="deck">${opts(state.decks.map(x => [x.id, x.name]), el.dataset.deck)}</select></label>` : ''}
       <button class="btn small" type="submit">Save</button></form>`;
@@ -1672,6 +1675,8 @@ view.addEventListener('input', e => {
   if (e.target.id === 't-intent') timer.intention = e.target.value;
 });
 // ---------- Drag and drop: reorder decks and cards, move cards between decks, put decks in groups ----------
+// Card tags (Anki-style): words, no spaces; # and commas dropped.
+const cardTags = t => [...new Set(String(t || '').toLowerCase().split(/[\s,]+/).map(x => x.replace(/^#/, '').slice(0, 30)).filter(Boolean))].slice(0, 12);
 function deckGroups() {
   const groups = [...new Set(['', ...state.decks.map(d => d.group || '')])];
   // Keep an empty "Not in a group" heading while groups exist, so decks can be dragged out of a group.
@@ -1755,12 +1760,14 @@ view.addEventListener('submit', async e => {
     const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.deck);
     deck.cards = deck.cards.map(c => {
       if (c.id !== f.dataset.id) return c;
-      const n = { ...c, front: d.front.trim(), back: d.back.trim() };
+      const n = { ...c, front: d.front.trim(), back: d.back.trim(), tags: cardTags(d.tags) };
+      if (!n.tags.length) delete n.tags;
       if (d.noimg) delete n.img;
       return n;
     });
     if (d.deck && d.deck !== deck.id) moveCard(deck.id, f.dataset.id, d.deck, null);
-    cardsUI.open = d.deck || deck.id; save(); render(); toast('Card saved');
+    if (current === 'cards') cardsUI.open = d.deck || deck.id;
+    save(); render(); toast('Card saved');
   } else if (f.id === 'deck-form') {
     const d = readForm(f); state.decks.push({ id: uid(), name: d.name.trim(), subject: d.subject, cards: [] }); save(); render();
   } else if (f.classList.contains('add-card')) {

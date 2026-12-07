@@ -240,7 +240,7 @@
       <span class="muted">Paste pictures and tables straight in (Ctrl+V).</span></div>
     <div id="note-body" class="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Notes" data-ph="Type your notes. Paste screenshots, pictures and tables here too.">${cleanHtml(n.html || textHtml(n.text))}</div>
     <div class="row"><button class="btn" type="submit">💾 Save</button><button class="btn ghost small" type="button" data-act="dictate" data-target="#note-body">🎤 Say it</button>
-      <div class="grow"></div><button class="btn ghost small" type="button" data-act="note-cancel">Cancel</button></div></form>`;
+      <div class="grow"></div><button class="btn ghost small" type="button" data-act="note-cancel">Close</button></div><p class="muted" style="margin:0"><span id="note-saved">Saves by itself as you type.</span></p></form>`;
   const putHtml = h => { $('#note-body')?.focus(); document.execCommand('insertHTML', false, h); };
   view.addEventListener('paste', async e => {
     if (!e.target.closest?.('#note-body')) return;
@@ -260,8 +260,9 @@
   // Tables: start with 3 x 3; "+ Row" / "+ Column" grow the table the cursor is in.
   actions.ntable = () => putHtml(`<table>${'<tr><td><br></td><td><br></td><td><br></td></tr>'.repeat(3)}</table><br>`);
   const cell = () => { const n = getSelection().anchorNode; return (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.('#note-body td, #note-body th'); };
-  actions.nrow = () => { const c = cell(); if (!c) { toast('Click inside a table first.'); return; } const tr = c.parentElement, n = tr.cloneNode(true); n.querySelectorAll('td,th').forEach(x => { x.innerHTML = '<br>'; }); tr.after(n); };
-  actions.ncol = () => { const c = cell(); if (!c) { toast('Click inside a table first.'); return; } const i = [...c.parentElement.children].indexOf(c); c.closest('table').querySelectorAll('tr').forEach(tr => { const td = document.createElement('td'); td.innerHTML = '<br>'; (tr.children[i] || tr.lastElementChild)?.after(td); }); };
+  actions.nrow = () => { const c = cell(); if (!c) { toast('Click inside a table first.'); return; } const tr = c.parentElement, n = tr.cloneNode(true); n.querySelectorAll('td,th').forEach(x => { x.innerHTML = '<br>'; }); tr.after(n); bodyEdited(); };
+  actions.ncol = () => { const c = cell(); if (!c) { toast('Click inside a table first.'); return; } const i = [...c.parentElement.children].indexOf(c); c.closest('table').querySelectorAll('tr').forEach(tr => { const td = document.createElement('td'); td.innerHTML = '<br>'; (tr.children[i] || tr.lastElementChild)?.after(td); }); bodyEdited(); };
+  const bodyEdited = () => $('#note-body')?.dispatchEvent(new Event('input', { bubbles: true }));
   const dumpCard = () => dump.end ? `<div class="card stack" id="dump-card"><div class="row"><h2 class="grow" style="margin:0">🧠 ${esc(dump.topic)}</h2><b id="dump-left"></b></div>
       <p class="muted">Checked against: ${esc(dump.names.join(', '))}. Don't look at them now!</p>
       <textarea id="dump-text" rows="12" placeholder="Everything you remember: key words, facts, examples, diagrams in words…">${esc(dump.text)}</textarea>
@@ -400,7 +401,7 @@ BRAIN DUMP:
     'dump-again': () => { Object.assign(dump, { result: null, text: '', end: Date.now() + 300000 }); render(); },
     'note-new': () => { notesUI.edit = { id: uid(), name: '', text: '', subject: S.settings.subject, typed: true, isNew: true }; render(); $('#note-edit input')?.focus(); },
     'note-open': el => { const n = S.notes.find(x => x.id === el.dataset.id); if (n) { notesUI.edit = { ...n }; render(); } },
-    'note-cancel': () => { notesUI.edit = null; render(); },
+    'note-cancel': () => { if (storeNote(false)) { notesUI.edit = null; render(); } },
     'note-unsel': () => { notesUI.sel.clear(); render(); },
     'notes-add': async () => {
       const r = await window.api.notesPick();
@@ -428,20 +429,40 @@ BRAIN DUMP:
   view.addEventListener('input', e => {
     if (e.target.id === 'dump-text') dump.text = e.target.value;
     // Keep what is being typed in the note editor, so a re-render (timer, sync) doesn't lose it.
-    if (notesUI.edit && e.target.id === 'note-body') notesUI.edit.html = e.target.innerHTML;
-    if (notesUI.edit && e.target.closest?.('#note-edit') && ['name', 'subject'].includes(e.target.name)) notesUI.edit[e.target.name] = e.target.value;
+    if (notesUI.edit && e.target.id === 'note-body') { notesUI.edit.html = e.target.innerHTML; edited(); }
+    if (notesUI.edit && e.target.closest?.('#note-edit') && ['name', 'subject'].includes(e.target.name)) { notesUI.edit[e.target.name] = e.target.value; edited(); }
   });
-  view.addEventListener('submit', e => {
-    if (e.target.id !== 'note-edit') return;
-    e.preventDefault(); e.stopImmediatePropagation();
-    const d = Object.fromEntries(new FormData(e.target)), html = cleanHtml($('#note-body').innerHTML);
-    if (html.length > 4e6) { toast('This note is too big (too many pictures). Split it into two notes.'); return; }
-    const n = { ...notesUI.edit, name: d.name.trim().slice(0, 120), subject: d.subject, html, text: htmlText(html).slice(0, 100000), typed: true };
+  // Auto-save: the note is stored 1 second after you stop typing, and straight away if the app closes.
+  let autoT = 0;
+  const edited = () => { notesUI.dirty = true; clearTimeout(autoT); autoT = setTimeout(() => storeNote(false), 1000); };
+  function storeNote(close) {
+    clearTimeout(autoT);
+    const e = notesUI.edit; if (!e) return true;
+    const live = $('#note-body'), html = cleanHtml(live ? live.innerHTML : e.html || textHtml(e.text));
+    const name = String(e.name || '').trim().slice(0, 120);
+    if (!close && !notesUI.dirty) return true;
+    if (!name && !htmlText(html) && !/<img/.test(html)) { notesUI.dirty = false; return true; } // empty new note: nothing to keep
+    if (html.length > 4e6) { toast('This note is too big (too many pictures). Split it into two notes.'); return false; }
+    const n = { ...e, name: name || 'Untitled note', subject: e.subject || S.settings.subject, html, text: htmlText(html).slice(0, 100000), typed: true };
     delete n.isNew; touch(n);
     const before = S.notes;
     S.notes = S.notes.some(x => x.id === n.id) ? S.notes.map(x => (x.id === n.id ? n : x)) : [n, ...S.notes];
-    if (save() === false) { S.notes = before; return; } // phone storage full: keep the editor open, nothing lost yet
-    notesUI.edit = null; render(); toast('Note saved.'); window.noteSync?.();
+    if (save() === false) { S.notes = before; return false; } // phone storage full: keep the editor open, nothing lost yet
+    notesUI.dirty = false; notesUI.edit = { ...e, html };
+    const tag = $('#note-saved'); if (tag) tag.textContent = `✓ Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    window.noteSync?.();
+    return true;
+  }
+  // Closing the app or the phone app going to the background: save what is being typed now.
+  window.addEventListener('beforeunload', () => { if (notesUI.dirty && storeNote(false)) window.flushSave?.(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && notesUI.dirty) storeNote(false); });
+  view.addEventListener('submit', e => {
+    if (e.target.id !== 'note-edit') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const d = Object.fromEntries(new FormData(e.target));
+    Object.assign(notesUI.edit, { name: d.name, subject: d.subject }); notesUI.dirty = true;
+    if (!storeNote(true)) return;
+    notesUI.edit = null; render(); toast('Note saved.');
   }, true);
   // The typed notes as they travel between phone and PC (rich text in html, plain text for older app versions).
   window.noteList = () => S.notes.filter(n => n.typed).map(n => ({ id: n.id, name: n.name, subject: n.subject, text: n.text, html: n.html, updated: n.updated || 0 }));
