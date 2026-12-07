@@ -11,6 +11,7 @@ const desk = require('./desk');
 const desk2 = require('./desk2');
 let deskMore = null;
 const localAi = require('./local-ai');
+const googleLib = require('./google');
 let mainWin = null;
 
 const dataDir = () => app.getPath('userData');
@@ -37,8 +38,9 @@ function readSecrets() {
 // Key shipped inside the app, used when the student has not saved their own.
 // Releases carry builtin-keys.enc (see scripts/pack-key.js); builtin-keys.json is only read when running from source.
 function builtinKeys() {
-  try { return JSON.parse(keybox.open(fs.readFileSync(path.join(__dirname, 'builtin-keys.enc')))); } catch { /* not packed */ }
-  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'builtin-keys.json'), 'utf8')); } catch { return {}; }
+  // From source the .json wins (an old .enc from the last build may be stale); releases ship only the .enc.
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'builtin-keys.json'), 'utf8')); } catch { /* packed release */ }
+  try { return JSON.parse(keybox.open(fs.readFileSync(path.join(__dirname, 'builtin-keys.enc')))); } catch { return {}; }
 }
 // A provider may have one key or a list of keys: {"gemini": ["key1", "key2"], "groq": "key3"}.
 // Each install starts at a different key, so all students don't use up the first key together.
@@ -252,6 +254,12 @@ app.whenReady().then(() => {
     return r.canceled ? store.folder() : store.setFolder(r.filePaths[0]);
   });
   ipcMain.handle('store:clearFolder', () => store.setFolder(''));
+  // Google sign-in for the encrypted Drive backup (see google.js and renderer/cloud.js).
+  const google = googleLib.setup({ file: path.join(dataDir(), 'google.json'), client: () => builtinKeys().google || {}, safeStorage, openUrl: openSafe, log });
+  ipcMain.handle('google:status', () => google.status());
+  ipcMain.handle('google:signIn', () => google.signIn());
+  ipcMain.handle('google:signOut', () => google.signOut());
+  ipcMain.handle('google:http', (_e, method, url, headers, body) => google.request(method, url, headers, body));
   ipcMain.handle('store:openBackups', () => { fs.mkdirSync(store.backups, { recursive: true }); shell.openPath(store.backups); });
   ipcMain.handle('log:show', () => { if (!fs.existsSync(logFile())) log('log opened'); shell.showItemInFolder(logFile()); });
 

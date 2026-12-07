@@ -75,6 +75,12 @@ contextBridge.exposeInMainWorld('api', {
     pull: (url, path) => ipcRenderer.invoke('lan:pull', url, path),
     onPeer: fn => ipcRenderer.on('lan:peer', (_e, p) => fn(p)),
   },
+  google: {
+    status: () => ipcRenderer.invoke('google:status'),
+    signIn: () => ipcRenderer.invoke('google:signIn'),
+    signOut: () => ipcRenderer.invoke('google:signOut'),
+    http: (method, url, headers, body) => ipcRenderer.invoke('google:http', method, url, headers, body),
+  },
   saveFile: (name, text) => ipcRenderer.invoke('file:save', name, text),
   // Used by the mini timer window.
   mini: {

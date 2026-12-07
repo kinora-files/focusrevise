@@ -17,17 +17,19 @@ fs.rmSync(www, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'web-dist'), www, { recursive: true });
 
 // Built-in AI keys: hidden from casual looks only, like the Windows app (see scripts/pack-key.js). Never in web-dist.
-let k = '';
+let k = '', google = false;
 try {
   const keys = JSON.parse(fs.readFileSync(path.join(root, 'builtin-keys.json'), 'utf8'));
   const pick = { gemini: [].concat(keys.gemini || [])[0], groq: [].concat(keys.groq || [])[0] };
+  // Google sign-in works only once the Android OAuth client (package + signing SHA-1) exists: mark it in builtin-keys.json.
+  google = !!keys.google?.android;
   k = Buffer.from(JSON.stringify(pick).split('').reverse().join('')).toString('base64');
 } catch { console.log('No builtin-keys.json: the phone app will need its own AI key.'); }
-fs.writeFileSync(path.join(www, 'mobile-flag.js'), `window.FR_MOBILE = ${JSON.stringify({ version, k })};\n`);
+fs.writeFileSync(path.join(www, 'mobile-flag.js'), `window.FR_MOBILE = ${JSON.stringify({ version, k, google })};\n`);
 
 let html = fs.readFileSync(path.join(www, 'index.html'), 'utf8');
 html = html.replace('<script src="web-api.js"></script>', '<script src="mobile-flag.js"></script>\n  <script src="web-api.js"></script>')
-  .replace(/connect-src /, 'connect-src http: https://api.github.com ')
+  .replace(/connect-src /, 'connect-src http: https://api.github.com https://www.googleapis.com ')
   .replace('<title>FocusRevise (web)</title>', '<title>FocusRevise</title>');
 if (!html.includes('mobile-flag.js') || !html.includes('connect-src http:')) throw new Error('index.html changed: could not add the phone extras');
 fs.writeFileSync(path.join(www, 'index.html'), html);

@@ -301,3 +301,18 @@ const L2 = require('../renderer/logic2.js');
 }
   console.log('All self-tests passed');
 })().catch(e => { console.error(e); process.exit(1); });
+
+// Startup must load the saved data (v1.5.0-v1.9.0 loaded the defaults instead, then saved over the student's work).
+{
+  const vm = require('vm');
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
+  const boot = src.slice(0, src.indexOf('// ---------- Helpers'));
+  const saved = JSON.stringify({ decks: [{ id: 'd', name: 'Bio', cards: [] }], notes: [{ id: 'n' }], settings: { size: 22 } });
+  const ctx = { window: { addEventListener() {} }, localStorage: { getItem: () => saved, setItem() {} }, structuredClone, toast() {} };
+  vm.runInNewContext(`${boot}; this.out = state;`, ctx);
+  assert.strictEqual(ctx.out.decks[0].name, 'Bio');
+  assert.strictEqual(ctx.out.notes.length, 1);
+  assert.strictEqual(ctx.out.settings.size, 22);
+  assert.strictEqual(ctx.out.settings.font, 'Verdana, Tahoma, sans-serif'); // defaults still fill the gaps
+}
+console.log('startup load test passed');

@@ -28,7 +28,9 @@ function load(text) {
     return s ? fromSaved(s) : structuredClone(DEFAULTS);
   } catch { return structuredClone(DEFAULTS); }
 }
-const fromSaved = s => ({ ...structuredClone(DEFAULTS), ...s, settings: { ...DEFAULTS.settings, ...s.settings } });
+// A function declaration (hoisted), not a const: load() runs above, at startup. As a const it threw there (not yet
+// defined), load() fell back to the defaults and the next save wrote over the student's data (v1.5.0-v1.9.0).
+function fromSaved(s) { return { ...structuredClone(DEFAULTS), ...s, settings: { ...DEFAULTS.settings, ...s.settings } }; }
 // Saves are grouped (one write per 0.4 s) and written at once when the app closes.
 function save() {
   if (!window.api?.store) {

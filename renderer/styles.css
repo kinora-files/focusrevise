@@ -269,4 +269,4 @@ body.nav-hide main { padding-left: 64px; }
   body.nav-hide .sidebar { display: flex; }
   main, body.nav-hide main { padding: 64px 14px 60px; }
   #toast { left: 14px; right: 14px; bottom: 14px; }
-}
+}.bad-text { color: var(--bad); }

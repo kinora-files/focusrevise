@@ -1,7 +1,7 @@
 {
   "name": "focusrevise",
   "productName": "FocusRevise",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "GCSE & A-level revision app designed for students with ADHD and dyslexia",
   "main": "main.js",
   "scripts": {
@@ -25,6 +25,7 @@
       "store.js",
       "desk.js",
       "sync.js",
+      "google.js",
       "renderer/**/*",
       "builtin-keys.enc",
       "local-ai.js",

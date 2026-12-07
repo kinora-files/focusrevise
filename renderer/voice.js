@@ -224,7 +224,9 @@
     const img = await createImageBitmap(file), k = Math.min(1, max / Math.max(img.width, img.height));
     const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) }), g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.75);
+    // WebP is about a third smaller than JPEG at the same quality; browsers without it get JPEG.
+    const webp = c.toDataURL('image/webp', 0.75);
+    return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', 0.75);
   }
   const editor = n => `<form id="note-edit" class="card stack" data-id="${esc(n.id)}"><div class="row">
       <div class="grow"><label>Title</label><input name="name" required value="${esc(n.name)}" placeholder="e.g. Elasticity"></div>

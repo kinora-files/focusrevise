@@ -79,4 +79,39 @@
     screenGrab: () => only('Cutting out from the screen'),
     onUpdate: () => {},
   };
+  // Phone app only: Google sign-in through the native GoogleDrive plugin (mobile/android/.../GoogleDrivePlugin.java).
+  // Same shape as the Windows app's api.google; the access token (1 hour) stays in this closure.
+  if (window.FR_MOBILE && window.Capacitor) {
+    const G = window.Capacitor.Plugins?.GoogleDrive || window.Capacitor.registerPlugin?.('GoogleDrive');
+    const FLAG = 'fr-google', info = () => { try { return JSON.parse(localStorage.getItem(FLAG)) || {}; } catch { return {}; } };
+    let tok = null;
+    const token = async (interactive = false) => {
+      if (tok && Date.now() < tok.until) return tok.token;
+      const r = await G.authorize({ interactive });
+      tok = { token: r.accessToken, until: Date.now() + 50 * 60 * 1000 };
+      return tok.token;
+    };
+    const request = async (method, url, headers = {}, body) => {
+      if (!/^https:\/\/www\.googleapis\.com\/(drive\/v3|upload\/drive\/v3|oauth2\/v3\/userinfo)[/?]/.test(url)) throw new Error('Not a Drive address');
+      const go = async () => fetch(url, { method, headers: { ...headers, Authorization: `Bearer ${await token()}` }, body });
+      let r = await go();
+      if (r.status === 401) { tok = null; r = await go(); }
+      return { status: r.status, location: r.headers.get('location') || '', body: new Uint8Array(await r.arrayBuffer()) };
+    };
+    window.api.google = {
+      status: async () => ({ ready: !!G && !!window.FR_MOBILE.google, signedIn: !!info().on, email: info().email || '' }),
+      signIn: async () => {
+        try {
+          await token(true);
+          const me = await request('GET', 'https://www.googleapis.com/oauth2/v3/userinfo');
+          const email = me.status === 200 ? JSON.parse(new TextDecoder().decode(me.body)).email || '' : '';
+          localStorage.setItem(FLAG, JSON.stringify({ on: 1, email }));
+          return { ok: true, email };
+        } catch (e) { return { ok: false, error: String(e.message || e) }; }
+      },
+      // shortcut: forgets the sign-in on this phone only; the grant stays in the Google account until removed there.
+      signOut: async () => { tok = null; localStorage.removeItem(FLAG); return true; },
+      http: request,
+    };
+  }
 })();
