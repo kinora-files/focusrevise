@@ -57,14 +57,16 @@ function installSeed() {
 }
 // Fair use of the shared built-in keys: each install gets a daily number of AI uses. A student's own key has no cap.
 const DAILY_CAP = 80;
+// Quick jobs (flashcard marking, key terms) run on the lite model, which has a much bigger free allowance: own count.
+const LIGHT_CAP = 400;
 const usageFile = () => path.join(dataDir(), 'usage.json');
-function builtinUse(add = 0) {
+function builtinUse(add = 0, kind = 'n') {
   const day = new Date().toLocaleDateString('en-CA');
   let u = {};
   try { u = JSON.parse(fs.readFileSync(usageFile(), 'utf8')); } catch { /* first use */ }
-  if (u.day !== day) u = { day, n: 0 };
-  if (add) { u.n += add; try { fs.writeFileSync(usageFile(), JSON.stringify(u)); } catch { /* ignore */ } }
-  return u.n;
+  if (u.day !== day) u = { day, n: 0, light: 0 };
+  if (add) { u[kind] = (u[kind] || 0) + add; try { fs.writeFileSync(usageFile(), JSON.stringify(u)); } catch { /* ignore */ } }
+  return u[kind] || 0;
 }
 const builtinKey = provider => builtinList(provider)[0] || '';
 // Built-in keys to try in order: the chosen provider's keys first, then the other providers' as backup.
@@ -145,10 +147,12 @@ app.whenReady().then(() => {
     if (opts?.light && !cfg.model) tries = tries.map(t => (t.provider === 'gemini' && !t.model ? { ...t, model: 'gemini-flash-lite-latest' } : t));
     // Second opinion on marking: start with a different provider than usual, so it is a genuinely different AI.
     if (opts?.alt) { const other = tries.filter(t => t.provider !== tries[0].provider); if (!other.length) return { ok: false, error: 'No second AI available.' }; tries = other; }
-    if (tries.length && builtinUse() >= DAILY_CAP) return { ok: false, limit: true, error: `You've used the free AI ${DAILY_CAP} times today, which is this PC's fair share of the shared free AI. It resets tomorrow. Everything that doesn't need the AI still works.` };
+    const kind = opts?.light ? 'light' : 'n', cap = opts?.light ? LIGHT_CAP : DAILY_CAP;
+    if (tries.length && !opts?.alt && builtinUse(0, kind) >= cap) return { ok: false, limit: true, error: `You've used the free AI ${cap} times today for ${opts?.light ? 'quick jobs like marking flashcards' : 'bigger jobs like marking answers'}, which is this PC's fair share of the shared free AI. It resets tomorrow. Everything that doesn't need the AI still works.` };
     if (!tries.length) tries.push({ ...cfg, key: getKey(cfg.provider) });
     const r = await ai.chatWithBackups(tries, messages, opts, log);
-    if (r.ok && !own) builtinUse(1);
+    // The second opinion on a marked answer is free: it comes with a mark already counted.
+    if (r.ok && !own && !opts?.alt) builtinUse(1, kind);
     return r;
   });
   ipcMain.handle('ai:models', async (_e, cfg) => {

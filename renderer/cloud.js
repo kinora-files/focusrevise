@@ -94,6 +94,7 @@
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return `${s.length}:${h >>> 0}`; };
   async function backup(force) {
     if (!C.st.signedIn || C.busy) return false;
+    if (stamp()) orig();
     const text = slim(), h = hash(text);
     if (!force && h === lastSent) { dirty = false; return true; }
     C.busy = 'Backing up…'; C.err = ''; paint();
@@ -134,17 +135,116 @@
       const parsed = unslim(JSON.parse(data));
       Object.keys(S).forEach(k => delete S[k]); Object.assign(S, fromSaved(parsed));
       if (save() === false) throw new Error('This device ran out of space for the backup.');
-      flushSave(); lastSent = '';
+      flushSave(); lastSent = ''; localStorage.removeItem(SEEN);
       toast('Restored. Reloading…'); setTimeout(() => location.reload(), 600);
     } catch (e) { C.err = e.message; C.busy = ''; paint(); }
   }
+
+  // ---------- Sync between devices ----------
+  // Every device signed in to the same Google account reads the others' dev-<id>.frb and merges it in.
+  // Each item (deck, card, note, task...) carries u = when it last changed on any device; the newest wins, item by item.
+  // Deleted items are remembered in S.gone (id -> when) so a merge doesn't bring them back.
+  // shortcut: settings, folders (union only) and other non-list data stay per device; folder deletes don't sync.
+  const SEEN = 'fr-sync-seen', AT = 'fr-sync-at';
+  const readLS = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
+  const isList = a => Array.isArray(a) && a.length > 0 && a.every(x => x && typeof x === 'object' && typeof x.id === 'string' && x.id);
+  const itemHash = (o, deck) => { const { u, cards, chunks, ...rest } = o; return hash((deck || '') + JSON.stringify(rest)); };
+  // All items with an id: top-level lists, plus every card (keyed with its deck so moving a card counts as a change).
+  function items(s) {
+    const out = [];
+    for (const [k, v] of Object.entries(s)) if (isList(v)) v.forEach(o => { out.push([o, '', k]); if (k === 'decks') (o.cards || []).forEach(c => out.push([c, o.id, k])); });
+    return out;
+  }
+  // Marks what changed since last time (and what was deleted). first = never stamped: old items count as old (u 1).
+  // Returns true if it changed anything (the caller saves, so the change times survive a restart).
+  function stamp() {
+    const seen = readLS(SEEN), first = !Object.keys(seen).length, now = Date.now(), next = {};
+    let changed = false;
+    S.gone ||= {};
+    for (const [o, deck, k] of items(S)) {
+      const h = `${k}|${itemHash(o, deck)}`;
+      if (seen[o.id] !== h) { const u = first ? o.u || 1 : now; if (o.u !== u) { o.u = u; changed = true; } }
+      next[o.id] = h;
+    }
+    // Gone = its list is still a proper list (or empty) and the id is no longer in it. A list that stopped looking
+    // like a list (e.g. one odd entry) never counts as everything deleted.
+    if (!first) for (const [id, v] of Object.entries(seen)) {
+      const k = v.split('|')[0], list = S[k];
+      if (!(id in next) && Array.isArray(list) && (!list.length || isList(list))) { S.gone[id] = now; changed = true; }
+    }
+    for (const [id, t] of Object.entries(S.gone)) if (now - t > 120 * 864e5) delete S.gone[id];
+    localStorage.setItem(SEEN, JSON.stringify(next));
+    return changed;
+  }
+  function remember() { const next = {}; for (const [o, deck, k] of items(S)) next[o.id] = `${k}|${itemHash(o, deck)}`; localStorage.setItem(SEEN, JSON.stringify(next)); }
+  // Newest of each id; ids deleted after their last change are left out.
+  function mergeList(mine = [], theirs = [], gone) {
+    const byId = new Map(mine.map(o => [o.id, o])), out = [];
+    const keep = o => !(gone[o.id] >= (o.u || 0));
+    for (const o of mine) { const t = theirs.find(x => x.id === o.id); out.push(t && (t.u || 0) > (o.u || 0) ? t : o); }
+    for (const t of theirs) if (!byId.has(t.id)) out.push(t);
+    return out.filter(keep);
+  }
+  function merge(r) {
+    const gone = { ...S.gone };
+    for (const [id, t] of Object.entries(r.gone || {})) if (!(gone[id] >= t)) gone[id] = t;
+    for (const k of Object.keys(r)) {
+      if (['settings', 'gone', 'aiCache', 'dataCache'].includes(k)) continue;
+      const a = S[k], b = r[k];
+      if (isList(a) || isList(b)) {
+        if (a && !Array.isArray(a)) continue;
+        if (k === 'decks') {
+          S.decks = mergeList(a, b, gone).map(d => {
+            const other = (b || []).find(x => x.id === d.id), mineD = (a || []).find(x => x.id === d.id);
+            return { ...d, cards: mergeList(mineD?.cards || [], other?.cards || [], gone) };
+          });
+          // A card moved to another deck on one device: keep only its newest copy.
+          const best = new Map();
+          S.decks.forEach(d => d.cards.forEach(c => { const x = best.get(c.id); if (!x || (c.u || 0) > (x.u || 0)) best.set(c.id, c); }));
+          S.decks.forEach(d => { d.cards = d.cards.filter(c => best.get(c.id) === c); });
+        } else S[k] = mergeList(a || [], b || [], gone);
+      } else if (Array.isArray(b) && (Array.isArray(a) || a == null)) {
+        // Lists without ids (scores, logs): add what's new.
+        const have = new Set((a || []).map(x => JSON.stringify(x)));
+        S[k] = [...(a || []), ...b.filter(x => !have.has(JSON.stringify(x)))].slice(-5000);
+      } else if (a == null) S[k] = b;
+    }
+    S.gone = gone;
+  }
+  async function sync(manual) {
+    if (!C.st.signedIn || C.busy) return false;
+    C.busy = 'Syncing…'; C.err = ''; paint();
+    let got = 0;
+    try {
+      const list = await files(), at = readLS(AT);
+      const others = list.filter(f => /^dev-/.test(f.name) && f.appProperties?.dev !== dev && Number(f.appProperties?.at) > (at[f.appProperties?.dev] || 0));
+      if (!others.length && stamp()) orig();
+      if (others.length) {
+        stamp();
+        const before = slim();
+        for (const f of others) {
+          const { key } = await keyFor(list, f.appProperties.kid);
+          merge(unslim(JSON.parse(await unpack((await call('GET', `${DRIVE}/${f.id}?alt=media`)).body, key))));
+          at[f.appProperties.dev] = Number(f.appProperties.at); got++;
+        }
+        remember();
+        localStorage.setItem(AT, JSON.stringify(at));
+        if (slim() !== before) { C.busy = ''; save(); render(); toast('Synced: changes from your other device are here.'); }
+      }
+      C.synced = Date.now(); localStorage.setItem('fr-cloud-synced', String(C.synced));
+      if (manual && !got) toast('Up to date.');
+      return true;
+    } catch (e) { C.err = e.message || String(e); return false; } finally { C.busy = ''; paint(); }
+  }
+  C.synced = Number(localStorage.getItem('fr-cloud-synced')) || 0;
 
   // Back up a minute and a half after the last change, and straight away when the app is hidden or closed.
   const orig = save;
   // eslint-disable-next-line no-global-assign
   save = function (...a) { const r = orig.apply(this, a); if (C.st.signedIn) { dirty = true; clearTimeout(timer); timer = setTimeout(() => backup(), 90000); } return r; };
-  document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) backup(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) backup(); else if (!document.hidden) sync(); });
   setInterval(() => { if (dirty) backup(); }, 15 * 60000);
+  setInterval(() => { if (!document.hidden) sync(); }, 5 * 60000);
 
   // ---------- Settings card ----------
   const ago = t => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
@@ -154,7 +254,7 @@
     if (!C.st.ready) return;
     let b = document.querySelector('.nav[data-view=cloud]');
     if (!b) { document.querySelector('.nav[data-view=home]')?.insertAdjacentHTML('afterend', '<button class="nav" data-view="cloud">☁️ <span></span></button>'); b = document.querySelector('.nav[data-view=cloud]'); }
-    if (b) b.querySelector('span').textContent = !C.st.signedIn ? 'Sign in with Google' : C.err ? 'Backup: problem' : C.busy ? 'Backing up…' : 'Backed up ✓';
+    if (b) b.querySelector('span').textContent = !C.st.signedIn ? 'Sign in with Google' : C.err ? 'Sync: problem' : C.busy ? C.busy : 'Synced ✓';
   }
   function paint() { navButton(); if (current === 'cloud') render(); }
   views.cloud = () => `<h1>☁️ Backup and sign-in</h1>${card() || '<p>Google sign-in is not set up in this copy of the app.</p>'}`;
@@ -169,8 +269,9 @@
     const row = f => `<div class="task"><span class="grow">${f.mine ? '<b>This device</b>' : esc(f.name)} · ${new Date(f.at).toLocaleString()} <span class="muted">(${kb(f.size)})</span></span><button class="btn ghost small" data-act="cloud-restore" data-id="${esc(f.id)}" ${C.busy ? 'disabled' : ''}>Restore</button></div>`;
     return `<div class="card stack" id="cloud-card"><h3>☁️ Cloud backup</h3>
       <p style="margin:0">Signed in as <b>${esc(st.email || 'your Google account')}</b>. Backed up: <b>${C.busy || ago(C.last)}</b>${C.err ? ` · <span class="bad-text">${esc(C.err)}</span>` : ''}</p>
-      <p class="muted" style="margin:0">Backs up by itself after changes. Encrypted (AES-256) and compressed before it leaves this device. One copy a day is kept for 30 days.</p>
-      <div class="row"><button class="btn" data-act="cloud-now" ${C.busy ? 'disabled' : ''}>Back up now</button><button class="btn ghost" data-act="cloud-list" ${C.busy ? 'disabled' : ''}>Restore a backup…</button><button class="link" data-act="cloud-out">Sign out</button></div>
+      <p style="margin:0">📱💻 <b>Sync:</b> sign in with this same Google account on your phone and PC, and cards, decks, folders, notes and plans stay the same on both, anywhere (no shared Wi-Fi needed). Last synced: <b>${ago(C.synced)}</b>.</p>
+      <p class="muted" style="margin:0">Syncs when you open the app and every 5 minutes; backs up a minute and a half after changes. If the same card was changed on both, the newest change wins. Encrypted (AES-256) and compressed before it leaves this device. One copy a day is kept for 30 days.</p>
+      <div class="row"><button class="btn" data-act="cloud-now" ${C.busy ? 'disabled' : ''}>Sync now</button><button class="btn ghost" data-act="cloud-list" ${C.busy ? 'disabled' : ''}>Restore a backup…</button><button class="link" data-act="cloud-out">Sign out</button></div>
       ${L ? `<details open><summary>Latest backup of each device</summary>${devs.map(row).join('') || '<p class="muted">No backups yet.</p>'}</details>
         ${snaps.length ? `<details><summary>Older daily copies (${snaps.length})</summary>${snaps.map(row).join('')}</details>` : ''}` : ''}</div>`;
   }
@@ -182,17 +283,14 @@
       C.busy = '';
       if (!r.ok) { C.err = r.error; paint(); return; }
       C.st = await A.status(); paint(); toast(`Signed in as ${r.email || 'Google'}.`);
-      await loadList();
-      // Fresh device and a backup exists elsewhere: offer it before backing up this empty one.
-      const empty = !S.decks.some(d => d.cards.length) && !(S.notes || []).length && !S.tasks.length;
-      if (empty && C.list?.some(f => !f.snap && !f.mine)) { toast('Found your backup: press Restore to bring it to this device.'); return; }
-      backup(true);
+      // Brings in everything from your other devices, then backs this one up.
+      await sync(); backup(true);
     },
     'cloud-out': async () => { if (!confirm('Sign out of Google? Backups stop on this device (the ones in your Drive stay).')) return; await A.signOut(); C.st = await A.status(); C.list = null; render(); },
-    'cloud-now': async () => { if (await backup(true)) toast('Backed up.'); },
+    'cloud-now': async () => { if (await sync(true) && await backup(true)) toast('Synced and backed up.'); },
     'cloud-list': () => loadList(),
     'cloud-restore': el => restore(el.dataset.id),
   });
 
-  A.status().then(s => { C.st = s; if (s.signedIn) setTimeout(() => backup(), 20000); paint(); }).catch(() => {});
+  A.status().then(s => { C.st = s; if (s.signedIn) setTimeout(async () => { await sync(); backup(); }, 3000); paint(); }).catch(() => {});
 })();

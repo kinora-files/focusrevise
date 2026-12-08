@@ -92,7 +92,7 @@ function parseText(text, fallbackName) {
     const cols = splitLine(rec, sep);
     const card = toCard(cols.filter((_, n) => !skip.has(n)));
     if (!card) continue;
-    const name = deckCol >= 0 && cols[deckCol] ? cols[deckCol].replace(/::/g, ' › ') : fallbackName;
+    const name = deckCol >= 0 && cols[deckCol] ? cols[deckCol].trim() : fallbackName; // keeps Anki's "Parent::Child" tree
     (decks[name] ||= []).push(card);
   }
   return Object.entries(decks).map(([name, cards]) => ({ name, cards }));
@@ -164,9 +164,9 @@ function readCollection(db, fallbackName, media) {
   const d = new DatabaseSync(tmp, { readOnly: true });
   try {
     const deckNames = {};
-    try { for (const r of d.prepare('SELECT id, name FROM decks').all()) deckNames[r.id] = String(r.name).replace(/\x1f/g, ' › '); }
+    try { for (const r of d.prepare('SELECT id, name FROM decks').all()) deckNames[r.id] = String(r.name).replace(/\x1f/g, '::'); }
     catch { // older collections keep decks as JSON in the col table
-      try { for (const x of Object.values(JSON.parse(d.prepare('SELECT decks FROM col').get().decks))) deckNames[x.id] = String(x.name).replace(/::/g, ' › '); } catch { /* none */ }
+      try { for (const x of Object.values(JSON.parse(d.prepare('SELECT decks FROM col').get().decks))) deckNames[x.id] = String(x.name); } catch { /* none */ }
     }
     const rows = d.prepare('SELECT n.flds AS flds, MIN(c.did) AS did FROM notes n LEFT JOIN cards c ON c.nid = n.id GROUP BY n.id').all();
     const decks = {};

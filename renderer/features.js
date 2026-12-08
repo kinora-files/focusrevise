@@ -386,7 +386,7 @@ Object.assign(actions, {
     const text = [v('intro'), ...Array.from({ length: n }, (_, i) => ['p', 'e', 'x', 'l', 'v'].map(k => v(k + i)).filter(Boolean).join(' ')), v('concl')].filter(Boolean).join('\n\n');
     if (text.split(/\s+/).length < 15) { toast('Write a bit more in the boxes first.'); return; }
     const marks = Number(essayUI.marks) || '';
-    Object.assign(markerUI, { topic: '', question: essayUI.question, marks, qtype: marks >= 8 ? 'levels' : 'auto', bands: '', caseText: essayUI.caseText || '', scheme: '', typed: text, answer: [], caseImg: [], schemeImg: [], html: '', fromQ: null });
+    Object.assign(markerUI, { topic: '', question: essayUI.question, marks, qtype: marks >= 8 ? 'levels' : 'auto', bands: '', caseText: essayUI.caseText || '', scheme: '', typed: text, answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', fromQ: null });
     go('marker');
   },
 });

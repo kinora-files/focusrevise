@@ -10,7 +10,7 @@ const A = require('../anki.js');
 // Plain text, Anki headers, tab separator, HTML, quoted multi-line field, cloze, stray quote
 let d = A.parseText('#separator:tab\n#html:true\n#deck column:3\nMitosis<br>is?\tCell division\tBio::Cells\n"Two\nlines"\tYes\tBio::Cells\n{{c1::Osmosis}} moves water\t\tBio\nA 12" ruler\tis 30 cm\tBio\n', 'f');
 assert.strictEqual(d.length, 2);
-assert.strictEqual(d[0].name, 'Bio › Cells');
+assert.strictEqual(d[0].name, 'Bio::Cells');
 assert.deepStrictEqual(d[0].cards[0], { front: 'Mitosis\nis?', back: 'Cell division' });
 assert.strictEqual(d[0].cards[1].front, 'Two\nlines');
 assert.deepStrictEqual(d[1].cards[0], { front: '[...] moves water', back: 'Osmosis moves water' });
@@ -48,7 +48,7 @@ for (const newFormat of [false, true]) {
   const db = makeDb(newFormat);
   const files = newFormat ? { 'collection.anki2': Buffer.from('placeholder'), 'collection.anki21b': zlib.zstdCompressSync(db) } : { 'collection.anki2': db };
   const decks = A.parseApkg(zip(files), 'file');
-  assert.deepStrictEqual(decks, [{ name: 'Chem › Bonding', cards: [{ front: 'Ionic bond?', back: 'Transfer of electrons' }] }]);
+  assert.deepStrictEqual(decks, [{ name: 'Chem::Bonding', cards: [{ front: 'Ionic bond?', back: 'Transfer of electrons' }] }]);
 }
 assert.throws(() => A.parseApkg(Buffer.from('not a zip'), 'x'), /not a valid/);
 

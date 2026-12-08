@@ -171,7 +171,7 @@ Reply with ONLY JSON: {"steps": [string] (3-8 steps)}` },
       { role: 'system', content: 'You transcribe handwritten exam answers exactly, word for word. Never correct spelling, grammar or science. Never add or improve anything. Keep line breaks. Write [?] for any word you cannot read. Never guess or invent words: if the photo is too blurry, dark or small to read most of it, set "readable" to false and leave "transcription" empty.' },
       { role: 'user', content: 'Transcribe the student answer in the photo(s). Reply with ONLY JSON: {"readable": boolean, "transcription": string, "unclear": ["words or lines you could not read"]}' },
     ],
-    mark: ({ subject, level, board, question, marks, type, bands, markScheme, caseStudy, hasCaseImages, hasSchemeImages, answer }) => {
+    mark: ({ subject, level, board, question, marks, type, bands, markScheme, caseStudy, hasCaseImages, hasSchemeImages, hasAnswerImages, hasDiagramImages, answer }) => {
       const L = LEVEL_NAMES[level] || level;
       const levelsTxt = bands.map((b, i) => `Level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ');
       const howTo = type === 'levels'
@@ -186,16 +186,18 @@ Reply with ONLY JSON: {"steps": [string] (3-8 steps)}` },
       return [
         { role: 'system', content: `You are a strict, fair, senior ${board} ${L} ${subject} examiner. You mark exactly as a real ${board} examiner would, and you are harsh rather than generous.
 Rules:
-1. Mark ONLY what is written. Never assume what the student meant. Every mark or level needs evidence: quote the student's words.
+1. Mark ONLY what is written or drawn. Never assume what the student meant. Every mark or level needs evidence: quote the student's words, or describe what their diagram shows.
 2. If a mark scheme is given, apply it strictly. Accept other wording only where the mark scheme would ("allow", "accept", "or equivalent").
 3. If no mark scheme is given, use the usual ${board} standard for this command word and tariff, and say the mark is an estimate.
 4. When torn between two levels or between awarding and not awarding a mark, choose the LOWER. Never give benefit of the doubt.
 5. Spelling and grammar only matter where they make the meaning unclear (or where the mark scheme gives marks for them). Wrong key terms are wrong.
-6. Feedback must be specific, objective and kind. ${STYLE}` },
+6. Feedback must be specific, objective and kind: say what went well as clearly as what went wrong.
+7. Before saying a figure, date or fact in the answer is wrong, check it word for word against the case study and the photos. If it matches, it is NOT an error. Never invent mistakes.
+8. Diagrams count as part of the answer. Look at every diagram in the photos: credit correct axes, labels, curves, shifts and equilibrium points, and say exactly what is wrong if anything is. Never say there is no diagram when a photo shows one. ${STYLE}` },
         { role: 'user', content: `Exam board: ${board}. Level: ${L}. Subject: ${subject}.
 Question (${marks} marks): ${question}
 ${caseStudy ? `Case study / extract:\n"""${caseStudy}"""\n` : ''}${hasCaseImages ? 'The case study / extract is also in the photo(s).\n' : ''}Mark scheme: ${markScheme || (hasSchemeImages ? '(see the mark scheme photo)' : '(none supplied)')}
-
+${hasAnswerImages ? "Photos of the student's handwritten answer are attached: the typed answer below was read from them. Use the photos for anything drawn (diagrams, graphs, working).\n" : ''}${hasDiagramImages ? "The student's diagram(s) are attached as photos labelled 'Student's diagram'. Mark them as part of the answer.\n" : ''}
 ${howTo}
 
 The student's answer:
@@ -204,11 +206,11 @@ The student's answer:
 Reply with ONLY JSON:
 {"type": "${type}",
  ${type === 'levels'
-    ? '"level": number (0-' + bands.length + '), "within": "low" | "mid" | "high", "level_reasoning": "why this level and not the one above, quoting the answer", "ao_comments": [{"ao": "e.g. AO1 knowledge", "comment": string}],'
+    ? '"level": number (0-' + bands.length + '), "within": "low" | "mid" | "high", "level_reasoning": "why this level and not the one above, quoting the answer", "level_evidence": [{"quote": "exact words from the answer (or the diagram) that earned this level", "why": "which skill it shows, e.g. AO3: a chain of reasoning from cap to price to how firms behave"}] (2-4 items), "ao_comments": [{"ao": "e.g. AO1 Knowledge", "well": "what went well, quoting the answer", "fix": "what was wrong or missing, or empty"}], "to_next_level": "exactly what would have lifted it to the next level (or full marks)",'
     : '"points": [{"point": "mark scheme point", "awarded": boolean, "marks": number, "type": "e.g. M1, A1, B1 or AO1", "evidence": "quote from the answer, or empty"}],'}
  "mark_scheme_used": "official" | "estimated",
  "confidence": "high" | "medium" | "low",
- "strengths": [string], "missing": [string], "next_steps": [string] (3 concrete actions),
+ "diagram": "if the question needs a diagram or the student drew one: what is right and what is wrong with it; else empty", "strengths": [string], "missing": [string], "next_steps": [string] (3 concrete actions),
  "model_answer": "a full-mark answer", "examiner_comment": "2-3 sentences"}` },
       ];
     },

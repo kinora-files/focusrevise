@@ -23,7 +23,7 @@
   }
   const oldGrade = actions.grade;
   actions.grade = el => {
-    const deck = S.decks.find(d => d.id === cardsUI.studying), c0 = cardsUI.queue[0], cram = cardsUI.cram;
+    const c0 = cardsUI.queue[0], deck = c0 && deckOf(c0.id), cram = cardsUI.cram;
     const prev = c0 && { fg: c0.fg, rn: c0.rn || 0, last: c0.last, s: c0.s, box: c0.box };
     oldGrade(el);
     if (!c0 || cram || !deck || !S.settings.smart) return;
