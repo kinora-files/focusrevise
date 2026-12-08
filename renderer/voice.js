@@ -160,7 +160,7 @@
   }
   Object.assign(actions, {
     'tutor-talk': tutorListen,
-    'tutor-type': () => { const t = prompt('Type your answer to the tutor:'); if (t?.trim()) tutorReply(t.trim()); },
+    'tutor-type': async () => { const t = await askText('Type your answer to the tutor:'); if (t?.trim()) tutorReply(t.trim()); },
     'tutor-end': () => {
       speechSynthesis.cancel();
       if (tutor.log.length > 2) {

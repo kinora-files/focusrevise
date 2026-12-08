@@ -281,7 +281,7 @@
       inp.onchange = async () => {
         const f = inp.files[0]; if (!f) return;
         try {
-          const img = await shrink(f), name = (prompt('Name this diagram (e.g. The heart):', f.name.replace(/\.\w+$/, '')) || 'Diagram').slice(0, 60);
+          const img = await shrink(f), name = (await askText('Name this diagram (e.g. The heart):', f.name.replace(/\.\w+$/, '')) || 'Diagram').slice(0, 60);
           const d = { id: uid(), name, img, labels: [] }; S.diagrams.push(d); save(); dg.open = d.id; dg.mode = 'edit'; render();
         } catch (e) { toast(e.message); }
       };
@@ -290,10 +290,10 @@
     'dg-open': el => { dg.open = el.dataset.id; dg.mode = 'study'; dg.shown = new Set(); dg.ask = null; render(); },
     'dg-close': () => { dg.open = null; render(); },
     'dg-mode': el => { dg.mode = el.dataset.m; dg.shown = new Set(); dg.ask = null; render(); },
-    'dg-add': (el, e) => {
+    'dg-add': async (el, e) => {
       if (dg.mode !== 'edit' || e?.target.closest('.dg-dot')) return;
       const r = el.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * 100, y = ((e.clientY - r.top) / r.height) * 100;
-      const text = prompt('What is here?'); if (!text?.trim()) return;
+      const text = await askText('What is here?'); if (!text?.trim()) return;
       S.diagrams.find(d => d.id === dg.open).labels.push({ x: +x.toFixed(1), y: +y.toFixed(1), text: text.trim().slice(0, 60) }); save(); render();
     },
     'dg-dot': el => {

@@ -244,6 +244,21 @@ function sideTool(id) {
   if (id === 'mic-btn') { dictate(); return; }
   save(); applySettings(); if (current === 'settings') render();
 }
+// In-app text box. window.prompt() does nothing in the Windows app (Electron) or the phone app, so never use it.
+function askText(message, value = '') {
+  return new Promise(done => {
+    const box = document.createElement('div'); box.className = 'overlay'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.innerHTML = `<form class="card tour-card"><label style="display:block;margin-bottom:8px">${esc(message)}</label><input name="v" style="width:100%" autocomplete="off">
+      <div class="row" style="margin-top:12px"><button class="btn" type="submit">OK</button><button class="btn ghost" type="button" data-x>Cancel</button></div></form>`;
+    const input = box.querySelector('input'), end = v => { box.remove(); done(v); };
+    input.value = value;
+    box.querySelector('form').onsubmit = e => { e.preventDefault(); end(input.value); };
+    box.querySelector('[data-x]').onclick = () => end(null);
+    box.onclick = e => { if (e.target === box) end(null); };
+    box.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } };
+    document.body.appendChild(box); input.focus(); input.select();
+  });
+}
 function showHelp() {
   if ($('#help')) { $('#help').remove(); return; }
   const box = document.createElement('div'); box.id = 'help'; box.className = 'overlay'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
@@ -538,30 +553,17 @@ const views = {
 
   cards() {
     if (cardsUI.studying) return studyView();
+    const o = cardsUI.open, deck = o && state.decks.find(d => d.id === o);
+    if (deck) return deckPage(deck);
+    if (o?.startsWith('folder:') && folderPaths().includes(o.slice(7))) return folderPage(o.slice(7));
     return `<h1>Flashcards</h1>
-      <p class="lead">Cards you get right come back less often. Cards you get wrong come back soon.</p>
-      ${state.decks.length ? (() => { const due = state.decks.reduce((n, d) => n + d.cards.filter(c => Logic.isDue(c)).length, 0);
-        return `<div class="card due-sum"><button class="btn ghost small" style="float:right;margin-left:10px" data-act="go" data-view="cardbrowse">🔎 Browse all cards</button><button class="btn ghost small" style="float:right;margin-left:10px" data-act="folder-new" data-path="">📁 New folder</button>${due ? `<b>${due} card${due === 1 ? '' : 's'} to review today.</b> Press <b>Study</b> on a deck below.` : '✅ <b>All caught up.</b> Nothing to review today.'}
-        <div class="row study-opts"><span class="muted">When studying:</span>
-        <label><input type="checkbox" data-act-change="set" name="cardType" ${state.settings.cardType ? 'checked' : ''}> Type my answer first</label>
-        <label><input type="checkbox" data-act-change="set" name="cardReverse" ${state.settings.cardReverse ? 'checked' : ''}> Answer side first</label>
-        <label><input type="checkbox" data-act-change="set" name="cardSpeak" ${state.settings.cardSpeak ? 'checked' : ''}> Read aloud</label></div>
-        <div class="row study-opts"><span class="muted">Show again:</span>
-        <label>"Didn't know" after <input type="number" min="0" max="50" data-act-change="timing-n" name="againAfter" value="${state.timing.againAfter ?? 3}" style="width:64px"> cards</label>
-        <label>"Hard" after <input type="number" min="0" max="50" data-act-change="timing-n" name="hardAfter" value="${state.timing.hardAfter ?? 0}" style="width:64px"> cards <span class="muted">(0 = not this session)</span></label></div></div>`; })() : ''}
-      ${deckTree()}
-      <details class="card add-tools" ${state.decks.length ? '' : 'open'}><summary>➕ New deck, import, and more ways to add cards</summary>
-        ${slot('cards')}<h3>New deck</h3>
-        <form id="deck-form" class="row"><div class="grow"><input name="name" required placeholder="Deck name, e.g. Cell biology"></div>
-        <div class="grow"><select name="subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div>
-        ${folderPaths().length ? `<div class="grow"><select name="group" aria-label="Folder">${opts([['', 'No folder'], ...folderPaths().sort().map(x => [x, '📁 ' + x.split('::').join(' › ')])], '')}</select></div>` : ''}
-        <button class="btn" type="submit">Create</button></form>
-        <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="folder-new" data-path="">📁 New folder</button><span class="muted">Folders hold decks and other folders, like Anki. Drag decks and folders onto a folder to move them.</span></div>
-        <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="anki-import">⬆ Import Anki deck (.apkg) or text file (.txt)</button></div>
-        <p class="muted">Text files use Anki's format: one card per line, front and back separated by a <b>tab</b> (or set <code>#separator:</code> at the top, like Anki). Cloze cards work too.</p>
-        <p class="muted">Change when "Didn't know", "Hard" and "Knew it" cards come back: <button class="link" data-act="go" data-view="settings">Settings → Flashcard timings</button></p>
-        ${state.decks.length ? '<p class="muted">Tips: drag a deck by its name to reorder it or drop it on a group; drag a card onto another deck to move it. No mouse? Tab to a deck or card, ↑ ↓ to move between them, Enter to study, Alt + arrow keys to move it.</p>' : ''}</details>
-      <datalist id="group-list">${folderPaths().map(g => `<option value="${esc(g)}">`).join('')}</datalist>`;
+      ${state.decks.length || folderPaths().length ? `<div class="card deck-list">${DL_HEAD}${deckTree()}</div>` : '<div class="card"><p>No decks yet. Create one, or import your Anki decks.</p></div>'}
+      <div class="row dl-bar"><button class="btn" data-act="deck-new" data-path="">＋ Create deck</button>
+        <button class="btn ghost" data-act="folder-new" data-path="">📁 Create folder</button>
+        <button class="btn ghost" data-act="anki-import">⬆ Import file</button>
+        <button class="btn ghost" data-act="go" data-view="cardbrowse" ${state.decks.length ? '' : 'disabled'}>🔎 Browse</button></div>
+      <p class="muted">Click a deck to study it. ▸ opens a folder. Drag decks and folders onto a folder to move them.
+        Import takes Anki packages (.apkg) and text files (front, tab, back on each line), and keeps Anki's folders.</p>${slot('cards')}`;
   },
 
   explain() {
@@ -752,7 +754,8 @@ const views = {
 };
 
 // ---------- Sub-state for views ----------
-const cardsUI = { studying: null, queue: [], flipped: false, cram: false, history: [], typed: '', open: null, ai: null };
+// open: the deck id (or 'folder:<path>') whose page is showing; null = the deck list. panels: which folds on that page are open.
+const cardsUI = { studying: null, queue: [], flipped: false, cram: false, history: [], typed: '', open: null, panels: {}, ai: null };
 const explainUI = { topic: '', html: '', data: null, ctx: null };
 const practiceUI = { topic: '', html: '', data: null, ctx: null };
 const markerUI = { topic: '', question: '', marks: '', qtype: 'auto', bands: '', caseText: '', scheme: '', typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', camKey: null, stream: null };
@@ -933,6 +936,7 @@ function showUpdate(s) {
 let current = 'home';
 function go(name) {
   if (markerUI.stream && name !== 'marker') stopCamera();
+  if (name === 'cards' && current !== 'cards') cardsUI.open = null; // like Anki: Flashcards opens on the deck list
   current = name;
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === name));
   if (name === 'settings' && !settingsUI.providers) {
@@ -1418,25 +1422,39 @@ const actions = {
     cardsUI.queue = state.decks.filter(d => inFolder(d, p)).flatMap(d => d.cards.filter(c => Logic.isDue(c))).sort(() => Math.random() - 0.5);
     render();
   },
-  'folder-new': el => {
-    const parent = el.dataset.path || '', name = folderName(prompt(parent ? `New folder inside "${parent.split('::').pop()}". Name:` : 'New folder name, e.g. Biology or Paper 1:'));
+  'deck-open': el => { cardsUI.open = el.dataset.id; cardsUI.panels = { add: !state.decks.find(d => d.id === el.dataset.id)?.cards.length }; render(); view.scrollTop = 0; window.scrollTo(0, 0); },
+  'deck-back': () => { cardsUI.open = null; render(); },
+  // Like Anki: one name box; "Biology::Cells" makes the deck Cells inside the folder Biology.
+  'deck-new': async el => {
+    const parent = el.dataset.path || '';
+    const raw = await askText(parent ? `New deck inside "${parent.split('::').pop()}". Name:` : 'New deck name. To put it in a folder, type Folder::Deck, e.g. Biology::Cells', '');
+    const parts = String(raw || '').split('::').map(x => x.trim()).filter(Boolean);
+    if (!parts.length) return;
+    const name = parts.pop().slice(0, 80), group = [parent, ...parts.map(folderName)].filter(Boolean).join('::').slice(0, 160);
+    const d = { id: uid(), name, subject: state.settings.subject || SUBJECTS[0], group, cards: [] };
+    state.decks.push(d); Object.assign(cardsUI, { open: d.id, panels: { add: true } });
+    save(); render(); view.scrollTop = 0; window.scrollTo(0, 0); toast(`Deck "${name}" made. Add cards below.`);
+  },
+  'folder-new': async el => {
+    const parent = el.dataset.path || '', name = folderName(await askText(parent ? `New folder inside "${parent.split('::').pop()}". Name:` : 'New folder name, e.g. Biology or Paper 1:'));
     if (!name) return;
     const path = parent ? parent + '::' + name : name;
     state.folders = [...new Set([...folderPaths(), path])];
     const c = closedFolders(); c.delete(parent); localStorage.setItem(FOLDED, JSON.stringify([...c]));
     save(); render(); toast(`Folder "${name}" made. Drag decks onto it, or set a deck's Folder box.`);
   },
-  'folder-rename': el => {
-    const from = el.dataset.path, name = folderName(prompt('Rename folder to:', from.split('::').pop()));
+  'folder-rename': async el => {
+    const from = el.dataset.path, name = folderName(await askText('Rename folder to:', from.split('::').pop()));
     if (!name) return;
-    moveFolder(from, (parentOf(from) ? parentOf(from) + '::' : '') + name); save(); render();
+    const to = (parentOf(from) ? parentOf(from) + '::' : '') + name;
+    moveFolder(from, to); if (cardsUI.open === 'folder:' + from) cardsUI.open = 'folder:' + to; save(); render();
   },
   'folder-del': el => {
     const p = el.dataset.path, up = parentOf(p), n = state.decks.filter(d => inFolder(d, p)).length;
     if (!confirm(`Delete the folder "${p.split('::').pop()}"?${n ? ` Its ${n} deck(s) move ${up ? 'up into "' + up.split('::').pop() + '"' : 'out of folders'}. No cards are deleted.` : ''}`)) return;
     state.decks.forEach(d => { if (inFolder(d, p)) d.group = up; });
     state.folders = folderPaths().filter(x => x !== p && !x.startsWith(p + '::'));
-    save(); render();
+    cardsUI.open = up ? 'folder:' + up : null; save(); render();
   },
   'folder-toggle': el => {
     const c = closedFolders(), p = el.dataset.path;
@@ -1444,7 +1462,7 @@ const actions = {
     localStorage.setItem(FOLDED, JSON.stringify([...c])); render();
   },
   'study-exit': () => { cardsUI.studying = null; save(); render(); },
-  'deck-del': el => { if (confirm('Delete this deck and all its cards?')) { state.decks = state.decks.filter(d => d.id !== el.dataset.id); save(); render(); } },
+  'deck-del': el => { if (confirm('Delete this deck and all its cards?')) { state.decks = state.decks.filter(d => d.id !== el.dataset.id); cardsUI.open = null; save(); render(); } },
   'card-del': el => { const d = state.decks.find(x => x.id === el.dataset.deck); d.cards = d.cards.filter(c => c.id !== el.dataset.id); save(); render(); },
 
   // explain
@@ -1706,40 +1724,70 @@ view.addEventListener('change', e => {
 view.addEventListener('input', e => {
   if (e.target.id === 't-intent') timer.intention = e.target.value;
 });
-function deckCard(d) {
-        const due = d.cards.filter(c => Logic.isDue(c)).length;
-        const known = d.cards.filter(c => (c.box || 1) >= 4).length, tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
-        const pct = d.cards.length ? Math.round((known / d.cards.length) * 100) : 0;
-        return `<div class="card" data-deck-drop="${d.id}"><div class="row"><div class="grow drag-handle" draggable="true" tabindex="0" data-drag-deck="${d.id}" title="Drag to move this deck" aria-label="Deck ${esc(d.name)}: ${due} due. Enter to study, Alt and arrow keys to move"><h2 style="margin:0">⠿ ${esc(d.name)}</h2>
-          <span class="muted">${esc(d.subject)} · ${d.cards.length} cards · <b>${due} due</b> · ${pct}% known well${tricky ? ` · <b>${tricky} tricky</b>` : ''}</span>
-          <span class="bar"><span style="width:${pct}%" class="good"></span></span></div>
-          <button class="btn" data-act="study" data-id="${d.id}" ${due ? '' : 'disabled'}>Study ${due}</button>
-          <button class="btn ghost small" data-act="study" data-cram="1" data-id="${d.id}" ${d.cards.length ? '' : 'disabled'} title="Go through every card. Doesn't change when they come back.">Practise all</button>
-          ${tricky ? `<button class="btn ghost small" data-act="study" data-cram="tricky" data-id="${d.id}">Tricky ${tricky}</button>` : ''}
-          <button class="btn ghost small" data-act="listen" data-id="${d.id}" ${d.cards.length ? '' : 'disabled'} title="Hands-free: hear each card and its answer">🎧 Listen</button></div>
-          <details style="margin-top:10px" data-deck-open="${d.id}" ${cardsUI.open === d.id ? 'open' : ''}><summary>Add or see cards</summary>
-            <form class="row deck-edit" data-id="${d.id}" style="margin-top:10px"><div class="grow"><input name="name" required value="${esc(d.name)}" aria-label="Deck name"></div>
-              <div class="grow"><select name="subject" aria-label="Subject">${opts(SUBJECTS.map(x => [x, x]), d.subject)}</select></div>
-              <div class="grow"><input name="group" list="group-list" value="${esc(d.group || '')}" placeholder="Folder (optional), e.g. Biology::Cells" aria-label="Folder"></div>
-              <button class="btn ghost small" type="submit">Save</button>
-              <button class="btn ghost small" type="button" data-act="deck-export" data-id="${d.id}">⬇ Export for Anki (.txt)</button>
-              <button class="btn ghost small" type="button" data-act="deck-del" data-id="${d.id}">Delete deck</button></form>
-            <form class="stack add-card" data-id="${d.id}" style="margin-top:10px">
-              <div class="row"><div class="grow"><input name="front" required placeholder="Front: a question, or a sentence with a {{gap}}"></div>
-              <div class="grow"><input name="back" placeholder="Back: the answer (leave empty for a gap card)"></div><button class="btn" type="submit">Add</button></div>
-              <p class="muted" style="margin:0">Fill-the-gap card: put the word to hide in double curly brackets, e.g. <code>Photosynthesis happens in the {{chloroplasts}}</code>.</p>
-              <label class="muted">🖼️ Picture on the front (optional, e.g. a diagram to label) <input type="file" name="img" accept="image/*"></label></form>
-            <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="notes-cards" data-id="${d.id}">📷 Make cards from a photo of my notes</button></div>
-            <form class="row ai-cards" data-id="${d.id}" style="margin-top:10px">
-              <div class="grow"><input name="topic" required placeholder="✨ Topic to make cards from, e.g. Mitosis"></div>
-              <select name="count" style="width:auto">${opts([5, 10, 15].map(n => [n, n + ' cards']), 10)}</select>
-              <select name="kind" style="width:auto" aria-label="Card type">${opts([['qa', 'Question cards'], ['cloze', 'Fill-the-gap cards']], 'qa')}</select>
-              <button class="btn ghost" type="submit">Make cards</button></form>
-            ${d.cards.map(c => `<div class="task drag-handle" draggable="true" tabindex="0" data-drag-card="${c.id}" data-deck="${d.id}" title="Drag to reorder, or drop on another deck" aria-label="Card: ${esc(c.front)}. Alt and arrow keys to move"><span>⠿ ${c.img ? '🖼️ ' : ''}<b>${esc(c.front)}</b> — ${esc(c.back)}</span>
-              ${(c.lapses || 0) >= Logic.TRICKY ? '<span class="tag tag-bad">tricky</span>' : ''}<span class="tag">box ${c.box || 1}</span>
-              <button class="btn ghost small" data-act="card-edit" data-deck="${d.id}" data-id="${c.id}" aria-label="Edit">✎</button>
-              <button class="btn ghost small" data-act="card-del" data-deck="${d.id}" data-id="${c.id}" aria-label="Delete">✕</button></div>`).join('')}
-          </details></div>`;
+// Anki-style counts: New = never studied, Due = studied before and due today.
+const cardCounts = cards => ({ nw: cards.filter(c => !c.susp && !c.due).length, due: cards.filter(c => c.due && Logic.isDue(c)).length });
+const countCells = cards => { const { nw, due } = cardCounts(cards); return `<span class="dl-n dl-new${nw ? '' : ' zero'}">${nw}</span><span class="dl-n dl-due${due ? '' : ' zero'}">${due}</span>`; };
+const DL_HEAD = '<div class="dl-row dl-headrow" aria-hidden="true"><span class="dl-tog"></span><span class="dl-name">Deck</span><span class="dl-n">New</span><span class="dl-n">Due</span></div>';
+const panel = (name, title, body) => `<details class="card" data-panel="${name}" ${cardsUI.panels[name] ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
+// A deck's own page (Anki's deck overview): counts, Study now, then folds for adding cards, the card list and options.
+function deckPage(d) {
+  const { nw, due } = cardCounts(d.cards), tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
+  return `<button class="link" data-act="deck-back">‹ Decks</button>
+    <h1>${esc(d.name)}</h1><p class="muted">${d.group ? `📁 ${esc(d.group.split('::').join(' › '))} · ` : ''}${esc(d.subject)} · ${d.cards.length} cards</p>
+    <div class="card deck-over" data-deck-drop="${d.id}">
+      <div class="over-counts"><span>New <b class="dl-new">${nw}</b></span><span>Due <b class="dl-due">${due}</b></span></div>
+      ${nw + due ? `<button class="btn big" data-act="study" data-id="${d.id}">Study now</button>` : `<p><b>🎉 Done for today.</b> Nothing is due in this deck.</p>`}
+      <div class="row" style="justify-content:center;margin-top:12px">
+        <button class="btn ghost small" data-act="study" data-cram="1" data-id="${d.id}" ${d.cards.length ? '' : 'disabled'} title="Go through every card. Doesn't change when they come back.">Practise all</button>
+        ${tricky ? `<button class="btn ghost small" data-act="study" data-cram="tricky" data-id="${d.id}">Tricky ${tricky}</button>` : ''}
+        <button class="btn ghost small" data-act="listen" data-id="${d.id}" ${d.cards.length ? '' : 'disabled'} title="Hands-free: hear each card and its answer">🎧 Listen</button></div></div>
+    ${panel('add', '➕ Add cards', `
+      <form class="stack add-card" data-id="${d.id}" style="margin-top:10px">
+        <div class="row"><div class="grow"><input name="front" required placeholder="Front: a question, or a sentence with a {{gap}}"></div>
+        <div class="grow"><input name="back" placeholder="Back: the answer (leave empty for a gap card)"></div><button class="btn" type="submit">Add</button></div>
+        <p class="muted" style="margin:0">Fill-the-gap card: put the word to hide in double curly brackets, e.g. <code>Photosynthesis happens in the {{chloroplasts}}</code>.</p>
+        <label class="muted">🖼️ Picture on the front (optional, e.g. a diagram to label) <input type="file" name="img" accept="image/*"></label></form>
+      <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="notes-cards" data-id="${d.id}">📷 Make cards from a photo of my notes</button></div>
+      <form class="row ai-cards" data-id="${d.id}" style="margin-top:10px">
+        <div class="grow"><input name="topic" required placeholder="✨ Topic to make cards from, e.g. Mitosis"></div>
+        <select name="count" style="width:auto">${opts([5, 10, 15].map(n => [n, n + ' cards']), 10)}</select>
+        <select name="kind" style="width:auto" aria-label="Card type">${opts([['qa', 'Question cards'], ['cloze', 'Fill-the-gap cards']], 'qa')}</select>
+        <button class="btn ghost" type="submit">Make cards</button></form>`)}
+    ${d.cards.length ? panel('list', `🗂 Cards (${d.cards.length})`, `<p class="muted">Drag to reorder. Move a card to another deck with ✎.</p>
+      ${d.cards.map(c => `<div class="task drag-handle" draggable="true" tabindex="0" data-drag-card="${c.id}" data-deck="${d.id}" title="Drag to reorder" aria-label="Card: ${esc(c.front)}. Alt and arrow keys to move"><span>⠿ ${c.img ? '🖼️ ' : ''}<b>${esc(c.front)}</b> — ${esc(c.back)}</span>
+        ${(c.lapses || 0) >= Logic.TRICKY ? '<span class="tag tag-bad">tricky</span>' : ''}${c.due ? '' : '<span class="tag">new</span>'}
+        <button class="btn ghost small" data-act="card-edit" data-deck="${d.id}" data-id="${c.id}" aria-label="Edit">✎</button>
+        <button class="btn ghost small" data-act="card-del" data-deck="${d.id}" data-id="${c.id}" aria-label="Delete">✕</button></div>`).join('')}`) : ''}
+    ${panel('opts', '⚙ Options', `
+      <form class="row deck-edit" data-id="${d.id}" style="margin-top:10px"><div class="grow"><label>Name<input name="name" required value="${esc(d.name)}"></label></div>
+        <div class="grow"><label>Subject<select name="subject">${opts(SUBJECTS.map(x => [x, x]), d.subject)}</select></label></div>
+        <div class="grow"><label>Folder<input name="group" list="group-list" value="${esc(d.group || '')}" placeholder="e.g. Biology::Cells"></label></div>
+        <button class="btn ghost small" type="submit">Save</button></form>
+      <datalist id="group-list">${folderPaths().map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+      <h3>When studying (all decks)</h3>
+      <div class="row study-opts">
+        <label><input type="checkbox" data-act-change="set" name="cardType" ${state.settings.cardType ? 'checked' : ''}> Type my answer first</label>
+        <label><input type="checkbox" data-act-change="set" name="cardReverse" ${state.settings.cardReverse ? 'checked' : ''}> Answer side first</label>
+        <label><input type="checkbox" data-act-change="set" name="cardSpeak" ${state.settings.cardSpeak ? 'checked' : ''}> Read aloud</label></div>
+      <div class="row study-opts"><span class="muted">Show again:</span>
+        <label>"Didn't know" after <input type="number" min="0" max="50" data-act-change="timing-n" name="againAfter" value="${state.timing.againAfter ?? 3}" style="width:64px"> cards</label>
+        <label>"Hard" after <input type="number" min="0" max="50" data-act-change="timing-n" name="hardAfter" value="${state.timing.hardAfter ?? 0}" style="width:64px"> cards <span class="muted">(0 = not this session)</span></label></div>
+      <p class="muted">Days before cards come back: <button class="link" data-act="go" data-view="settings">Settings → Flashcard timings</button></p>
+      <div class="row"><button class="btn ghost small" data-act="deck-export" data-id="${d.id}">⬇ Export for Anki (.txt)</button>
+        <button class="btn ghost small" data-act="deck-del" data-id="${d.id}">Delete deck</button></div>`)}`;
+}
+// A folder's page (Anki's overview of a parent deck): Study now covers every deck inside it.
+function folderPage(p) {
+  const decks = state.decks.filter(d => inFolder(d, p)), { nw, due } = cardCounts(decks.flatMap(d => d.cards)), rows = deckTree(p);
+  return `<button class="link" data-act="deck-back">‹ Decks</button>
+    <h1>📁 ${esc(p.split('::').pop())}</h1><p class="muted">${parentOf(p) ? `In ${esc(parentOf(p).split('::').join(' › '))} · ` : ''}${decks.length} deck${decks.length === 1 ? '' : 's'}</p>
+    <div class="card deck-over"><div class="over-counts"><span>New <b class="dl-new">${nw}</b></span><span>Due <b class="dl-due">${due}</b></span></div>
+      ${nw + due ? `<button class="btn big" data-act="study-folder" data-path="${esc(p)}">Study now</button>` : '<p><b>🎉 Done for today.</b> Nothing is due in this folder.</p>'}</div>
+    ${rows ? `<div class="card deck-list">${DL_HEAD}${rows}</div>` : `<p class="muted empty-drop" data-group-drop="${esc(p)}">Empty folder. Create a deck in it, or drag one here on the deck list.</p>`}
+    <div class="row dl-bar"><button class="btn" data-act="deck-new" data-path="${esc(p)}">＋ Create deck here</button>
+      <button class="btn ghost" data-act="folder-new" data-path="${esc(p)}">📁 Folder inside</button>
+      <button class="btn ghost" data-act="folder-rename" data-path="${esc(p)}">✎ Rename</button>
+      <button class="btn ghost" data-act="folder-del" data-path="${esc(p)}">✕ Delete folder</button></div>`;
 }
 // ---------- Drag and drop: reorder decks and cards, move cards between decks, put decks in groups ----------
 // Card tags (Anki-style): words, no spaces; # and commas dropped.
@@ -1757,25 +1805,21 @@ function folderPaths() {
 }
 const FOLDED = 'fr-folders-closed';
 const closedFolders = () => { try { return new Set(JSON.parse(localStorage.getItem(FOLDED)) || []); } catch { return new Set(); } };
-function deckTree() {
+// The deck list as Anki shows it: one row per folder and deck, indented, with New and Due counts. root = list only inside this folder.
+function deckTree(root = '') {
   const paths = folderPaths(), closed = closedFolders();
   const kids = p => paths.filter(x => parentOf(x) === p).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
-  const node = p => {
-    const decks = state.decks.filter(d => inFolder(d, p)), open = !closed.has(p), name = p.split('::').pop();
-    const due = decks.reduce((n, d) => n + d.cards.filter(c => Logic.isDue(c)).length, 0), cards = decks.reduce((n, d) => n + d.cards.length, 0);
-    const here = state.decks.filter(d => (d.group || '') === p), sub = kids(p);
-    return `<div class="folder"><div class="folder-head row" data-group-drop="${esc(p)}" draggable="true" data-drag-folder="${esc(p)}" title="Drag to move this folder into another">
-        <button class="folder-tog" data-act="folder-toggle" data-path="${esc(p)}" aria-expanded="${open}" aria-label="${open ? 'Close' : 'Open'} folder ${esc(name)}">${open ? '▾' : '▸'}</button>
-        <span class="grow"><b>📁 ${esc(name)}</b> <span class="muted">${decks.length} deck${decks.length === 1 ? '' : 's'} · ${cards} cards · <b>${due} due</b></span></span>
-        <button class="btn small" data-act="study-folder" data-path="${esc(p)}" ${due ? '' : 'disabled'} title="Every due card in this folder and the folders inside it">Study ${due}</button>
-        <button class="btn ghost small" data-act="folder-new" data-path="${esc(p)}" title="New folder inside this one">+ 📁</button>
-        <button class="btn ghost small" data-act="folder-rename" data-path="${esc(p)}" aria-label="Rename folder">✎</button>
-        <button class="btn ghost small" data-act="folder-del" data-path="${esc(p)}" aria-label="Delete folder">✕</button></div>
-      ${open ? `<div class="folder-body">${sub.map(node).join('')}${here.map(deckCard).join('')}${here.length || sub.length ? '' : `<p class="muted empty-drop" data-group-drop="${esc(p)}">Empty folder. Drag a deck here, or make one with ➕ New deck below.</p>`}</div>` : ''}</div>`;
+  const deckRow = (d, depth) => `<div class="dl-row drag-handle" style="--depth:${depth}" draggable="true" tabindex="0" data-drag-deck="${d.id}" data-deck-drop="${d.id}" title="Drag to move this deck" aria-label="Deck ${esc(d.name)}. Enter to study, Alt and arrow keys to move">
+      <span class="dl-tog"></span><button class="dl-name" data-act="deck-open" data-id="${d.id}">${esc(d.name)}</button>${countCells(d.cards)}</div>`;
+  const node = (p, depth) => {
+    const open = !closed.has(p), name = p.split('::').pop();
+    return `<div class="dl-row dl-folder" style="--depth:${depth}" data-group-drop="${esc(p)}" draggable="true" data-drag-folder="${esc(p)}" title="Drag to move this folder into another">
+        <button class="dl-tog" data-act="folder-toggle" data-path="${esc(p)}" aria-expanded="${open}" aria-label="${open ? 'Close' : 'Open'} folder ${esc(name)}">${open ? '▾' : '▸'}</button>
+        <button class="dl-name" data-act="deck-open" data-id="folder:${esc(p)}">${esc(name)}</button>${countCells(state.decks.filter(d => inFolder(d, p)).flatMap(d => d.cards))}</div>
+      ${open ? level(p, depth + 1) : ''}`;
   };
-  const root = state.decks.filter(d => !d.group);
-  return kids('').map(node).join('') + root.map(deckCard).join('')
-    + (paths.length && state.decks.length ? '<p class="group-head muted empty-drop" data-group-drop="">Drop a deck or folder here to take it out of its folder</p>' : '');
+  const level = (p, depth) => kids(p).map(x => node(x, depth)).join('') + state.decks.filter(d => (d.group || '') === p).map(d => deckRow(d, depth)).join('');
+  return level(root, 0) + (!root && paths.length && state.decks.length ? '<p class="muted empty-drop" data-group-drop="">Drop a deck or folder here to take it out of its folder</p>' : '');
 }
 // Moves or renames a folder: every path under it, and every deck in it, follows.
 function moveFolder(from, to) {
@@ -1862,8 +1906,7 @@ view.addEventListener('submit', async e => {
   } else if (f.classList.contains('deck-edit')) {
     const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.id);
     deck.name = d.name.trim() || deck.name; deck.subject = d.subject; deck.group = (d.group || '').split('::').map(folderName).filter(Boolean).join('::').slice(0, 160);
-    // Saved: close the deck's panel and bring the deck back into view (no scrolling back up past every card).
-    cardsUI.open = null; save(); render(); view.querySelector(`[data-deck-drop="${deck.id}"]`)?.scrollIntoView({ block: 'nearest' }); toast('Deck saved');
+    save(); render(); toast('Deck saved');
   } else if (f.classList.contains('edit-card')) {
     const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.deck);
     deck.cards = deck.cards.map(c => {
@@ -1876,8 +1919,6 @@ view.addEventListener('submit', async e => {
     if (d.deck && d.deck !== deck.id) moveCard(deck.id, f.dataset.id, d.deck, null);
     if (current === 'cards') cardsUI.open = d.deck || deck.id;
     save(); render(); toast('Card saved');
-  } else if (f.id === 'deck-form') {
-    const d = readForm(f); state.decks.push({ id: uid(), name: d.name.trim(), subject: d.subject, group: d.group || '', cards: [] }); save(); render();
   } else if (f.classList.contains('add-card')) {
     const d = Object.fromEntries(new FormData(f));
     if (!d.back.trim() && !Logic.isCloze(d.front)) { toast('Add the answer on the back, or put the word to hide in {{double curly brackets}}.'); return; }
@@ -1953,8 +1994,8 @@ view.addEventListener('submit', async e => {
   }
 });
 view.addEventListener('toggle', e => {
-  const id = e.target.dataset?.deckOpen;
-  if (id) cardsUI.open = e.target.open ? id : cardsUI.open === id ? null : cardsUI.open;
+  const p = e.target.dataset?.panel;
+  if (p) cardsUI.panels[p] = e.target.open;
 }, true);
 view.addEventListener('input', e => {
   if (e.target.name === 'typed' && e.target.closest('#mark-form')) wordCount();

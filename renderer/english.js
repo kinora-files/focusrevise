@@ -60,10 +60,10 @@
           <button class="btn ghost small" data-act="en-read">🔊 Read this page</button><button class="btn ghost small" data-act="en-save-sel">💬 Save the words I selected as a quote</button></div><div class="reader">${list}</div>`}</div>`;
   }
   const mark = p => { const w = ui.find.trim(); const e = esc(p.length > 400 ? p.slice(Math.max(0, p.toLowerCase().indexOf(w.toLowerCase()) - 150), p.toLowerCase().indexOf(w.toLowerCase()) + 250) : p); return w ? e.replace(new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`) : e; };
-  function addQuote(text) {
+  async function addQuote(text) {
     text = text.trim().replace(/\s+/g, ' ');
     if (!text) { toast('Select some words in the book first.'); return; }
-    const theme = prompt('Theme or character for this quote (e.g. guilt, Scrooge, power)?', '') ?? '';
+    const theme = await askText('Theme or character for this quote (e.g. guilt, Scrooge, power)?', '') ?? '';
     S.quotes.push({ id: uid(), text: text.slice(0, 600), work: ui.text ? work(ui.text)[1] : '', theme: theme.slice(0, 60), note: '' }); save();
     toast('💬 Saved to your Quote bank.');
   }

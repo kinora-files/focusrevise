@@ -475,7 +475,7 @@ hooks.key.push(e => {
   } else {
     const di = state.decks.indexOf(from), to = state.decks[di + (e.key === 'ArrowLeft' ? -1 : 1)];
     if (!to) return true;
-    moveCard(from.id, cardId, to.id, null); cardsUI.open = to.id; toast(`Card moved to "${to.name}"`);
+    moveCard(from.id, cardId, to.id, null); toast(`Card moved to "${to.name}"`);
   }
   save(); render(); $(`[data-drag-card="${cardId}"]`)?.focus();
   return true;

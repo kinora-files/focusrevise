@@ -92,7 +92,7 @@
       return tok.token;
     };
     const request = async (method, url, headers = {}, body) => {
-      if (!/^https:\/\/www\.googleapis\.com\/(drive\/v3|upload\/drive\/v3|oauth2\/v3\/userinfo)[/?]/.test(url)) throw new Error('Not a Drive address');
+      if (!/^https:\/\/www\.googleapis\.com\/(drive\/v3|upload\/drive\/v3|oauth2\/v3\/userinfo)([/?]|$)/.test(url)) throw new Error('Not a Drive address');
       const go = async () => fetch(url, { method, headers: { ...headers, Authorization: `Bearer ${await token()}` }, body });
       let r = await go();
       if (r.status === 401) { tok = null; r = await go(); }
