@@ -113,5 +113,34 @@
       signOut: async () => { tok = null; localStorage.removeItem(FLAG); return true; },
       http: request,
     };
+
+    // Phone updates: compare with the latest GitHub release; "Update now" downloads the APK and opens Android's install screen.
+    const U = window.Capacitor.Plugins?.AppUpdate || window.Capacitor.registerPlugin?.('AppUpdate');
+    const current = window.FR_MOBILE.version || '0';
+    const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+    let upd = { state: 'idle', current, phone: true }, tell = () => {}, first = null;
+    const set = s => { upd = { ...upd, note: '', ...s }; tell(upd); return upd; };
+    const check = async () => {
+      set({ state: 'checking' });
+      try {
+        const r = await fetch('https://api.github.com/repos/kinora-files/focusrevise/releases/latest');
+        if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+        const j = await r.json(), v = String(j.tag_name || '').replace(/^v/, ''), apk = (j.assets || []).find(a => /\.apk$/i.test(a.name));
+        return set(apk && newer(v, current) ? { state: 'ready', version: v, page: j.html_url, apk: apk.browser_download_url } : { state: 'none', checked: Date.now() });
+      } catch (e) { return set({ state: 'error', error: navigator.onLine ? String(e.message || e) : 'No internet connection.' }); }
+    };
+    Object.assign(window.api, {
+      updateStatus: () => (first ||= check()),
+      updateCheck: check,
+      updateInstall: async () => {
+        if (!upd.apk || !U) return;
+        const h = await U.addListener('progress', p => set({ state: 'downloading', percent: p.percent < 0 ? null : p.percent }));
+        set({ state: 'downloading', percent: 0 });
+        try { await U.install({ url: upd.apk }); set({ state: 'ready', note: 'opened' }); }
+        catch (e) { set(/ALLOW/.test(e.message) ? { state: 'ready', note: 'allow' } : { state: 'error', error: String(e.message || e) }); }
+        h.remove();
+      },
+      onUpdate: cb => { tell = cb; },
+    });
   }
 })();

@@ -907,8 +907,12 @@ function updateInfo() {
     idle: 'Updates are checked automatically when the app starts.',
     checking: 'Checking for updates…',
     none: `You have the latest version.${s.checked ? ` (Checked at ${updWhen(s.checked)}.)` : ''}`,
-    downloading: `Downloading version ${v}… ${s.percent || 0}%. You can keep revising.`,
-    ready: `Version ${v} is ready. Press Update now: FocusRevise closes for about a minute while it updates, then opens again by itself. Your work is kept. (If you don't, it updates next time you close the app.)`,
+    downloading: `Downloading version ${v}…${s.percent == null ? '' : ` ${s.percent}%.`} You can keep revising.`,
+    ready: s.phone ? ({
+      allow: 'Android needs your OK first: turn on <b>Allow from this source</b> for FocusRevise, come back, then press Update now again.',
+      opened: 'Tap <b>Install</b> on Android\'s screen. Closed it by mistake? Press Update now again.',
+    }[s.note] || `Version ${v} is out. Press Update now: it downloads, then Android asks you to tap Install. Your work is kept.`)
+      : `Version ${v} is ready. Press Update now: FocusRevise closes for about a minute while it updates, then opens again by itself. Your work is kept. (If you don't, it updates next time you close the app.)`,
     available: `Version ${v} is out.${s.auto ? '' : ' This copy cannot update itself: download the new version and use it in place of this one. Your work is kept.'}`,
     error: s.version ? `The automatic update didn't work, but version ${v} is out. Download it from the website. Your work is kept.` : `The update check didn't work. ${esc(s.error || '')}`,
   }[s.state] || '';
@@ -924,7 +928,8 @@ function updateBar() {
   const s = upd, v = esc(s.version || '');
   const page = `<button class="btn small" data-act="ext" data-url="${esc(s.page || '')}">Download</button>`;
   const html = s.state === 'ready' ? `🎉 Version ${v} of FocusRevise is ready. <button class="btn small" data-act="update-install">Update now</button> <button class="link" data-act="go" data-view="settings">More</button>`
-    : s.state === 'available' || (s.state === 'error' && s.version) ? `🎉 Version ${v} of FocusRevise is out. ${page} <button class="link" data-act="go" data-view="settings">More</button>` : '';
+    : s.state === 'available' || (s.state === 'error' && s.version) ? `🎉 Version ${v} of FocusRevise is out. ${page} <button class="link" data-act="go" data-view="settings">More</button>`
+    : s.phone && s.state === 'downloading' ? `⬇ Downloading version ${v}…${s.percent == null ? '' : ` ${s.percent}%`}` : '';
   return `<div id="update-bar" class="update-bar" role="status" ${html ? '' : 'hidden'}>${html}</div>`;
 }
 function showUpdate(s) {
