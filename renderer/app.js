@@ -10,7 +10,7 @@ const DEFAULTS = {
     goal: 4, smart: true, ruler: false, lastBackup: '', cardReverse: false, cardType: false, cardSpeak: false, buddy: false, idleNudge: 5,
   },
   timing: { again: 0, hard: 1, boxes: [1, 3, 7, 21], againAfter: 3, hardAfter: 0 },
-  tasks: [], exams: [], decks: [], folders: [], papers: [], focusLog: {}, results: [], toured: false, bank: [],
+  tasks: [], exams: [], decks: [], folders: [], daily: {}, papers: [], focusLog: {}, results: [], toured: false, bank: [],
   activity: {}, marked: [], redo: [], seen: [], aiUse: {}, mcqBank: [], mcqSeen: [], aiCache: {},
   checklist: {}, badges: [], warmups: {}, mocks: [],
 };
@@ -556,7 +556,8 @@ const views = {
     const o = cardsUI.open, deck = o && state.decks.find(d => d.id === o);
     if (deck) return deckPage(deck);
     if (o?.startsWith('folder:') && folderPaths().includes(o.slice(7))) return folderPage(o.slice(7));
-    return `<h1>Flashcards</h1>
+    if (cardsUI.tab === 'daily') return `<h1>Flashcards</h1>${cardTabs()}${dailyView()}`;
+    return `<h1>Flashcards</h1>${cardTabs()}
       ${state.decks.length || folderPaths().length ? `<div class="card deck-list">${DL_HEAD}${deckTree()}</div>` : '<div class="card"><p>No decks yet. Create one, or import your Anki decks.</p></div>'}
       <div class="row dl-bar"><button class="btn" data-act="deck-new" data-path="">＋ Create deck</button>
         <button class="btn ghost" data-act="folder-new" data-path="">📁 Create folder</button>
@@ -755,7 +756,7 @@ const views = {
 
 // ---------- Sub-state for views ----------
 // open: the deck id (or 'folder:<path>') whose page is showing; null = the deck list. panels: which folds on that page are open.
-const cardsUI = { studying: null, queue: [], flipped: false, cram: false, history: [], typed: '', open: null, panels: {}, ai: null };
+const cardsUI = { tab: 'decks', studying: null, queue: [], flipped: false, cram: false, history: [], typed: '', open: null, panels: {}, ai: null };
 const explainUI = { topic: '', html: '', data: null, ctx: null };
 const practiceUI = { topic: '', html: '', data: null, ctx: null };
 const markerUI = { topic: '', question: '', marks: '', qtype: 'auto', bands: '', caseText: '', scheme: '', typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', camKey: null, stream: null };
@@ -832,7 +833,7 @@ function studyView() {
   const card = cardsUI.queue[0];
   const undo = cardsUI.history.length ? '<button class="btn ghost small" data-act="card-undo" title="U or Ctrl+Z">↶ Undo</button>' : '';
   if (!card) {
-    return `<h1>All done! 🎉</h1><div class="card good-box"><p>You finished ${cardsUI.cram ? 'every card' : 'every due card'} in <b>${esc(deck?.name)}</b>.</p>
+    return `<h1>All done! 🎉</h1><div class="card good-box"><p>You finished ${cardsUI.cram ? 'every card' : cardsUI.studying.startsWith('daily:') ? "today's daily cards" : 'every due card'} in <b>${esc(deck?.name)}</b>.</p>
       <div class="row"><button class="btn" data-act="study-exit">Back to decks</button>${undo}</div></div>`;
   }
   const [q, a] = cardSides(card);
@@ -1320,7 +1321,7 @@ const actions = {
   // flashcards
   study: el => {
     const d = state.decks.find(x => x.id === el.dataset.id), cram = el.dataset.cram;
-    Object.assign(cardsUI, { studying: d.id, title: d.name, flipped: false, cram: !!cram, history: [], typed: '', hardSeen: new Set() });
+    Object.assign(cardsUI, { studying: d.id, title: d.name, flipped: false, cram: !!cram, history: [], typed: '', hardSeen: new Set(), graded: new Set() });
     const pick = cram === 'tricky' ? c => !c.susp && (c.lapses || 0) >= Logic.TRICKY : cram ? c => !c.susp : c => Logic.isDue(c);
     cardsUI.queue = d.cards.filter(pick).sort(() => Math.random() - 0.5);
     render();
@@ -1336,16 +1337,24 @@ const actions = {
     const deck = deckOf(cardsUI.queue[0].id);
     const before = { queue: [...cardsUI.queue], card: deck.cards.find(c => c.id === cardsUI.queue[0].id) };
     const card = cardsUI.queue.shift(), g = el.dataset.g;
+    // Remember how it went (for Daily cards): the score, extra goes in this session, and when.
+    const typed = cardsUI.typed.trim(), aiPct = cardsUI.ai?.id === card.id && Number.isFinite(cardsUI.ai.score) ? cardsUI.ai.score : null;
+    const gPct = { again: 0, hard: 50, good: 100 }[g], pct = typed ? (gPct + (aiPct ?? Logic3.answerScore(typed, cardSides(card)[1]))) / 2 : gPct;
+    cardsUI.graded ||= new Set();
+    const track = c => ({ ...c, hist: [...(c.hist || []).slice(-9), Math.round(pct)], retries: (c.retries || 0) + (cardsUI.graded.has(c.id) ? 1 : 0), lastSeen: Logic.today() });
+    cardsUI.graded.add(card.id);
+    Object.values(state.daily || {}).forEach(r => { if (r.day === Logic.today() && r.ids.includes(card.id) && !r.done.includes(card.id)) r.done.push(card.id); });
     // Comes back after this many other cards (Settings → Flashcard timings), or at the end if fewer are left.
     const later = (c, n) => cardsUI.queue.splice(Math.min(n, cardsUI.queue.length), 0, c);
     const againAfter = state.timing.againAfter ?? 3, hardAfter = state.timing.hardAfter ?? 0;
     cardsUI.hardSeen ||= new Set();
     if (cardsUI.cram) {
       // Practice mode: never touches the schedule.
+      deck.cards = deck.cards.map(c => (c.id === card.id ? track(c) : c));
       if (g === 'again') later(card, againAfter);
       else if (g === 'hard' && hardAfter && !cardsUI.hardSeen.has(card.id)) { cardsUI.hardSeen.add(card.id); later(card, hardAfter); }
     } else {
-      const updated = nextCard(card, g);
+      const updated = track(nextCard(card, g));
       deck.cards = deck.cards.map(c => (c.id === card.id ? updated : c));
       if (g === 'again' && Logic.isDue(updated)) later(updated, againAfter);
       // "Hard" once more this session (only once, so it can't loop), as well as its gap in days.
@@ -1423,8 +1432,15 @@ const actions = {
   'say-card': () => { const c = cardsUI.queue[0]; if (!c) return; const [q, a] = cardSides(c); speak(cardsUI.flipped ? `${q}. ${a}` : q); },
   'study-folder': el => {
     const p = el.dataset.path;
-    Object.assign(cardsUI, { studying: 'folder:' + p, title: p.split('::').join(' › '), flipped: false, cram: false, history: [], typed: '', hardSeen: new Set() });
+    Object.assign(cardsUI, { studying: 'folder:' + p, title: p.split('::').join(' › '), flipped: false, cram: false, history: [], typed: '', hardSeen: new Set(), graded: new Set() });
     cardsUI.queue = state.decks.filter(d => inFolder(d, p)).flatMap(d => d.cards.filter(c => Logic.isDue(c))).sort(() => Math.random() - 0.5);
+    render();
+  },
+  'cards-tab': el => { cardsUI.tab = el.dataset.tab; cardsUI.open = null; render(); },
+  'study-daily': el => {
+    const p = el.dataset.path, r = dailyFor(p), byId = new Map(dailyCards(p).map(c => [c.id, c]));
+    Object.assign(cardsUI, { studying: 'daily:' + p, title: `⭐ Daily: ${p ? p.split('::').join(' › ') : 'Decks not in a folder'}`, flipped: false, cram: false, history: [], typed: '', hardSeen: new Set(), graded: new Set() });
+    cardsUI.queue = r.ids.filter(id => !r.done.includes(id)).map(id => byId.get(id)).filter(Boolean); // weakest first
     render();
   },
   'deck-open': el => { cardsUI.open = el.dataset.id; cardsUI.panels = { add: !state.decks.find(d => d.id === el.dataset.id)?.cards.length }; render(); view.scrollTop = 0; window.scrollTo(0, 0); },
@@ -1734,6 +1750,36 @@ const cardCounts = cards => ({ nw: cards.filter(c => !c.susp && !c.due).length, 
 const countCells = cards => { const { nw, due } = cardCounts(cards); return `<span class="dl-n dl-new${nw ? '' : ' zero'}">${nw}</span><span class="dl-n dl-due${due ? '' : ' zero'}">${due}</span>`; };
 const DL_HEAD = '<div class="dl-row dl-headrow" aria-hidden="true"><span class="dl-tog"></span><span class="dl-name">Deck</span><span class="dl-n">New</span><span class="dl-n">Due</span></div>';
 const panel = (name, title, body) => `<details class="card" data-panel="${name}" ${cardsUI.panels[name] ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
+// ---------- Daily cards: each folder's 10 cards you're most likely to get wrong (Logic.dailyPlan) ----------
+// shortcut: the daily sets stay on this device (cloud sync only merges lists with ids); sync them if students revise on two devices.
+const dailyCards = p => state.decks.filter(d => (p ? inFolder(d, p) : !d.group)).flatMap(d => d.cards);
+function dailyFor(p) {
+  state.daily ||= {};
+  const r = Logic.dailyPlan(state.daily[p], dailyCards(p));
+  if (r !== state.daily[p]) { state.daily[p] = r; save(); }
+  return r;
+}
+const dailyLeft = r => r.ids.filter(id => !r.done.includes(id));
+function dailyPaths() {
+  const ps = folderPaths().sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return state.decks.some(d => !d.group && d.cards.length) ? [...ps, ''] : ps;
+}
+const dailyTotal = () => new Set(dailyPaths().flatMap(p => dailyLeft(dailyFor(p)))).size; // a card in a folder and its parent counts once
+function cardTabs() {
+  const n = dailyTotal(), tab = (t, label) => `<button class="btn ${cardsUI.tab === t ? '' : 'ghost'}" role="tab" aria-selected="${cardsUI.tab === t}" data-act="cards-tab" data-tab="${t}">${label}</button>`;
+  return `<div class="row card-tabs" role="tablist">${tab('decks', '🗂 Decks')}${tab('daily', `⭐ Daily cards${n ? ` <span class="tag">${n}</span>` : ''}`)}</div>`;
+}
+function dailyView() {
+  const rows = dailyPaths().map(p => {
+    const r = dailyFor(p), left = dailyLeft(r).length, depth = p ? p.split('::').length - 1 : 0;
+    const extra = left > Logic.DAILY ? ` <span class="tag tag-bad" title="Days you missed stack up">${left - Logic.DAILY} stacked</span>` : '';
+    return `<div class="daily-row" style="--depth:${depth}"><span class="grow"><b>${p ? esc(p.split('::').pop()) : 'Decks not in a folder'}</b>${extra}
+        <span class="muted"> ${r.done.length} done${r.ids.length ? '' : ' · no cards yet'}</span></span>
+      ${left ? `<button class="btn small" data-act="study-daily" data-path="${esc(p)}">Study ${left}</button>` : r.ids.length ? '<span class="dl-due">✓ Done</span>' : ''}</div>`;
+  }).join('');
+  return `<p class="lead">Every folder gets ${Logic.DAILY} cards a day: the ones you're most likely to get wrong, from your past scores and how often you needed another go. Miss a day and they stack up.</p>
+    ${rows ? `<div class="card deck-list">${rows}</div>` : '<div class="card"><p>Make a folder and put decks in it. Each folder gets its own daily cards.</p></div>'}`;
+}
 // A deck's own page (Anki's deck overview): counts, Study now, then folds for adding cards, the card list and options.
 function deckPage(d) {
   const { nw, due } = cardCounts(d.cards), tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;

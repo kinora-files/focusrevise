@@ -20,6 +20,33 @@
     return { ...card, box: next, due: now + Math.max(0, Number(wait) || 0) * DAY, lapses: (card.lapses || 0) + (grade === 'again' ? 1 : 0) };
   }
   const TRICKY = 4;
+
+  // Daily cards: chance (0..1) the student gets a card wrong next time.
+  // hist = last 10 scores (0-100, newest last), retries = extra goes needed in a session, lapses = "Didn't know" count, lastSeen = day.
+  function missChance(card, now = today()) {
+    const h = card.hist || [];
+    let known;
+    if (h.length) {
+      let s = 0, w = 0; h.forEach((p, i) => { s += (i + 1) * p; w += i + 1; }); // recent scores count most
+      known = (s / w / 100 * h.length + 0.5) / (h.length + 1); // few attempts: pulled toward a coin flip
+    } else known = card.due ? 0.25 + Math.min(card.box || 1, 5) * 0.12 : 0.5; // older cards: guess from their box
+    let miss = 1 - known;
+    miss += Math.min(0.2, (card.lapses || 0) * 0.04); // forgotten often
+    miss += Math.min(0.15, (card.retries || 0) * 0.03); // needed retries in the same session
+    if (card.lastSeen) miss += Math.min(0.15, ((now - card.lastSeen) / DAY / 30) * 0.15); // fades the longer it's left
+    return Math.max(0, Math.min(1, miss));
+  }
+  // Today's set for one folder. Unfinished cards carry over, and each missed day adds another DAILY on top.
+  const DAILY = 10;
+  function dailyPlan(rec, cards, now = today()) {
+    if (rec && rec.day === now) return rec;
+    const live = cards.filter(c => !c.susp);
+    const missed = rec ? Math.max(0, Math.round((now - rec.day) / DAY) - 1) : 0;
+    const left = rec ? rec.ids.filter(id => !rec.done.includes(id) && live.some(c => c.id === id)).length : 0;
+    const want = Math.min(live.length, left + DAILY * (1 + missed));
+    const ids = live.map(c => [c.id, missChance(c, now)]).sort((a, b) => b[1] - a[1]).slice(0, want).map(x => x[0]);
+    return { day: now, ids, done: [] };
+  }
   // Suspended cards (card browser) never come up for review.
   const isDue = (card, now = today()) => !card.susp && (!card.due || card.due <= now);
 
@@ -604,7 +631,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

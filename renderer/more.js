@@ -107,6 +107,9 @@
       '▶ "Just start", study together on the same Wi-Fi, a distraction nudge, hyperfocus guard, rewards, coloured overlays and wind-down mode.',
       '📤 Export to Anki, paste from Quizlet, specification PDF to checklist, calendar export, progress report PDF, copy to another PC, timer and tasks on your phone.',
       '♿ Access arrangements in mocks: extra time, rest breaks and a reader.'],
+    '1.13.0': ['⭐ Daily cards (Flashcards → Daily cards): every folder gives you 10 cards a day, the ones you are most likely to get wrong.',
+      '📚 Miss a day and they stack up, so nothing gets skipped.',
+      '📁 Every new folder gets its own daily cards straight away.'],
   };
   function showNews(v) {
     const items = NEWS[v] || Object.values(NEWS).pop();

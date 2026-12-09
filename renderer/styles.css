@@ -393,3 +393,11 @@ button.dl-name:hover { color: var(--accent); text-decoration: underline; }
 .over-counts { display: flex; justify-content: center; gap: 28px; font-size: 1.15em; margin-bottom: 14px; }
 .btn.big { font-size: 1.15em; padding: 10px 36px; min-height: 52px; }
 @media (max-width: 760px) { .dl-row { grid-template-columns: 30px 1fr 40px 40px; padding-left: calc(var(--depth, 0) * 14px); } .dl-bar .btn { flex: 1 1 45%; } }
+
+/* Flashcards tabs (Decks / Daily cards) and the daily list. */
+.card-tabs { gap: 8px; margin-bottom: 12px; flex-wrap: nowrap; }
+.card-tabs .btn { flex: 1; min-width: 0; white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+.daily-row .btn { white-space: nowrap; }
+.daily-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px calc(4px + var(--depth, 0) * 20px); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.daily-row:last-child { border-bottom: 0; }
+@media (max-width: 760px) { .daily-row { padding-left: calc(4px + var(--depth, 0) * 14px); } }
