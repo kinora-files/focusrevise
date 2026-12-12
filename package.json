@@ -1,12 +1,12 @@
 {
   "name": "focusrevise",
   "productName": "FocusRevise",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "description": "GCSE & A-level revision app designed for students with ADHD and dyslexia",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/selftest.js && node test/sync-test.js && node test/anki-test.js && node test/update-test.js && node test/daily-test.js",
+    "test": "node test/selftest.js && node test/sync-test.js && node test/anki-test.js && node test/update-test.js && node test/daily-test.js && node test/logic3-test.js",
     "dist": "node scripts/pack-key.js && electron-builder --win",
     "web": "node scripts/build-web.js",
     "mobile": "node scripts/build-mobile.js"

@@ -110,6 +110,8 @@
     '1.13.0': ['⭐ Daily cards (Flashcards → Daily cards): every folder gives you 10 cards a day, the ones you are most likely to get wrong.',
       '📚 Miss a day and they stack up, so nothing gets skipped.',
       '📁 Every new folder gets its own daily cards straight away.'],
+    '1.13.1': ['🎯 Exam-question flashcards are now marked like the examiner: one mark per point in the mark scheme, and differences must be compared directly.',
+      '📷 Use camera now works in the phone app (Android asks once to allow it).'],
   };
   function showNews(v) {
     const items = NEWS[v] || Object.values(NEWS).pop();

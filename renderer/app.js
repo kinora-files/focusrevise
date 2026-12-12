@@ -878,20 +878,27 @@ const typedResult = (typed, pct, ai, tip) => {
 async function markCard(card) {
   const [q, a] = cardSides(card), typed = cardsUI.typed.trim();
   if (!typed) return;
+  const marks = Logic3.schemeMarks(q, a);
   cardsUI.ai = { id: card.id, busy: true }; render();
   try {
-    const r = await askAI([{ role: 'system', content: `You mark a UK GCSE/A-level student's typed flashcard answer.
-Step 1: work out the key idea(s) the correct answer is trying to convey: 1 to 6 short points, the core idea first. A list of examples of one idea is one point; separate reasons or facts are separate points. Leave out wording that is only padding (e.g. "as a general rule").
+    const scheme = marks ? `
+This card is an exam question worth ${marks} marks and the correct answer is its mark scheme. Mark it like the examiner:
+- Each creditable mark ("(1)") is one point, in order. Alternatives the scheme also credits ("another credited...", "or") are not extra required points: list one only if the student wrote it instead.
+- Obey the scheme's examiner notes. If it says differences/comparisons must be explicit, a difference point is "yes" only when the student directly contrasts both sides (e.g. "X does A, whereas Y does B"). Describing each side separately so the reader must work out the difference is "partly" at most.
+- A mark point the student contradicts (e.g. says "to and from" where the scheme says "purely motor") is "no", however much else they wrote.
+- Use "yes" or "no"; "partly" only for a near miss. Length and extra description never earn marks on their own.` : '';
+    const r = await askAI([{ role: 'system', content: `You mark a UK GCSE/A-level student's typed flashcard answer.${scheme}
+Step 1: work out the key idea(s) the correct answer is trying to convey: 1 to ${marks ? Math.min(8, marks + 2) : 6} short points, the core idea first. A list of examples of one idea is one point; separate reasons or facts are separate points. Leave out wording that is only padding (e.g. "as a general rule").
 Step 2: for each point decide what the student's answer shows, judging only what is written (never what they might have meant): "yes" = the idea is clearly stated, including any specific terms, reasons or examples the correct answer gives; "partly" = hinted at, vaguer or more general than the answer, or only some of its listed details (e.g. if the answer names social desirability, lying and misremembering, a general "they might guess wrong" is only partly); "no" = missing or wrong. The same meaning in different words still counts as yes (e.g. "controls the opposite side" = "contralateral"). Ignore spelling and grammar.
-Step 3: score 0-100 like a strict exam marker. Guide: every point yes = 85-100; core idea right but the specific reasons, terms or examples the answer gives are missing or only hinted at = 60-75; only partly right = 30-55; mostly wrong or missing = 0-30. Vague or general answers never get top marks. Wrong claims lose marks. Extra correct detail never loses marks.
+Step 3: score 0-100 like a strict exam marker${marks ? ` (marks earned out of ${marks}, as a percent)` : ''}. Guide: every point yes = 85-100; core idea right but the specific reasons, terms or examples the answer gives are missing or only hinted at = 60-75; only partly right = 30-55; mostly wrong or missing = 0-30. Vague or general answers never get top marks. Wrong claims lose marks. Extra correct detail never loses marks.
 Reply as JSON only: {"points":[{"point":"...","got":"yes|partly|no"}],"score":0-100,"missed":["each thing they missed or got wrong, short and specific; empty if nothing"],"feedback":"one short encouraging sentence"}` },
-      { role: 'user', content: `Card: ${q}\nCorrect answer: ${a}\nStudent typed: ${typed.slice(0, 2000)}` }], { light: true, cache: true });
+      { role: 'user', content: `Card: ${q}\nCorrect answer: ${a}\nStudent typed: ${typed.slice(0, 2000)}` }], { light: !marks, cache: true });
     if (cardsUI.ai?.id !== card.id) return;
-    const six = x => (Array.isArray(x) ? x : []).slice(0, 6);
+    const six = x => (Array.isArray(x) ? x : []).slice(0, 8);
     cardsUI.ai = { id: card.id, feedback: str(r.feedback || ''),
       points: six(r.points).map(p => ({ point: str(p?.point || p), got: ['yes', 'partly', 'no'].includes(p?.got) ? p.got : 'no' })), missed: six(r.missed).map(str).filter(Boolean) };
     // The mark is checked against the points: the lower of the AI's overall score and the score from its points.
-    cardsUI.ai.score = Logic3.cardScore(cardsUI.ai.points, r.score);
+    cardsUI.ai.score = Logic3.cardScore(cardsUI.ai.points, r.score, marks);
   } catch (e) { if (cardsUI.ai?.id === card.id) cardsUI.ai = { id: card.id, error: e.message }; }
   if (cardsUI.queue[0]?.id === card.id && current === 'cards') render();
 }
@@ -1093,9 +1100,10 @@ function shrink(src, max = 1600) {
   });
 }
 // Opens the file picker and calls done() with the chosen photos, shrunk to data URLs.
-function chooseImages(done) {
+function chooseImages(done, camera = false) {
   const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+  inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = !camera;
+  if (camera) inp.capture = 'environment';
   inp.onchange = async () => {
     const out = [];
     for (const f of inp.files) {
@@ -1112,7 +1120,11 @@ async function startCamera(key) {
   stopCamera();
   try {
     markerUI.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } } });
-  } catch { toast('No camera found, or camera access was blocked.'); return; }
+  } catch {
+    // Live camera blocked (permission said no): fall back to the phone's own camera app.
+    if (window.FR_MOBILE) { chooseImages(imgs => { markerUI[key].push(...imgs); render(); }, true); return; }
+    toast('No camera found, or camera access was blocked.'); return;
+  }
   markerUI.camKey = key;
   const box = $('#camera');
   box.innerHTML = `<div class="card stack"><video autoplay playsinline></video>

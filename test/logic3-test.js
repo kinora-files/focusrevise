@@ -71,3 +71,13 @@ assert.strictEqual(L3.cardScore([{ got: 'yes' }, { got: 'partly' }, { got: 'part
 assert.strictEqual(L3.cardScore([{ got: 'yes' }], 92), 92);
 assert.strictEqual(L3.cardScore([], 40), 40);
 assert.strictEqual(L3.cardScore([{ got: 'no' }, { got: 'yes' }], undefined), 33);
+
+// Mark-scheme cards: marks come from "[N marks]" or the "(1)"s; every point is one mark, capped at the total.
+assert.strictEqual(L3.schemeMarks('Explain two differences. [4 marks]', 'a (1) b (1)'), 4);
+assert.strictEqual(L3.schemeMarks('Name the parts', 'somatic (1) autonomic (1) motor (1)'), 3);
+assert.strictEqual(L3.schemeMarks('What is osmosis?', 'Movement of water'), 0);
+const pts = ['yes', 'yes', 'no', 'partly'].map(got => ({ point: 'p', got }));
+assert.strictEqual(L3.cardScore(pts, 100, 4), 63);
+assert.strictEqual(L3.cardScore([...pts, { point: 'alt', got: 'yes' }, { point: 'alt2', got: 'yes' }], 100, 4), 100);
+assert.strictEqual(L3.cardScore(pts, 100), 70); // non-scheme cards: core point counts double, as before
+console.log('mark scheme scoring ok');

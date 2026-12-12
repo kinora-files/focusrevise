@@ -487,9 +487,11 @@
   }
   // Flashcard AI mark: the lower of the AI's overall score and the score worked out from its per-point verdicts
   // (the core point, listed first, counts double). Stops a kind overall score when points were only partly there.
-  function cardScore(points, ai) {
-    const v = { yes: 1, partly: 0.5, no: 0 }, w = (points || []).map((_, i) => (i ? 1 : 2));
-    const total = w.reduce((a, b) => a + b, 0), pts = total ? (points.reduce((n, p, i) => n + (v[p.got] || 0) * w[i], 0) / total) * 100 : null;
+  // marks > 0 (a mark scheme): every point is one mark, extra credited alternatives can't push past the total.
+  function cardScore(points, ai, marks = 0) {
+    const v = { yes: 1, partly: 0.5, no: 0 }, w = (points || []).map((_, i) => (marks || i ? 1 : 2));
+    const sum = (points || []).reduce((n, p, i) => n + (v[p.got] || 0) * w[i], 0), total = w.reduce((a, b) => a + b, 0);
+    const pts = !total ? null : marks ? (Math.min(sum, marks) / marks) * 100 : (sum / total) * 100;
     const a = Number.isFinite(Number(ai)) && ai !== '' && ai != null ? Math.max(0, Math.min(100, Number(ai))) : null;
     return Math.round(pts == null ? a ?? 0 : a == null ? pts : Math.min(pts, a));
   }
@@ -508,7 +510,9 @@
     return [...m.values()];
   }
 
-  const api = { answerScore, cardScore, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
+  // Marks on offer when the card is an exam question with a mark scheme: "[4 marks]" in the question, else the "(1)"s in the answer.
+  const schemeMarks = (q, a) => Number(String(q).match(/\[(\d{1,2})\s*marks?\]/i)?.[1]) || (String(a).match(/\(\d\)/g) || []).reduce((n, m) => n + Number(m[1]), 0);
+  const api = { answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);
