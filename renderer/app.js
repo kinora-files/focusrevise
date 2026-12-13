@@ -38,15 +38,17 @@ function fromSaved(s) { return { ...structuredClone(DEFAULTS), ...s, settings: {
 // Saves are grouped (one write per 0.4 s) and written at once when the app closes.
 function save() {
   if (!window.api?.store) {
-    // shortcut: web/phone keep everything in localStorage (about 5 MB); move to IndexedDB if notes with pictures outgrow it.
+    // Only a browser without a database (see web/web-api.js).
     try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
     catch { toast('Storage is full: the last change was NOT saved. Delete some pictures or old notes.'); return false; }
   }
   clearTimeout(save.t);
   save.t = setTimeout(() => window.api.store.save(JSON.stringify(state)), 400);
 }
-function flushSave() { if (window.api?.store && save.t) { clearTimeout(save.t); save.t = 0; window.api.store.flush(JSON.stringify(state)); } }
+function flushSave() { if (window.api?.store && save.t) { clearTimeout(save.t); save.t = 0; return window.api.store.flush(JSON.stringify(state)); } }
 window.addEventListener('beforeunload', flushSave);
+window.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); }); // phones close apps without warning
+window.addEventListener('fr-store-full', () => toast('Storage is full: the last change was NOT saved. Free some space on this device.'));
 // First run of this version: move the data out of localStorage into the file.
 if (window.api?.store && !window.api.store.load() && localStorage.getItem(KEY)) window.api.store.flush(localStorage.getItem(KEY));
 
@@ -139,8 +141,30 @@ function readForm(form) {
 const aiToday = () => state.aiUse[todayStr()] || 0;
 // Saved AI answers (explanations): asking the same thing again is instant and uses no AI.
 const cacheKey = messages => { const t = JSON.stringify(messages); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 + t.charCodeAt(i)) | 0; return `${h >>> 0}-${t.length}`; };
-// check: says if a reply is usable; a bad one is never kept in the cache.
-async function askAI(messages, { json = true, btn, cache = false, light = false, alt = false, check = () => true } = {}) {
+// One wait for the AI: a spinner in the button, live progress, and a Cancel button next to it. Several requests can share one.
+const aiJobs = new Map(); // request id -> function that shows its progress
+function aiJob(btn) {
+  const old = btn?.innerHTML, ids = new Set();
+  const job = { ids, stopped: false,
+    say: t => { const el = btn?.querySelector('.ai-say'); if (el) el.textContent = t; },
+    stop: () => { job.stopped = true; ids.forEach(id => window.api.chatCancel?.(id)); },
+    end: () => { stop?.remove(); if (btn) { btn.disabled = false; btn.innerHTML = old; } } };
+  let stop;
+  if (btn) {
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span><span class="ai-say">Thinking…</span>';
+    if (window.api?.chatCancel) {
+      stop = document.createElement('button'); stop.type = 'button'; stop.className = 'btn ghost small ai-stop'; stop.textContent = '✖ Cancel';
+      stop.onclick = () => { stop.disabled = true; job.stop(); };
+      btn.after(stop);
+    }
+  }
+  return job;
+}
+window.api?.onChat?.(m => aiJobs.get(m.id)?.(m));
+const stopped = () => Object.assign(new Error('Stopped.'), { cancelled: true });
+// check: says if a reply is usable; a bad one is never kept in the cache. job: share one wait between several requests.
+// live: called with the text so far, for answers the student reads while they are written.
+async function askAI(messages, { json = true, btn, cache = false, light = false, alt = false, check = () => true, schema = messages.schema, effort = messages.effort || (light ? 'low' : undefined), job, live } = {}) {
   const s = state.settings;
   const key = cache && `${s.provider}:${cacheKey(messages)}`;
   if (key && state.aiCache[key]) return state.aiCache[key].data;
@@ -148,10 +172,17 @@ async function askAI(messages, { json = true, btn, cache = false, light = false,
   if (!navigator.onLine && s.provider !== 'ollama' && !alt && window.localAsk?.ready()) return window.localAsk(messages, { json, btn });
   if (!navigator.onLine && s.provider !== 'ollama') throw new Error("You're offline. Flashcards, the question bank, multiple choice and marking it yourself still work without internet.");
   const cfg = { provider: s.provider, model: s.models[s.provider] || '' };
-  const old = btn?.innerHTML;
-  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Thinking…'; }
+  if (job?.stopped) throw stopped();
+  const own = job ? null : aiJob(btn), j = job || own, id = uid();
+  j.ids.add(id);
+  aiJobs.set(id, m => {
+    if (m.status) { j.say(m.status); return; }
+    const n = m.text.split(/\s+/).length; if (n > 3) j.say(`Writing… ${n} words`);
+    live?.(m.text);
+  });
   try {
-    const r = await window.api.chat(cfg, messages, { json, light, alt });
+    const r = await window.api.chat(cfg, [...messages], { json, light, alt, schema, effort, id });
+    if (r.cancelled || j.stopped) throw stopped();
     // Daily limit reached or the AI services are down: fall back to the offline tutor when it is downloaded.
     if (!r.ok && !alt && window.localAsk?.ready() && (r.limit || /internet|down|busy|too long/i.test(r.error || ''))) return await window.localAsk(messages, { json, btn, note: true });
     if (!r.ok) throw Object.assign(new Error(r.error), { limit: r.limit });
@@ -165,29 +196,26 @@ async function askAI(messages, { json = true, btn, cache = false, light = false,
     }
     save();
     return r.data;
-  } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = old; }
-  }
+  } finally { aiJobs.delete(id); j.ids.delete(id); own?.end(); }
 }
 // Many questions: ask in small batches at the same time (quicker; each batch has its own topic or focus).
 // Returns every question that came back, without repeats; fails only if every batch failed.
 async function askBatches(plan, makePrompt, btn) {
-  const old = btn?.innerHTML;
-  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Thinking…'; }
+  const job = aiJob(btn);
   try {
     // At most 4 at a time: 10 requests at once trip the free AI's per-minute limit.
     const rs = [];
-    for (let i = 0; i < plan.length; i += 4) rs.push(...await Promise.allSettled(plan.slice(i, i + 4).map(b => askAI(makePrompt(b)))));
+    for (let i = 0; i < plan.length; i += 4) rs.push(...await Promise.allSettled(plan.slice(i, i + 4).map(b => askAI(makePrompt(b), { job }))));
+    if (job.stopped) throw stopped();
     const seen = new Set();
     const list = rs.filter(r => r.status === 'fulfilled').flatMap(r => (Array.isArray(r.value?.questions) ? r.value.questions : []))
       .filter(q => { const k = str(q?.question).trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; });
     if (!list.length) throw rs.find(r => r.status === 'rejected')?.reason || new Error('The AI did not write any questions. Try again.');
     return list;
-  } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = old; }
-  }
+  } finally { job.end(); }
 }
 function aiError(e) {
+  if (e.cancelled) return '<p class="muted">Stopped. Nothing was changed.</p>';
   if (e.limit) return `<div class="card bad-box"><b>😴 The free AI is resting.</b><p>${esc(e.message)}</p>
     <p>Things that work right now:</p><div class="row">
     <button class="btn ghost small" data-act="go" data-view="cards">🃏 Flashcards</button>
@@ -203,11 +231,14 @@ function logActivity() { state.activity[todayStr()] = (state.activity[todayStr()
 // Days saved by a streak freeze (study.js) count too.
 const streakDays = () => Logic.streak([...Object.keys(state.activity), ...Object.keys(state.focusLog), ...state.results.map(r => r.date), ...(state.freeze?.frozen || [])], todayStr());
 const dueCount = () => state.decks.reduce((n, d) => n + d.cards.filter(c => Logic.isDue(c)).length, 0);
-function download(name, text, type = 'text/plain') {
+// Resolves to true once the file is saved (on the phone the student can still say no).
+async function download(name, text, type = 'text/plain') {
+  if (window.api?.phone) return window.phoneFile(name.replace(/[\\/:*?"<>|]/g, '_'), text, type);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name.replace(/[\\/:*?"<>|]/g, '_'); a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return true;
 }
 
 // Save a score so the Progress page can show weak topics.
@@ -411,30 +442,18 @@ function drawTimer() {
 // ---------- Views ----------
 const views = {
   home() {
-    const next = state.tasks.find(t => !t.done && (!t.day || t.day <= todayStr())) || state.tasks.find(t => !t.done);
     const due = dueCount();
     const streak = streakDays(), goal = Number(state.settings.goal) || 4;
-    const todays = state.tasks.filter(t => t.day === todayStr());
     const lastB = state.settings.lastBackup, hasData = state.decks.reduce((n, d) => n + d.cards.length, 0) >= 10 || state.results.length >= 5;
     const needBackup = hasData && (!lastB || Logic.daysUntil(lastB) < -14);
     const exams = state.exams.filter(e => Logic.daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
     const blocks = state.focusLog[todayStr()] || 0;
     const weak = Logic.weakTopics(state.results).find(r => r.avg < 70);
     return `<h1>Hi! What's one thing you can do now?</h1>
-      <p class="lead">Small steps count. Pick one thing below and start a short focus block.</p>
-      <div class="card ${next ? 'step' : ''}">
-        <h2 style="margin-top:0">Your next step</h2>
-        ${next ? `<p style="font-size:1.2em">${esc(next.text)}</p><p class="muted">${esc(next.subject)}</p>
-          <div class="row"><button class="btn big" data-act="focus-task" data-id="${next.id}">▶ Start ${state.settings.work} min focus</button>
-          <button class="btn ghost" data-act="task-done" data-id="${next.id}">✔ Done</button></div>`
-        : `<p>No tasks yet.</p><button class="btn" data-act="go" data-view="planner">Plan some revision</button>`}
-      </div>
-      ${todays.length ? `<div class="card"><h3 style="margin-top:0">Today's plan</h3>${todays.map(t => `<div class="task ${t.done ? 'done' : ''}">
-          <input type="checkbox" data-act="task-toggle" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done"><span>${esc(t.text)} <span class="muted">· ${esc(t.subject)}</span></span>
-          ${t.done ? '' : `<button class="btn small" data-act="focus-task" data-id="${t.id}">▶ Focus</button>`}</div>`).join('')}</div>` : ''}
-      ${needBackup ? `<div class="card warn-box row"><span class="grow">💾 ${lastB ? `Last backup was ${-Logic.daysUntil(lastB)} days ago.` : "You haven't made a backup yet."} If this PC breaks, your cards and scores are lost.</span>
+      ${window.todayCard()}
+      ${needBackup ? `<div class="card warn-box row"><span class="grow">💾 ${lastB ? `Last backup was ${-Logic.daysUntil(lastB)} days ago.` : "You haven't made a backup yet."} If this device breaks, your cards and scores are lost.</span>
           <button class="btn small" data-act="export">Save backup now</button></div>` : ''}
-      <div class="grid">
+      <details class="card home-more" ${state.settings.homeMore ? 'open' : ''}><summary><b>More</b> <span class="muted">warm-up, streak, level, exams and goals</span></summary><div class="grid">
         ${warmCard()}${slot('home')}
         <div class="card"><div class="big-num">${blocks} / ${goal}</div>focus blocks today
           <span class="bar"><span style="width:${Math.min(100, (blocks / goal) * 100)}%" class="good"></span></span>
@@ -450,7 +469,7 @@ const views = {
           ${weak ? `<p><b>${esc(weak.topic)}</b> ${pctTag(weak.avg)}<br><span class="muted">${esc(weak.subject)}</span></p>
             <button class="btn small" data-act="go" data-view="progress">See weak topics</button>`
           : '<p class="muted">Get marked or teach a topic back, and your weakest topics show here.</p>'}</div>
-      </div>`;
+      </div></details>`;
   },
 
   search() {
@@ -483,7 +502,7 @@ const views = {
       ${rows.length ? `<div class="card">${rows.map(r => `<div class="task">
           <span class="grow"><b>${esc(r.topic)}</b> <span class="muted">· ${esc(r.subject)} · ${r.n} ${r.n === 1 ? 'try' : 'tries'} · last ${esc(r.last)}</span>
             <span class="bar"><span style="width:${r.avg}%" class="${r.avg < 50 ? 'bad' : r.avg < 70 ? 'warn' : 'good'}"></span></span></span>
-          ${pctTag(r.avg)}
+          ${window.readyTag(r)}${pctTag(r.avg)}
           <button class="btn ghost small" data-act="weak-go" data-to="explain" data-subject="${esc(r.subject)}" data-topic="${esc(r.topic)}">💡 Explain</button>
           <button class="btn ghost small" data-act="weak-go" data-to="practice" data-subject="${esc(r.subject)}" data-topic="${esc(r.topic)}">📝 Practise</button></div>`).join('')}
         <button class="link" data-act="results-clear">Clear my progress</button></div>`
@@ -556,9 +575,9 @@ const views = {
           ${Logic.daysUntil(e.date) > 1 ? `<button class="btn ghost small" data-act="exam-plan" data-id="${e.id}" title="One task a day until the exam, weakest topics first">📅 Make a revision plan</button>` : ''}
           <button class="btn ghost small" data-act="exam-del" data-id="${e.id}" aria-label="Delete exam">✕</button></div>`).join('')}
         <form id="exam-form" class="row" style="margin-top:10px">
-          <div class="grow"><select name="subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div>
+          <div class="grow"><select name="subject" aria-label="Exam subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div>
           <div class="grow"><input name="paper" placeholder="Paper (e.g. Paper 1)"></div>
-          <div><input name="date" type="date" required></div>
+          <div><input name="date" type="date" aria-label="Exam date" required></div>
           <button class="btn" type="submit">Add exam</button>
         </form></div>`;
   },
@@ -870,7 +889,7 @@ function studyView() {
   const typeBox = state.settings.cardType && !cardsUI.flipped
     ? `<div class="row"><div class="grow"><input id="type-ans" placeholder="${cardsUI.peeked ? 'You have seen the answer' : 'Type your answer, then press Enter'}" value="${esc(cardsUI.typed)}" ${cardsUI.peeked ? 'readonly' : ''} aria-label="Your answer"></div></div>` : '';
   const tricky = (card.lapses || 0) >= Logic.TRICKY && !cardsUI.flipped
-    ? '<p class="muted">🧩 Tricky card. Try a new way in: draw it, make a rhyme, or split it into two smaller cards (✎ edit).</p>' : '';
+    ? '<p class="muted">🧩 Tricky card. Try a new way in: draw it, make a rhyme, or split it. <button class="btn ghost small" data-act="card-split">✂️ Split it into smaller cards</button></p>' : '';
   return `<h1>${esc(deck.name)}${cardsUI.cram ? ' <span class="tag">practice: timings not changed</span>' : ''}</h1>
     <p class="lead">${cardsUI.queue.length} left. Click the card or press Space to flip.</p>
     <div class="card flash" data-act="flip"><div>${card.img && /^data:image\//.test(card.img) ? `<img class="card-img" src="${esc(card.img)}" alt="">` : ''}${cardsUI.flipped
@@ -988,14 +1007,20 @@ function go(name) {
 }
 function render() {
   if (current === 'marker') syncMarkerForm();
-  view.innerHTML = updateBar() + views[current]();
+  // A page that breaks shows why and leaves the rest of the app working.
+  let html;
+  try { html = views[current](); } catch (e) {
+    console.error(e); window.reportError?.(e);
+    html = `<div class="card warn-box"><h2 style="margin-top:0">This page didn't open</h2><p>Your work is safe. Try another page, or close FocusRevise and open it again. If it keeps happening, use Settings → Report a problem.</p><p class="muted">${esc(e.message)}</p></div>`;
+  }
+  view.innerHTML = updateBar() + html;
   drawTimer();
   if (current === 'marker') wordCount();
   // Due-card count on the Flashcards button.
   const nav = document.querySelector('.nav[data-view=cards]'), due = dueCount();
   nav.querySelector('.badge')?.remove();
   if (due) nav.insertAdjacentHTML('beforeend', `<span class="badge" aria-label="${due} due">${due > 99 ? '99+' : due}</span>`);
-  hooks.render.forEach(f => f());
+  hooks.render.forEach(f => { try { f(); } catch (e) { console.error(e); window.reportError?.(e); } });
 }
 function syncMarkerForm() {
   const b = $('#bulk-form');
@@ -1009,7 +1034,8 @@ function syncMarkerForm() {
 
 // ---------- AI result renderers ----------
 // rows: { n, question, marks, awarded, html } once marked, or { ..., error } when it could not be marked (left out of the total).
-function renderBulk(rows) {
+// live: with the buttons that only work while the results are on screen.
+function renderBulk(rows, live) {
   const pct = n => (n.marks ? Math.round((n.awarded / n.marks) * 100) : 0), cls = p => (p >= 80 ? 'good' : p >= 40 ? 'warn' : 'bad');
   const done = rows.filter(q => !q.error), left = rows.length - done.length;
   const total = { awarded: done.reduce((n, q) => n + q.awarded, 0), marks: done.reduce((n, q) => n + q.marks, 0) };
@@ -1017,15 +1043,16 @@ function renderBulk(rows) {
     <span class="bar"><span style="width:${pct(total)}%" class="${cls(pct(total))}"></span></span>
     ${left ? `<p><b>⚠️ ${left} question${left === 1 ? '' : 's'} not marked</b>, so not in this total. Press "Mark them all" again: questions already marked keep their mark and don't use another AI go.</p>` : ''}</div>
     ${rows.map(q => `<details class="card"><summary><b>Q${esc(q.n)}</b> · ${q.error ? '⚠️ not marked' : `${q.awarded} / ${q.marks} ${pct(q) >= 80 ? '✅' : pct(q) >= 40 ? '🟡' : '❌'}`}
-      <span class="muted">${esc(q.question.slice(0, 300))}</span></summary>${q.error ? `<p>${esc(q.error)}</p>` : q.html}</details>`).join('')}`;
+      <span class="muted">${esc(q.question.slice(0, 300))}</span></summary>${q.error ? `<p>${esc(q.error)}</p>` : q.html + (live && q.ctx ? window.disagreeBtn(q.ctx) : '')}</details>`).join('')}`;
 }
 // The one marker behind both tabs of Mark my answer, so the same answer gets the same mark in each.
 // Cached: marking the very same answer again gives the same mark and uses no AI go.
-async function markAnswer(msgs, marks, type, bands, btn) {
+// answer: shown back with the words that earned marks highlighted. job/btn: see askAI.
+async function markAnswer(msgs, marks, type, bands, { btn, job, answer = '' } = {}) {
   const check = r => (type === 'levels' ? r?.level != null && Number.isFinite(Number(r.level)) : Array.isArray(r?.points));
-  const r = await askAI(msgs, { btn, cache: true, check });
+  const r = await askAI(msgs, { btn, job, cache: true, check });
   if (!check(r)) throw new Error("The AI's reply had no mark in it. Try again.");
-  return Logic.cleanMark({ ...r, type }, marks, bands);
+  return { ...Logic.cleanMark({ ...r, type }, marks, bands), answer };
 }
 // Free video lessons: searches open in the student's browser (no account needed).
 function videoLinks(c) {
@@ -1110,6 +1137,9 @@ function selfMarkBox(q) {
 }
 
 function renderMark(r, bands) {
+  const quotes = r.type === 'levels' ? (r.level_evidence || []).map(x => str(x.quote)) : (r.points || []).filter(p => p.awarded).map(p => str(p.evidence));
+  const bits = Logic.markedWords(str(r.answer), quotes), lit = bits.filter(b => b.hit).length;
+  const WHY = { knowledge: '📖 Learn this', technique: '✏️ Exam technique', misread: '👀 Misread the question' };
   const pct = r.max ? Math.round((r.awarded / r.max) * 100) : 0;
   const lv = Math.max(0, Math.min(bands.length, Math.round(Number(r.level) || 0)));
   return `<div class="card ${pct >= 70 ? 'good-box' : pct < 40 ? 'bad-box' : 'warn-box'}">
@@ -1125,7 +1155,8 @@ function renderMark(r, bands) {
           ${r.to_next_level ? `<p><b>To reach the next level:</b> ${esc(r.to_next_level)}</p>` : ''}</div>`
       : `<div class="card"><h3 style="margin-top:0">Mark by mark</h3>
           ${(r.points || []).map(p => `<div class="task"><span>${p.awarded ? '✅' : '❌'} <b>${esc(p.point)}</b>${p.evidence ? `<br><span class="muted">You wrote: "${esc(p.evidence)}"</span>` : ''}</span>
-            ${p.type ? `<span class="tag">${esc(p.type)}</span>` : ''}<span class="tag">${p.awarded ? '+' + esc(p.marks) : '0'}</span></div>`).join('')}</div>`}
+            ${p.type ? `<span class="tag">${esc(p.type)}</span>` : ''}${!p.awarded && WHY[p.lost] ? `<span class="tag">${WHY[p.lost]}</span>` : ''}<span class="tag">${p.awarded ? '+' + esc(p.marks) : '0'}</span></div>`).join('')}</div>`}
+    ${lit ? `<div class="card"><h3 style="margin-top:0">Your answer: the words that earned marks</h3><p style="white-space:pre-wrap">${bits.map(b => (b.hit ? `<mark class="earned">${esc(b.t)}</mark>` : esc(b.t))).join('')}</p></div>` : ''}
     ${str(r.diagram) ? `<div class="card"><h3 style="margin-top:0">📈 Your diagram</h3><p>${esc(str(r.diagram))}</p></div>` : ''}
     <div class="grid"><div class="card good-box"><h3 style="margin-top:0">What you did well</h3>${list(r.strengths)}</div>
       <div class="card bad-box"><h3 style="margin-top:0">What was missing</h3>${list(r.missing)}</div></div>
@@ -1135,7 +1166,9 @@ function renderMark(r, bands) {
 }
 
 // ---------- Images ----------
-function shrink(src, max = 1600) {
+// Keeps handwriting readable: the size stays, and only the JPEG quality drops until the photo is about 700 KB.
+// Warns about a blurry or dark photo (check), which is better taken again than marked wrongly.
+function shrink(src, max = 1600, check = false) {
   return new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => {
@@ -1143,11 +1176,19 @@ function shrink(src, max = 1600) {
       const c = document.createElement('canvas');
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      res(c.toDataURL('image/jpeg', 0.85));
+      if (check) { const w = photoProblem(c); if (w) toast(w); }
+      let out;
+      for (const q of [0.85, 0.75, 0.65, 0.55]) { out = c.toDataURL('image/jpeg', q); if (out.length < 950000) break; }
+      res(out);
     };
     img.onerror = () => rej(new Error('Could not read that image.'));
     img.src = src;
   });
+}
+function photoProblem(c) {
+  const w = 400, h = Math.max(1, Math.round(c.height * w / c.width)), s = document.createElement('canvas'); s.width = w; s.height = h;
+  const g = s.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, w, h);
+  return { dark: '🔦 This photo is very dark. A new one in better light will be marked more accurately.', blurry: '🔍 This photo looks blurry. If you can\'t read it easily, take it again: hold still and tap the page to focus.' }[Logic.photoCheck(g.getImageData(0, 0, w, h).data, w, h)] || '';
 }
 // Opens the file picker and calls done() with the chosen photos, shrunk to data URLs.
 function chooseImages(done, camera = false) {
@@ -1158,7 +1199,7 @@ function chooseImages(done, camera = false) {
     const out = [];
     for (const f of inp.files) {
       const url = URL.createObjectURL(f);
-      try { out.push(await shrink(url)); } catch (e) { toast(e.message); }
+      try { out.push(await shrink(url, 1600, true)); } catch (e) { toast(e.message); }
       URL.revokeObjectURL(url);
     }
     done(out);
@@ -1169,6 +1210,15 @@ function pickImages(key) { chooseImages(imgs => { markerUI[key].push(...imgs); r
 async function startCamera(key, facing = 'environment') { // 'environment' = back camera, 'user' = front
   stopCamera();
   const me = startCamera.n = (startCamera.n || 0) + 1;
+  // Phone: Google's document scanner finds the page, straightens it and takes several pages in one go.
+  if (window.api?.scan && facing === 'environment') {
+    try {
+      const pages = await window.api.scan(6);
+      for (const p of pages) markerUI[key].push(await shrink(p));
+      if (pages.length) { if (current === 'marker') render(); toast(`${pages.length} page${pages.length === 1 ? '' : 's'} added`); }
+      return;
+    } catch { /* no scanner on this phone: use the camera below */ }
+  }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
     // Pressed twice, or left the page while it was starting: switch this one off, or the camera stays on.
@@ -1201,7 +1251,7 @@ async function snap() {
   const c = document.createElement('canvas');
   c.width = v.videoWidth; c.height = v.videoHeight;
   c.getContext('2d').drawImage(v, 0, 0);
-  markerUI[markerUI.camKey].push(await shrink(c.toDataURL('image/jpeg', 0.92)));
+  markerUI[markerUI.camKey].push(await shrink(c.toDataURL('image/jpeg', 0.92), 1600, true));
   stopCamera(); render(); toast('Photo added');
 }
 
@@ -1366,7 +1416,7 @@ const actions = {
   'search-explain': () => { Object.assign(explainUI, { topic: searchUI.q, html: '', data: null }); go('explain'); },
   'tour-again': () => { tour.i = 0; showTour(); },
   'remind-off': () => { state.settings.remindAt = ''; save(); render(); },
-  'results-clear': () => { if (confirm('Clear all your saved scores? This cannot be undone.')) { state.results = []; state.cleared = { ...state.cleared, results: todayStr() }; save(); render(); } },
+  'results-clear': () => { if (confirm('Clear all your saved scores?')) { state.results = []; state.cleared = { ...state.cleared, results: todayStr() }; save(); render(); } },
   speak: el => speak(cardText(el)),
   'focus-read': el => focusRead(cardText(el, true)),
 
@@ -1459,7 +1509,7 @@ const actions = {
   },
   'deck-export': el => {
     const d = state.decks.find(x => x.id === el.dataset.id);
-    download(`${d.name}.txt`, Logic.ankiText(d.cards)); toast('Saved. In Anki: File → Import, and pick this file.');
+    download(`${d.name}.txt`, Logic.ankiText(d.cards)).then(ok => ok && toast('Saved. In Anki: File → Import, and pick this file.'));
   },
   'card-edit': el => {
     const c = state.decks.find(x => x.id === el.dataset.deck).cards.find(x => x.id === el.dataset.id);
@@ -1687,17 +1737,20 @@ const actions = {
     const M = markerUI, has = (t, imgs) => t.trim() || imgs.length;
     if (!has(d.ba, M.baImg)) { toast('Add your answers: type them or add photos.'); return; }
     if (!has(d.bq, M.bqImg) && !has(d.bs, M.bsImg)) { toast('Add the questions or the mark scheme, so the AI knows what was asked.'); return; }
-    const msgs = Logic.PROMPTS.bulkSplit({ questions: d.bq.trim(), answers: d.ba.trim(), scheme: d.bs.trim() });
     const tagged = (list, label) => list.flatMap(url => [{ type: 'text', text: label }, { type: 'image_url', image_url: { url } }]);
     const baImg = [...M.baImg];
     const imgs = [...tagged(M.bqImg, 'Questions photo:'), ...tagged(baImg, "Photo of the student's answers:"), ...tagged(M.bsImg, 'Mark scheme photo:')];
-    if (imgs.length) msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...imgs];
+    const build = (prompt, only) => {
+      const m = Logic.PROMPTS[prompt]({ questions: d.bq.trim(), answers: d.ba.trim(), scheme: d.bs.trim(), only });
+      if (imgs.length) m[1].content = [{ type: 'text', text: m[1].content }, ...imgs];
+      return m;
+    };
     const say = t => { if (current === 'marker' && M.bulk) $('#mark-out').innerHTML = `<div class="card"><span class="spinner"></span>${t}</div>`; };
     if (M.busy) { toast('Still marking the last set. The results will show here.'); return; }
-    say('Matching your answers to the questions…'); el.disabled = M.busy = true;
+    say('Matching your answers to the questions…'); M.busy = true;
+    const job = aiJob(el);
     try {
-      const check = r => Logic.cleanSplit(r).length > 0;
-      const qs = Logic.cleanSplit(await askAI(msgs, { cache: true, check }));
+      const qs = await window.splitSet(build, { job, say, size: d.bq.length + d.ba.length + d.bs.length, photos: M.bqImg.length + baImg.length + M.bsImg.length });
       if (!qs.length) throw new Error("The AI couldn't match any questions. Put a question number next to each answer and try again.");
       let done = 0;
       const tell = () => say(`Marking question ${Math.min(done + 1, qs.length)} of ${qs.length}… each one is marked on its own, so this can take a few minutes.`);
@@ -1708,21 +1761,24 @@ const actions = {
         const m = Logic.PROMPTS.mark({ subject: d.subject, level: d.level, board: d.board, question: q.question, marks: q.marks, type, bands, markScheme: q.scheme, caseStudy: q.caseStudy,
           hasAnswerImages: q.drawn && baImg.length > 0, answer: q.answer });
         if (q.drawn && baImg.length) m[1].content = [{ type: 'text', text: m[1].content }, ...tagged(baImg, `Photo of the student's handwritten answers. Look only at question ${q.n}:`)];
-        try { const r = await markAnswer(m, q.marks, type, bands); return { ...q, awarded: r.awarded, html: renderMark(r, bands) }; }
-        catch (e) { return { ...q, error: e.message }; }
+        try {
+          const r = await markAnswer(m, q.marks, type, bands, { job, answer: q.answer });
+          window.logMistakes(r, { subject: d.subject, topic: '', question: q.question });
+          return { ...q, awarded: r.awarded, html: renderMark(r, bands), ctx: window.keepMark({ msgs: m, r, marks: q.marks, type, bands }) };
+        } catch (e) { return { ...q, error: e.cancelled ? 'Stopped before this one was marked.' : e.message }; }
       };
       tell();
       // Two at a time: more at once trips the free AI's per-minute limit.
       const rows = [];
       for (let i = 0; i < qs.length; i += 2) rows.push(...await Promise.all(qs.slice(i, i + 2).map(q => markQ(q).finally(() => { done++; tell(); }))));
-      M.bhtml = renderBulk(rows);
+      M.bhtml = renderBulk(rows, true); const saved = renderBulk(rows);
       const ok = rows.filter(q => !q.error), sum = k => ok.reduce((n, q) => n + q[k], 0);
       if (ok.length) state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: '', question: `Bulk marking: ${ok.length} questions (${ok.map(q => q.n).join(', ')})`.slice(0, 400),
-        awarded: sum('awarded'), max: sum('marks'), html: M.bhtml }, ...state.marked.filter(m => m.html !== M.bhtml)].slice(0, 30);
+        awarded: sum('awarded'), max: sum('marks'), html: saved }, ...state.marked.filter(m => m.html !== saved)].slice(0, 30);
       if (ok.length) logActivity();
       if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
     } catch (e) { M.bhtml = aiError(e); }
-    el.disabled = M.busy = false;
+    M.busy = false; job.end();
     if (current === 'marker' && M.bulk) $('#mark-out').innerHTML = M.bhtml;
   },
   'mark-go': async el => {
@@ -1746,21 +1802,24 @@ const actions = {
     if (imgs.length) msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...imgs];
     $('#mark-out').innerHTML = '<div class="card"><span class="spinner"></span>Marking… this can take 20-60 seconds.</div>';
     let marked = null;
+    const about = { subject: d.subject, topic: d.topic.trim(), question: d.question.trim() };
     try {
-      const r = marked = await markAnswer(msgs, d.marks, type, bands, el);
-      markerUI.last = { r, question: d.question.trim(), topic: d.topic.trim(), subject: d.subject };
-      markerUI.html = renderMark(r, bands) + '<div class="row"><button class="btn ghost" data-act="missed-cards">🃏 Turn what I missed into flashcards</button></div>';
+      const r = marked = await markAnswer(msgs, d.marks, type, bands, { btn: el, answer: d.typed.trim() });
+      markerUI.last = { r, ...about };
+      const ctx = window.keepMark({ msgs, r, marks: d.marks, type, bands, ...about });
+      window.unqueueMark(msgs);
+      markerUI.html = renderMark(r, bands) + window.disagreeBtn(ctx) + (state.settings.autoFix ? '' : '<div class="row"><button class="btn ghost" data-act="missed-cards">🃏 Turn what I missed into flashcards</button></div>');
       const pct = r.max ? (r.awarded / r.max) * 100 : 0;
       // The very same answer marked again gives the same mark: don't count it twice in My progress.
       const k = cacheKey(msgs), again = (markerUI.counted ||= new Set()).has(k); markerUI.counted.add(k);
-      if (r.max && !again) record(d.subject, d.topic, pct, 'mark');
+      if (r.max && !again) { record(d.subject, d.topic, pct, 'mark'); window.logMistakes(r, about); }
       if (markerUI.fromQ?.question === d.question.trim()) trackRedo(markerUI.fromQ, pct);
       // Keep the last 30 marked answers to look back at (My progress page).
       const html = renderMark(r, bands);
       state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: d.topic.trim(), question: d.question.trim().slice(0, 400), awarded: r.awarded, max: r.max, html }, ...state.marked.filter(m => m.html !== html)].slice(0, 30);
       if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
       if (!d.topic.trim()) markerUI.html += '<p class="muted">Tip: type the topic next time to track your weak spots in My progress.</p>';
-    } catch (e) { markerUI.html = aiError(e); }
+    } catch (e) { markerUI.html = aiError(e) + window.queueMark(e, { msgs, marks: d.marks, type, bands, answer: d.typed.trim(), ...about }); }
     if (current === 'marker' && !markerUI.bulk) $('#mark-out').innerHTML = markerUI.html;
     // A second, different AI marks it too (in the background); if the marks disagree, the student is told.
     if (marked && window.secondOpinion) window.secondOpinion(msgs, marked, d.marks, type, bands);
@@ -1812,18 +1871,20 @@ const actions = {
       toast(`✔ Working: ${r.message || 'ok'}`);
     } catch (e) { toast(e.message); }
   },
-  export: () => {
-    download(`focusrevise-backup-${todayStr()}.json`, JSON.stringify(state, null, 2), 'application/json');
+  export: async () => {
+    const text = JSON.stringify(state, null, 2);
+    try { Logic2.checkBackup(text, state); } catch (e) { toast(`This backup would not open again (${e.message}). Please use Settings → Report a problem.`); return; }
+    if (!await download(`focusrevise-backup-${todayStr()}.json`, text, 'application/json')) return;
     state.settings.lastBackup = todayStr(); save(); if (current === 'home') render();
   },
   import: () => {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json';
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
     inp.onchange = async () => {
       try {
         const data = JSON.parse(await inp.files[0].text());
         if (!data.settings || !Array.isArray(data.tasks)) throw new Error();
         if (!confirm('Replace everything in the app with this backup?')) return;
-        state = Logic.freshen(fromSaved(data)); if (save() === false) return; flushSave();
+        state = Logic.freshen(fromSaved(data)); if (save() === false) return; await flushSave();
         // Sync compares with what it last saw: forget that, or it would delete the backup's items again.
         localStorage.removeItem('fr-sync-seen');
         location.reload(); // the other pages still hold the old data
@@ -2233,7 +2294,7 @@ $('#search').addEventListener('input', e => { searchUI.q = e.target.value; if (s
 
 // ---------- First-run tour ----------
 const TOUR = [
-  ['👋 Welcome to FocusRevise', 'It helps you revise in small steps. Everything is free, and your work stays on this PC.'],
+  ['👋 Welcome to FocusRevise', 'It helps you revise in small steps. Everything is free, and your work stays on this device.'],
   ['⏱️ Focus timer', 'Short focus blocks with breaks. Add background sound, or keep going when you are in the flow.'],
   ['✅ Planner and 🃏 Flashcards', 'Break big tasks into tiny steps and plan your week. Flashcards come back just before you forget them.'],
   ['💡 Explain, 📝 Practise, 📷 Mark', 'Get any topic explained simply, try exam-style questions, and photograph your answer to get it marked.'],

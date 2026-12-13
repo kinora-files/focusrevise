@@ -154,7 +154,7 @@
     if (!target) { toast('Click in the answer box first, then press ∑.'); return; }
     try { await loadScript('vendor/mathlive/mathlive.min.js'); } catch (e) { toast(e.message); return; }
     const ML = window.MathLive;
-    if (ML?.MathfieldElement) { ML.MathfieldElement.fontsDirectory = 'vendor/mathlive/fonts'; ML.MathfieldElement.soundsDirectory = null; }
+    if (ML?.MathfieldElement) { ML.MathfieldElement.fontsDirectory = 'vendor/katex/fonts'; ML.MathfieldElement.soundsDirectory = null; }
     const o = document.createElement('div'); o.id = 'calm';
     o.innerHTML = `<div class="calm-box stack" style="text-align:left;width:min(680px,92vw)"><h2 style="margin:0">∑ Maths keyboard</h2>
       <p class="muted" style="margin:0">Type normally: / makes a fraction, ^ a power, sqrt a square root. Or use the on-screen keyboard.</p>

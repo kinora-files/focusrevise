@@ -8,5 +8,8 @@ const { seal } = require('../keybox');
 const src = path.join(__dirname, '..', 'builtin-keys.json');
 const out = path.join(__dirname, '..', 'builtin-keys.enc');
 if (!fs.existsSync(src)) { fs.rmSync(out, { force: true }); console.log('No builtin-keys.json: building without a built-in key.'); process.exit(0); }
-fs.writeFileSync(out, seal(fs.readFileSync(src, 'utf8')));
+// With a relay (relay/worker.js) the AI keys stay on the server and are left out of the app.
+const keys = JSON.parse(fs.readFileSync(src, 'utf8'));
+if (keys.relay) { delete keys.gemini; delete keys.groq; }
+fs.writeFileSync(out, seal(JSON.stringify(keys)));
 console.log('builtin-keys.enc written');

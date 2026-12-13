@@ -23,7 +23,10 @@ function setup(dir, log = () => {}) {
   function keepCopies(folder, text, max) {
     try {
       fs.mkdirSync(folder, { recursive: true });
-      writeAtomic(path.join(folder, copyName()), text);
+      const target = path.join(folder, copyName());
+      writeAtomic(target, text);
+      // Read it back: a full or failing disk (or a cloud folder) can leave a copy that won't open.
+      if (fs.readFileSync(target, 'utf8') !== text) { fs.rmSync(target, { force: true }); throw new Error('the copy was damaged and has been removed'); }
       copies(folder).slice(max).forEach(f => fs.rmSync(path.join(folder, f), { force: true }));
     } catch (e) { log('backup copy:', e.message); } // the work itself is saved: a failed copy is not a failed save
   }

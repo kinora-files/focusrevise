@@ -243,16 +243,29 @@ Reply with ONLY JSON: {"steps": [string] (3-8 steps)}` },
       { role: 'user', content: 'Transcribe the student answer in the photo(s). Reply with ONLY JSON: {"readable": boolean, "transcription": string, "unclear": ["words or lines you could not read"]}' },
     ],
     // Bulk marking, step 1: only sort the set into separate questions. Each one is then marked with the same `mark` prompt as a single answer.
-    bulkSplit: ({ questions, answers, scheme }) => [
+    // For a long set: the question numbers first, then bulkSplit a few numbers at a time (only), so no reply gets cut off.
+    bulkNumbers: ({ questions, answers, scheme }) => [
+      { role: 'system', content: 'You list the question numbers in a student\'s set of exam questions, answers and mark scheme. Keep question parts that have their own marks separate (2a, 2b, 3(b)(i)). Nothing else.' },
+      { role: 'user', content: `Any photos attached are labelled as questions, answers or mark scheme.\nQuestions:\n"""${questions || '(see photos)'}"""\n\nStudent's answers:\n"""${answers || '(see photos)'}"""\n\nMark scheme:\n"""${scheme || '(see photos, or none)'}"""\n\nReply with ONLY JSON, in order: {"numbers": ["1a", "1b"]}` },
+    ],
+    bulkSplit: ({ questions, answers, scheme, only }) => [
       { role: 'system', content: `You sort a student's set of exam questions, answers and mark scheme into separate questions. You do NOT mark, judge or comment.
 1. Match the question, the student's answer and the mark scheme entry by question number (e.g. 1, 2a, 3(b)(i), Q4). Numbers may be written in any style. Keep question parts that have their own marks separate.
 2. Copy word for word. Never correct, shorten, complete or improve the student's answer, not even spelling or science. Write [?] for a word you cannot read in a photo.
 3. Never use the mark scheme to fill in an answer. If the student did not answer a question, leave "answer" empty.
 4. Copy the whole mark scheme entry for each question: every "(1)", level descriptor, "allow"/"accept" line and examiner note.` },
       { role: 'user', content: `Any photos attached are labelled as questions, answers or mark scheme.\nQuestions:\n"""${questions || '(see photos, or work them out from the mark scheme)'}"""\n\nStudent's answers:\n"""${answers || '(see photos)'}"""\n\nMark scheme:\n"""${scheme || '(see photos, or none supplied)'}"""
-
+${only ? `\nDo ONLY these questions, each one once, and leave out all the others: ${only.join(', ')}.\n` : ''}
 Reply with ONLY one JSON object (it starts with {"questions":), questions in order:
 {"questions": [{"n": "question number", "question": "the full question, without its number", "marks": number of marks available, from "[4 marks]", "(4)" or the mark scheme (0 if it is not shown anywhere), "case": "any case study, extract, data or figure this question needs (describe a figure in words), or empty", "scheme": "this question's mark scheme entry, or empty", "answer": "the student's answer, word for word, or empty", "drawn": true only if a photo shows a diagram, graph or working drawn for this answer}]}` },
+    ],
+    // A whole past paper and its mark scheme (text of the PDFs, or photos), turned into questions to answer one by one.
+    paperSplit: (paper, scheme, first) => [
+      { role: 'system', content: `You turn a UK exam paper and its mark scheme into a list of questions. Copy word for word; never invent, solve or shorten anything. Skip instructions, formula sheets, page numbers and blank answer lines.` },
+      { role: 'user', content: `${first ? '' : 'This is a later part of the same paper. '}List every question part that has its own marks (1(a), 1(b)(i), 2...).
+"marks" from "[3 marks]" or "(3)". "case": any text, data, table or figure the part needs (describe a figure in words: say what it shows), else "". "scheme": this part's mark scheme, one creditworthy point or level descriptor per item, with its "(1)" or "Level 2 (3-4 marks):"; empty list if the mark scheme is not given. "type": "points", "calc" or "levels". "topic": the specification topic, max 5 words.
+Exam paper:\n"""${paper || '(see photos)'}"""\n\nMark scheme:\n"""${scheme || '(see photos, or not given)'}"""
+Reply with ONLY JSON: {"title": "paper name and year if shown, else empty", "questions": [{"n": string, "question": string, "marks": number, "case": string, "scheme": [string], "type": "points" | "calc" | "levels", "topic": string}]}` },
     ],
     mark: ({ subject, level, board, question, marks, type, bands, markScheme, caseStudy, hasCaseImages, hasSchemeImages, hasAnswerImages, hasDiagramImages, answer }) => {
       const L = LEVEL_NAMES[level] || level;
@@ -290,7 +303,7 @@ Reply with ONLY JSON:
 {"type": "${type}",
  ${type === 'levels'
     ? '"level": number (0-' + bands.length + '), "within": "low" | "mid" | "high", "level_reasoning": "why this level and not the one above, quoting the answer", "level_evidence": [{"quote": "exact words from the answer (or the diagram) that earned this level", "why": "which skill it shows, e.g. AO3: a chain of reasoning from cap to price to how firms behave"}] (2-4 items), "ao_comments": [{"ao": "e.g. AO1 Knowledge", "well": "what went well, quoting the answer", "fix": "what was wrong or missing, or empty"}], "to_next_level": "exactly what would have lifted it to the next level (or full marks)",'
-    : '"points": [{"point": "mark scheme point", "awarded": boolean, "marks": number, "type": "e.g. M1, A1, B1 or AO1", "evidence": "quote from the answer, or empty"}],'}
+    : '"points": [{"point": "mark scheme point", "awarded": boolean, "marks": number, "type": "e.g. M1, A1, B1 or AO1", "evidence": "exact words copied from the answer that earned it, or empty", "lost": "why the mark was lost: \\"knowledge\\" (did not know it or got it wrong), \\"technique\\" (knew it but too vague, no working, units or development), \\"misread\\" (answered a different question); \\"none\\" if awarded"}],'}
  "mark_scheme_used": "official" | "estimated",
  "confidence": "high" | "medium" | "low",
  "diagram": "if the question needs a diagram or the student drew one: what is right and what is wrong with it; else empty", "strengths": [string], "missing": [string], "next_steps": [string] (3 concrete actions),
@@ -298,6 +311,38 @@ Reply with ONLY JSON:
       ];
     },
   };
+
+  // ---------- The exact shape of each AI reply ----------
+  // Short form: 's' text, 'n' number, 'b' true/false, 'a|b' one of these, [x] a list of x, {...} an object, {$null: x} x or null.
+  // The AI service enforces it, so replies can't come back broken or with parts missing. See askAI() (app.js) and chat() (ai.js).
+  function shape(x) {
+    if (Array.isArray(x)) return { type: 'array', items: shape(x[0]) };
+    if (typeof x === 'object') return x.$null ? { anyOf: [shape(x.$null), { type: 'null' }] }
+      : { type: 'object', properties: Object.fromEntries(Object.entries(x).map(([k, v]) => [k, shape(v)])), required: Object.keys(x), additionalProperties: false };
+    return x.includes('|') ? { type: 'string', enum: x.split('|') } : { type: { s: 'string', n: 'number', b: 'boolean' }[x] };
+  }
+  const GRAPH_SHAPE = { $null: { title: 's', x_label: 's', y_label: 's', x: ['n'], y: ['n'], numbers: 'b', lines: [{ label: 's', points: [['n']], fn: 's', curve: 'b', dashed: 'b' }], points: [{ x: 'n', y: 'n', label: 's' }] } };
+  const SHAPES = {
+    flashcards: { cards: [{ front: 's', back: 's' }] },
+    notesCards: { cards: [{ front: 's', back: 's' }], unreadable: 's' },
+    practice: { questions: [{ topic: 's', topics: ['s'], question: 's', marks: 'n', type: 'points|calc|levels', case_study: 's', graph: GRAPH_SHAPE, mark_scheme: ['s'], model_answer: 's', answer_graph: GRAPH_SHAPE }] },
+    mcq: { questions: [{ topic: 's', topics: ['s'], data: 's', graph: GRAPH_SHAPE, question: 's', options: ['s'], answer: 'n', explanation: 's' }] },
+    transcribe: { readable: 'b', transcription: 's', unclear: ['s'] },
+    bulkNumbers: { numbers: ['s'] },
+    bulkSplit: { questions: [{ n: 's', question: 's', marks: 'n', case: 's', scheme: 's', answer: 's', drawn: 'b' }] },
+    mark: ({ type }) => ({ type: 's',
+      ...(type === 'levels' ? { level_evidence: [{ quote: 's', why: 's' }], ao_comments: [{ ao: 's', well: 's', fix: 's' }], level_reasoning: 's', level: 'n', within: 'low|mid|high', to_next_level: 's' }
+        : { points: [{ point: 's', evidence: 's', awarded: 'b', marks: 'n', type: 's', lost: 'knowledge|technique|misread|none' }] }),
+      mark_scheme_used: 'official|estimated', confidence: 'high|medium|low', diagram: 's', strengths: ['s'], missing: ['s'], next_steps: ['s'], model_answer: 's', examiner_comment: 's' }),
+    cardMark: { points: [{ point: 's', got: 'yes|partly|no' }], score: 'n', missed: ['s'], feedback: 's' },
+    paperSplit: { title: 's', questions: [{ n: 's', question: 's', marks: 'n', case: 's', scheme: ['s'], type: 'points|calc|levels', topic: 's' }] },
+  };
+  // Each prompt carries its shape, and marking thinks longer than the rest.
+  const shapeOf = (k, ...a) => shape(typeof SHAPES[k] === 'function' ? SHAPES[k](...a) : SHAPES[k]);
+  Object.keys(SHAPES).filter(k => PROMPTS[k]).forEach(k => {
+    const make = PROMPTS[k];
+    PROMPTS[k] = (...a) => Object.assign(make(...a), { schema: shapeOf(k, ...a), ...(k === 'mark' ? { effort: 'medium' } : {}) });
+  });
 
   // ---------- Question bank ----------
   // Built-in entries use short keys; turn them into the same shape as AI and student questions.
@@ -409,6 +454,62 @@ Reply with ONLY JSON:
     return (Array.isArray(r?.questions) ? r.questions : []).filter(q => q && typeof q === 'object').slice(0, 60).map((q, i) => ({
       n: (txt(q.n) || String(i + 1)).replace(/^q(uestion)?\s*/i, '').slice(0, 20), question: txt(q.question), marks: Math.min(40, Math.max(0, Math.round(Number(q.marks) || 0))),
       caseStudy: txt(q.case), scheme: txt(q.scheme), answer: txt(q.answer), drawn: yes(q.drawn) }));
+  }
+  // Questions read from a past paper. Pieces of a long paper overlap a little: the longest copy of each question is kept.
+  function cleanPaper(list) {
+    const txt = x => (typeof x === 'string' ? x.trim() : ''), by = new Map();
+    for (const q of Array.isArray(list) ? list : []) {
+      const question = txt(q?.question), n = txt(q?.n).replace(/^q(uestion)?\s*/i, '').slice(0, 20); if (!question) continue;
+      const scheme = (Array.isArray(q.scheme) ? q.scheme : []).map(txt).filter(Boolean).slice(0, 40), given = Math.round(Number(q.marks) || 0);
+      const marks = given >= 1 && given <= 40 ? given : Math.min(40, Math.max(1, scheme.length));
+      const o = { n: n || String(by.size + 1), question: question.slice(0, 4000), marks, guessed: marks !== given, case: txt(q.case).slice(0, 8000), scheme, type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : 'points', topic: txt(q.topic).slice(0, 80) };
+      const key = o.n.toLowerCase().replace(/[^a-z0-9]/g, ''), old = by.get(key);
+      if (!old) by.set(key, o);
+      else if (o.question.length > old.question.length) by.set(key, { ...o, scheme: o.scheme.length ? o.scheme : old.scheme, case: o.case || old.case });
+      else { if (!old.scheme.length) old.scheme = o.scheme; old.case ||= o.case; }
+    }
+    return [...by.values()].slice(0, 80);
+  }
+  // Pages joined into pieces of at most max letters; each piece starts with the end of the one before, for questions that cross a page.
+  function paperPieces(pages, max = 14000, tail = 1200) {
+    const out = []; let now = '';
+    for (const p of pages.map(x => String(x || '').trim()).filter(Boolean)) {
+      if (now && now.length + p.length > max) { out.push(now); now = now.slice(-tail); }
+      now += `${now ? '\n\n' : ''}${p}`;
+    }
+    if (now) out.push(now);
+    return out;
+  }
+  // The answer cut into pieces, with the words the AI quoted as evidence marked (hit). Spaces, capitals and quote marks may differ.
+  function markedWords(answer, quotes) {
+    const on = new Uint8Array(answer.length);
+    for (const q of quotes || []) {
+      for (const part of String(q || '').split(/\.{3,}|…|\[\?\]/)) {
+        const words = part.trim().replace(/^["'“”‘’\s]+|["'“”‘’.,;\s]+$/g, '').split(/\s+/).filter(Boolean);
+        if (words.join('').length < 3) continue;
+        const re = new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['‘’]/g, "['‘’]").replace(/["“”]/g, '["“”]')).join('\\s+'), 'i');
+        const m = re.exec(answer); if (m) on.fill(1, m.index, m.index + m[0].length);
+      }
+    }
+    const out = [];
+    for (let i = 0; i < answer.length; i++) { const last = out[out.length - 1]; if (last && last.hit === !!on[i]) last.t += answer[i]; else out.push({ t: answer[i], hit: !!on[i] }); }
+    return out;
+  }
+  // 'dark', 'blurry' or '' for a photo's pixels (RGBA). Sharp writing has strong edges somewhere; a blurry page has none.
+  function photoCheck(px, w, h) {
+    const g = new Float32Array(w * h); let sum = 0;
+    for (let i = 0; i < g.length; i++) sum += g[i] = px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11;
+    if (sum / g.length < 45) return 'dark';
+    const edges = [];
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; edges.push(Math.abs(4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w])); }
+    edges.sort((a, b) => b - a);
+    return edges[Math.floor(edges.length * 0.005)] < 18 ? 'blurry' : '';
+  }
+  // What the lost marks say about the student, as the kinds in the mistake notebook (Logic2.MISTAKES).
+  function mistakesIn(r) {
+    const s = v => (typeof v === 'string' ? v.trim() : '');
+    if (r.type === 'levels') return (r.ao_comments || []).filter(a => s(a?.fix)).map(a => ({ point: s(a.fix).slice(0, 300), type: /^AO1\b/i.test(s(a.ao)) ? 'gap' : 'technique' }));
+    return (Array.isArray(r.points) ? r.points : []).filter(p => p && !p.awarded && s(p.point)).map(p => ({ point: s(p.point).slice(0, 300), type: { technique: 'technique', misread: 'read' }[p.lost] || 'gap' }));
   }
   // Some models write true and false as text: "false" must not count as a mark.
   const yes = v => v === true || /^(true|yes|1)$/i.test(String(v).trim());
@@ -699,7 +800,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, cleanSplit, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

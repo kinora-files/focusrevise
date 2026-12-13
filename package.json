@@ -1,13 +1,15 @@
 {
   "name": "focusrevise",
   "productName": "FocusRevise",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "GCSE & A-level revision app designed for students with ADHD and dyslexia",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/selftest.js && node test/sync-test.js && node test/anki-test.js && node test/update-test.js && node test/daily-test.js && node test/logic3-test.js && node test/robust-test.js",
-    "dist": "node scripts/pack-key.js && electron-builder --win",
+    "test": "node test/selftest.js && node test/sync-test.js && node test/anki-test.js && node test/update-test.js && node test/daily-test.js && node test/logic3-test.js && node test/robust-test.js && node test/marking-test.js && node test/plan-test.js && node --no-warnings test/relay-test.mjs && npm run test:phone",
+    "check-marking": "node scripts/check-marking.js",
+    "test:phone": "node scripts/build-web.js && electron test/phone-test.js",
+    "dist": "node scripts/pack-key.js && electron-builder --win && node scripts/check-size.js",
     "web": "node scripts/build-web.js",
     "mobile": "node scripts/build-mobile.js"
   },
@@ -36,7 +38,27 @@
       "!**/*.map",
       "desk2.js",
       "math-worker.js",
-      "pywheels/**"
+      "pywheels/**",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/@huggingface/transformers/dist/*.wasm",
+      "!node_modules/@huggingface/transformers/dist/*.web.*",
+      "!node_modules/@huggingface/transformers/dist/*jsep*",
+      "!node_modules/@huggingface/transformers/dist/transformers.js",
+      "!node_modules/@huggingface/transformers/dist/transformers.min.js",
+      "!node_modules/kokoro-js/dist/*.web.*",
+      "!node_modules/kokoro-js/voices/!(bf_emma|bf_isabella|bm_george|bm_lewis|af_heart).bin",
+      "!node_modules/@napi-rs/**",
+      "!node_modules/pdfjs-dist/build/**",
+      "!node_modules/pdfjs-dist/web/**",
+      "!node_modules/pdfjs-dist/types/**",
+      "!node_modules/pdfjs-dist/legacy/web/**",
+      "!node_modules/pdfjs-dist/legacy/image_decoders/**",
+      "!node_modules/pdfjs-dist/legacy/build/*.min.mjs",
+      "!node_modules/pdfjs-dist/legacy/build/*sandbox*",
+      "!node_modules/tesseract.js-core/*.wasm.js",
+      "!node_modules/tesseract.js-core/*lstm*",
+      "!node_modules/tesseract.js-core/tesseract-core.*",
+      "!node_modules/tesseract.js/dist/**"
     ],
     "win": {
       "target": [
@@ -65,6 +87,10 @@
       "pywheels/**",
       "node_modules/tesseract.js/**",
       "node_modules/tesseract.js-core/**"
+    ],
+    "electronLanguages": [
+      "en-GB",
+      "en-US"
     ]
   },
   "devDependencies": {

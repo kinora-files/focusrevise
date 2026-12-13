@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('api', {
   providers: () => ipcRenderer.invoke('ai:providers'),
   setKey: (provider, key) => ipcRenderer.invoke('ai:setKey', provider, key),
   chat: (cfg, messages, opts) => ipcRenderer.invoke('ai:chat', cfg, messages, opts),
+  chatCancel: id => ipcRenderer.send('ai:cancel', id),
+  onChat: fn => ipcRenderer.on('ai:progress', (_e, m) => fn(m)),
   models: cfg => ipcRenderer.invoke('ai:models', cfg),
   openExternal: url => ipcRenderer.invoke('open:external', url),
   libraryImport: () => ipcRenderer.invoke('library:import'),

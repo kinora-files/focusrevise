@@ -347,7 +347,7 @@ function savePdf(title, body, file) {
     table{border-collapse:collapse;width:100%} td,th{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top} th{background:#EEF4FB}
     .muted{color:#555;font-size:9pt} .tag{border:1px solid #bbb;border-radius:10px;padding:0 6px;font-size:9pt} .r{color:#B03A2E} .a{color:#8A6D00} .g{color:#2E7D4F}</style></head>
     <body><h1>${esc(title)}</h1>${body}<p class="muted">Made with FocusRevise on ${esc(new Date().toLocaleDateString('en-GB'))}.</p></body></html>`;
-  window.api.savePdf(html, file).then(r => { if (r.ok) toast('PDF saved and opened.'); else if (r.error) toast(`Could not save the PDF: ${r.error}`); });
+  window.api.savePdf(html, file).then(r => { if (r.ok) { if (!r.print) toast('PDF saved and opened.'); } else if (r.error) toast(`Could not save the PDF: ${r.error}`); });
 }
 
 // ---------- Essay planner (PEEL) ----------

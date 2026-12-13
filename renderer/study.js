@@ -10,25 +10,28 @@
   const $$ = sel => [...document.querySelectorAll(sel)];
 
   // ---------- Settings: backups, fair use, report a problem ----------
-  const safety = { folder: null, usage: null };
-  const refreshSafety = () => Promise.all([window.api?.store?.folder?.(), window.api?.aiUsage?.(S.settings.provider)]).then(([f, u]) => {
-    const changed = f !== safety.folder || JSON.stringify(u) !== JSON.stringify(safety.usage);
-    Object.assign(safety, { folder: f || '', usage: u || null });
+  const safety = { folder: null, usage: null, copies: [] };
+  const DEVICE = window.FR_MOBILE ? 'phone' : window.api?.web ? 'browser' : 'PC';
+  const refreshSafety = () => Promise.all([window.api?.store?.folder?.(), window.api?.aiUsage?.(S.settings.provider), window.api?.store?.copies?.()]).then(([f, u, c]) => {
+    const now = { folder: f || '', usage: u || null, copies: c || [] }, changed = JSON.stringify(now) !== JSON.stringify(safety);
+    Object.assign(safety, now);
     if (changed && current === 'settings') render();
   }).catch(() => {});
   slots.settings = [...(slots.settings || []), () => {
     if (!window.api?.store) return '<div class="card"><h2 style="margin-top:0">Your data (web version)</h2><p>Your work is saved in this browser only. Use "Save backup file" above now and then, and do not clear your browser data.</p></div>';
     refreshSafety(); // redraws only if something changed
     const u = safety.usage;
-    return `<div class="card stack"><h2 style="margin-top:0">Automatic backups</h2>
+    return `${!window.api.store.pickFolder ? `<div class="card stack"><h2 style="margin-top:0">Automatic backups</h2>
+      <p>Your work saves by itself on this ${DEVICE}, with a copy of each of the last 7 days you used it. ${DEVICE === 'phone' ? 'Removing the app deletes them' : 'Clearing your browser data deletes them'}: turn on Google backup, or use "Save backup file", to keep one somewhere else.</p>
+      ${safety.copies.length ? `<div class="row"><select id="copy-pick" aria-label="Daily copy">${safety.copies.map(c => `<option value="${esc(c)}">${esc(new Date(c.slice(5) + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</option>`).join('')}</select><button class="btn ghost small" data-act="copy-back">Go back to this copy</button></div>` : ''}</div>` : `<div class="card stack"><h2 style="margin-top:0">Automatic backups</h2>
       <p>Your work saves by itself in a file on this PC, and the app keeps a copy of each of the last 14 days.</p>
       <div class="row"><button class="btn ghost small" data-act="bk-open">Open the daily copies</button></div>
       <p><b>Copy to another folder too</b> (e.g. your OneDrive or a USB stick), so your work is safe if this PC breaks and you can carry on from another PC.
       ${safety.folder ? `<br>Now copying to: <code>${esc(safety.folder)}</code>` : ''}</p>
       <div class="row"><button class="btn ghost small" data-act="bk-folder">${safety.folder ? 'Change folder' : 'Choose a folder'}</button>
       ${safety.folder ? '<button class="btn ghost small" data-act="bk-stop">Stop copying there</button>' : ''}</div>
-      <p class="muted" style="margin:0">To carry on from another PC: install FocusRevise there, then Settings → Load backup file, and pick the newest file in that folder.</p></div>
-      ${u && !u.own ? `<div class="card"><h2 style="margin-top:0">Fair use of the free AI</h2><p>The built-in AI is shared by every student. This PC has used it <b>${u.used}</b> of <b>${u.cap}</b> times today. It resets at midnight.</p>
+      <p class="muted" style="margin:0">To carry on from another PC: install FocusRevise there, then Settings → Load backup file, and pick the newest file in that folder.</p></div>`}
+      ${u && !u.own ? `<div class="card"><h2 style="margin-top:0">Fair use of the free AI</h2><p>The built-in AI is shared by every student. This ${DEVICE} has used it <b>${u.used}</b> of <b>${u.cap}</b> times today. It resets at midnight.</p>
         <span class="bar"><span style="width:${Math.min(100, (u.used / u.cap) * 100)}%" class="${u.used / u.cap > 0.8 ? 'warn' : 'good'}"></span></span>
         <p class="muted" style="margin-bottom:0">Saved explanations, flashcards, the question bank and multiple choice don't use it. With your own free key (above) there is no limit.</p></div>` : ''}
       <div class="card stack"><h2 style="margin-top:0">Report a problem</h2>
@@ -36,6 +39,12 @@
         <div class="row"><button class="btn ghost small" data-act="report-problem">🐞 Report a problem</button></div></div>`;
   }];
   Object.assign(actions, {
+    'copy-back': async () => {
+      const day = $('#copy-pick')?.value, text = day && await window.api.store.readCopy(day);
+      if (!text || !confirm('Go back to this copy? Everything you did after it is replaced.')) return;
+      if (!await window.api.store.save(JSON.stringify(Logic.freshen(JSON.parse(text))))) return;
+      localStorage.removeItem('fr-sync-seen'); clearTimeout(save.t); save.t = 0; location.reload();
+    },
     'bk-open': () => window.api.store.openBackups(),
     'bk-folder': async () => { safety.folder = await window.api.store.pickFolder(); save(); render(); if (safety.folder) toast('Backups will be copied there each day.'); },
     'bk-stop': async () => { safety.folder = await window.api.store.clearFolder(); render(); },
@@ -225,7 +234,7 @@
           <p class="muted">${ms.map(([k, n]) => `${esc(Logic2.MISTAKES[k])}: ${n}`).join(' · ')}</p>
           ${S.mistakes.slice(0, 15).map(x => `<div class="task"><span class="grow">${esc(x.question.length > 110 ? x.question.slice(0, 107) + '…' : x.question)} <span class="muted">· ${esc(x.topic || x.subject)}</span></span>
             <span class="tag">${esc(Logic2.MISTAKES[x.why])}</span><button class="btn ghost small" data-act="mk-del" data-id="${x.id}" aria-label="Delete">✕</button></div>`).join('')}`
-        : '<p class="muted">After a multiple-choice test, pick why you got each wrong answer wrong. Patterns show here.</p>'}</details>
+        : '<p class="muted">Marks you lose in marked answers are sorted here by kind. After a multiple-choice test, pick why you got each wrong answer wrong. Patterns show here.</p>'}</details>
       ${c.n >= 5 ? `<div class="card"><b>😎 Confidence check</b> (last ${c.n} rated answers): right <b>${c.sure ?? '–'}%</b> when sure, <b>${c.unsure ?? '–'}%</b> when guessing.</div>` : ''}`;
   }];
   view.addEventListener('submit', e => {

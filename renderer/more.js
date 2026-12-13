@@ -119,6 +119,16 @@
       '⏱️ The focus timer keeps the right time when your phone or PC sleeps, and rest breaks really stop the clock.',
       '➗ Fairer scores: copying the question back, guessing twice or changing your answer after seeing it no longer counts.',
       '🛠️ About 100 other fixes.'],
+    '1.16.0': ['📱 Phone app repaired: Notes, Brain dump and the tutor open again, and Read aloud works.',
+      '🔔 Phone: real reminders (even when the app is closed), a page scanner, voice typing, PDF notes, and saving or sharing your files.',
+      '🏠 Home shows one thing to do now, and a short plan for today: cards due, topics to retest, weak topics and your own tasks.',
+      '🔁 Topics you score under 60% on come back after 2, 7 and 21 days. My progress shows which topics are ready for the exam.',
+      '📄 Past papers (Practice questions → Do a past paper): add the PDF and mark scheme, answer one question at a time, get each one marked.',
+      '✍️ Marking highlights the words that earned marks, and "I disagree" gets a second check.',
+      '🃏 Every lost mark becomes a flashcard and goes in your mistake notebook.',
+      '✖ Cancel button while the AI works. If the AI is busy or you are offline, your answer is saved and marked later by itself.',
+      '↩️ Undo: anything you delete can be brought back for 30 days (Settings).',
+      '📦 The Windows app is about a third smaller.'],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

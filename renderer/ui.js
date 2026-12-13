@@ -53,6 +53,14 @@
   }
 
   hooks.render.push(() => { if (current === 'settings') settings(); else { find = ''; hadFocus = false; } });
+  // A label written just before (or in the same block as) its box is tied to it, so screen readers say it and a tap on it works.
+  let labelId = 0;
+  hooks.render.push(() => view.querySelectorAll('label:not([for])').forEach(l => {
+    if (l.querySelector('input, select, textarea')) return;
+    let box = l.nextElementSibling;
+    if (box && !box.matches('input, select, textarea')) box = box.matches('label') ? null : box.querySelector('input, select, textarea');
+    if (box && !box.labels?.length) { box.id ||= `f-${++labelId}`; l.htmlFor = box.id; }
+  }));
   // Put the cursor back in the search box after a redraw only if it was there.
   document.addEventListener('focusin', e => { hadFocus = e.target.id === 'set-find'; });
   view.addEventListener('click', e => {

@@ -70,14 +70,9 @@ function builtinUse(add = 0, kind = 'n') {
   if (add) { u[kind] = (u[kind] || 0) + add; try { fs.writeFileSync(usageFile(), JSON.stringify(u)); } catch { /* ignore */ } }
   return u[kind] || 0;
 }
-const builtinKey = provider => builtinList(provider)[0] || '';
-// Built-in keys to try in order: the chosen provider's keys first, then the other providers' as backup.
-function builtinTries(cfg, messages) {
-  const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
-  const order = [cfg.provider, ...Object.keys(ai.PROVIDERS).filter(p => p !== cfg.provider)];
-  return order.filter(p => ai.PROVIDERS[p].needsKey && ai.PROVIDERS[p].defaultModel && (!hasImage || ai.PROVIDERS[p].vision))
-    .flatMap(p => builtinList(p).map(key => ({ provider: p, model: p === cfg.provider ? cfg.model : '', key })));
-}
+const builtinKey = provider => builtinList(provider)[0] || (builtinKeys().relay && ['gemini', 'groq'].includes(provider) ? builtinKeys().relay.token : '');
+// Built-in AIs to try in order: the chosen one first, then the others as backup.
+const builtinTries = (cfg, messages, opts) => ai.planTries(cfg, messages, opts, builtinList, builtinKeys().relay);
 // The student's own saved key. A key this PC can't unlock (e.g. copied from another PC) counts as no key,
 // so the built-in ones take over with their daily limit and backups.
 function ownKey(provider) {
@@ -147,15 +142,26 @@ app.whenReady().then(() => {
 
   ipcMain.handle('ai:providers', () => Object.fromEntries(Object.entries(ai.PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!getKey(id), ownKey: !!ownKey(id) }])));
   ipcMain.handle('ai:setKey', (_e, provider, key) => { try { setKey(provider, String(key || '').trim()); return true; } catch (e) { log('save key:', e.message); return false; } });
-  ipcMain.handle('ai:chat', async (_e, cfg, messages, opts) => {
+  // One request can be cancelled (ai:cancel) and reports its text so far (ai:progress), by the id the page gave it.
+  const running = new Map();
+  ipcMain.on('ai:cancel', (_e, id) => running.get(id)?.abort());
+  ipcMain.handle('ai:chat', async (e, cfg, messages, opts = {}) => {
+    const id = String(opts.id || ''), ctl = new AbortController();
+    const send = m => { if (!e.sender.isDestroyed()) e.sender.send('ai:progress', { id, ...m }); };
+    let sent = 0;
+    if (id) {
+      running.set(id, ctl);
+      Object.assign(opts, { signal: ctl.signal, onStatus: status => send({ status }),
+        onToken: text => { if (Date.now() - sent > 120) { sent = Date.now(); send({ text }); } } });
+    }
+    try { return await aiChat(cfg, messages, opts); } finally { running.delete(id); }
+  });
+  async function aiChat(cfg, messages, opts) {
     const p = ai.PROVIDERS[cfg.provider];
     // The student's own key (or Ollama) is used alone; the built-in keys back each other up.
     const own = !!ownKey(cfg.provider) || !p?.needsKey;
-    let tries = own ? [] : builtinTries(cfg, messages);
-    // Easy jobs (flashcards, rewording) use the quicker lite model, so the daily limit of the main model lasts longer.
-    if (opts?.light && !cfg.model) tries = tries.map(t => (t.provider === 'gemini' && !t.model ? { ...t, model: 'gemini-flash-lite-latest' } : t));
-    // Second opinion on marking: start with a different provider than usual, so it is a genuinely different AI.
-    if (opts?.alt) { const other = tries.filter(t => t.provider !== tries[0].provider); if (!other.length) return { ok: false, error: 'No second AI available.' }; tries = other; }
+    const tries = own ? [] : builtinTries(cfg, messages, opts);
+    if (opts?.alt && !tries.length) return { ok: false, error: 'No second AI available.' };
     const kind = opts?.light ? 'light' : 'n', cap = opts?.light ? LIGHT_CAP : DAILY_CAP;
     if (tries.length && !opts?.alt && builtinUse(0, kind) >= cap) return { ok: false, limit: true, error: `You've used the free AI ${cap} times today for ${opts?.light ? 'quick jobs like marking flashcards' : 'bigger jobs like marking answers'}, which is this PC's fair share of the shared free AI. It resets tomorrow. Everything that doesn't need the AI still works.` };
     if (!tries.length) tries.push({ ...cfg, key: getKey(cfg.provider) });
@@ -165,16 +171,16 @@ app.whenReady().then(() => {
     // The built-in key was refused: that is not something the student can fix in Settings.
     if (!r.ok && !own && [401, 403].includes(r.status)) r.error = 'The free AI is not working right now. Try again later, or check for an app update. Everything that does not need the AI still works.';
     return r;
-  });
+  }
   ipcMain.handle('ai:models', async (_e, cfg) => {
     try { return { ok: true, data: await ai.listModels({ ...cfg, key: getKey(cfg.provider) }) }; }
     catch (err) { return { ok: false, error: err.message }; }
   });
 
   ipcMain.handle('ai:transcribe', async (_e, audio, mime) => {
-    const mine = ownKey('groq'), keys = mine ? [mine] : builtinList('groq');
+    const mine = ownKey('groq'), relay = !mine && builtinKeys().relay, keys = mine ? [mine] : relay ? [relay.token] : builtinList('groq');
     if (!keys.length) return { ok: false, error: 'Voice typing needs a free Groq key (Settings). You can also press Windows + H to speak.' };
-    try { return { ok: true, text: await ai.transcribe(keys, Buffer.from(audio), String(mime || 'audio/webm')) }; }
+    try { return { ok: true, text: await ai.transcribe(keys, Buffer.from(audio), String(mime || 'audio/webm'), relay ? `${relay.url}/groq` : undefined) }; }
     catch (err) { log('transcribe:', err.status || '', err.message); return { ok: false, error: err.message }; }
   });
   // Save a page (report, formula sheet) as a PDF. JavaScript is off in the hidden window: it only lays out the HTML.
@@ -197,13 +203,13 @@ app.whenReady().then(() => {
   ipcMain.handle('open:external', (_e, url) => openSafe(url));
   // YouTube summaries (Gemini only). Counts towards the daily fair-use cap like other AI use.
   ipcMain.handle('ai:gemini', async (_e, parts) => {
-    const own = ownKey('gemini'), keys = own ? [own] : builtinList('gemini');
+    const own = ownKey('gemini'), relay = !own && builtinKeys().relay, keys = own ? [own] : relay ? [relay.token] : builtinList('gemini');
     if (!keys.length) return { ok: false, error: 'This needs the free Gemini AI.' };
     if (!own && builtinUse() >= DAILY_CAP) return { ok: false, limit: true, error: `You've used the free AI ${DAILY_CAP} times today. It resets tomorrow.` };
     const clean = (Array.isArray(parts) ? parts : []).slice(0, 4).map(p => (p?.file_data?.file_uri && /^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(p.file_data.file_uri)
       ? { file_data: { file_uri: String(p.file_data.file_uri) } } : { text: String(p?.text || '').slice(0, 20000) }));
     try {
-      const data = await ai.gemini(keys, clean);
+      const data = await ai.gemini(keys, clean, relay ? `${relay.url}/gemini-native` : undefined);
       if (!own) builtinUse(1);
       return { ok: true, data };
     } catch (err) { log('gemini:', err.status || '', err.message.slice(0, 120)); return { ok: false, error: err.message, limit: err.status === 429 }; }

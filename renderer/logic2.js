@@ -199,6 +199,73 @@
       .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c).slice(0, 3);
   }
 
-  const api = { PURE, pureChapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  // ---------- What to revise today ----------
+  // Retests: a topic scored under 60% comes back 2, 7 and 21 days later. Worked out from the saved scores, so nothing extra is stored.
+  const RETEST = [2, 7, 21], WEAK = 60;
+  const addDays = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+  const daysFrom = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
+  const topicKey = t => `${t.subject}|${String(t.topic).trim().toLowerCase()}`;
+  function byTopic(results) {
+    const g = new Map();
+    for (const r of results || []) {
+      if (!r?.topic || !r.date || r.kind === 'paper' || /^(past paper|mixed)$/i.test(r.topic)) continue;
+      const k = topicKey(r);
+      if (!g.has(k)) g.set(k, { subject: r.subject, topic: String(r.topic).trim(), list: [] });
+      g.get(k).list.push(r);
+    }
+    for (const t of g.values()) t.list.sort((a, b) => a.date.localeCompare(b.date));
+    return [...g.values()];
+  }
+  const lastAvg = t => { const l = t.list.slice(-3); return l.reduce((n, r) => n + r.pct, 0) / l.length; };
+  function retests(results) {
+    return byTopic(results).map(t => {
+      const weak = t.list.findLastIndex(r => r.pct < WEAK); if (weak < 0) return null;
+      const start = t.list[weak].date, passed = [...new Set(t.list.slice(weak + 1).map(r => r.date))].filter(d => d > start); // one a day counts
+      if (passed.length >= RETEST.length) return null;
+      const n = passed.length, gap = RETEST[n] - (n ? RETEST[n - 1] : 0);
+      return { subject: t.subject, topic: t.topic, due: addDays(passed.at(-1) || start, gap), step: n + 1 };
+    }).filter(Boolean).sort((a, b) => a.due.localeCompare(b.due));
+  }
+  // 'ready': 3 tries or more on different days, the last 3 at 70% or better on average, tried in the last 30 days, no retest waiting.
+  function readiness(results, today) {
+    const due = new Map(retests(results).map(r => [topicKey(r), r])), out = {};
+    for (const t of byTopic(results)) {
+      const avg = lastAvg(t), r = due.get(topicKey(t)), days = new Set(t.list.map(x => x.date)).size, age = daysFrom(t.list.at(-1).date, today), wait = r ? daysFrom(today, r.due) : 0;
+      out[topicKey(t)] = avg < WEAK ? { state: 'weak', text: 'Needs work' }
+        : r ? { state: 'retest', text: wait <= 0 ? 'Retest now' : `Retest in ${wait} day${wait === 1 ? '' : 's'}` }
+          : avg < 70 ? { state: 'nearly', text: 'Nearly there' }
+            : t.list.length < 3 || days < 2 ? { state: 'nearly', text: `Good start: try ${Math.max(1, 3 - t.list.length)} more on another day` }
+              : age > 30 ? { state: 'nearly', text: 'Check you still know it' } : { state: 'ready', text: 'Ready for the exam' };
+    }
+    return out;
+  }
+  // Today's list, most useful first: due flashcards, retests, the weakest topic (subjects with a near exam first), then planned tasks.
+  function dayPlan({ results, exams, tasks, due, today, mins = 60 }) {
+    const left = s => Math.min(...(exams || []).filter(e => e.subject === s && e.date >= today).map(e => daysFrom(today, e.date)), 999);
+    const rush = s => Math.max(0, 30 - left(s)), soon = s => (left(s) < 999 ? ` (exam in ${left(s)} day${left(s) === 1 ? '' : 's'})` : '');
+    const out = []; let used = 0;
+    const add = (id, kind, text, m, more = {}) => { if (used && used + m > mins) return; used += m; out.push({ id, kind, text, mins: m, done: false, ...more }); };
+    if (due) add('cards', 'cards', `Review ${due} flashcard${due === 1 ? '' : 's'}`, Math.min(15, Math.max(3, Math.ceil(due * 0.4))));
+    retests(results).filter(r => r.due <= today).sort((a, b) => rush(b.subject) - rush(a.subject)).slice(0, 2)
+      .forEach(r => add(`r|${topicKey(r)}`, 'retest', `Retest: ${r.topic}${soon(r.subject)}`, 10, { subject: r.subject, topic: r.topic }));
+    const score = t => 100 - lastAvg(t) + rush(t.subject) * 2;
+    byTopic(results).filter(t => lastAvg(t) < WEAK && !out.some(o => o.topic && topicKey(o) === topicKey(t)))
+      .sort((a, b) => score(b) - score(a)).slice(0, (exams || []).some(e => left(e.subject) <= 14) ? 2 : 1)
+      .forEach(t => add(`w|${topicKey(t)}`, 'weak', `Learn: ${t.topic}${soon(t.subject)}`, 20, { subject: t.subject, topic: t.topic }));
+    // The student's own plan is never cut to fit the time.
+    (tasks || []).filter(t => !t.done && t.day && t.day <= today).forEach(t => out.push({ id: `t|${t.id}`, kind: 'task', text: t.text, mins: 15, done: false, subject: t.subject, task: t.id }));
+    return out;
+  }
+  // Can this backup be opened again, and is everything in it? Returns what it holds, or throws.
+  function checkBackup(text, now) {
+    const b = JSON.parse(text);
+    if (!b?.settings || ![b.tasks, b.decks, b.results].every(Array.isArray)) throw new Error('parts are missing');
+    const count = s => ({ decks: s.decks.length, cards: s.decks.reduce((n, d) => n + d.cards.length, 0), tasks: s.tasks.length, scores: s.results.length, notes: (s.notes || []).length });
+    const got = count(b), want = now ? count(now) : got;
+    for (const k of Object.keys(want)) if (got[k] !== want[k]) throw new Error(`${want[k] - got[k]} ${k} missing`);
+    return got;
+  }
+
+  const api = { retests, readiness, dayPlan, checkBackup, PURE, pureChapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

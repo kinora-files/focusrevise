@@ -65,13 +65,14 @@ The AI works straight away: no key to enter.
 - **ADHD and dyslexia help (v1.6)**: "Just start" (5-minute timer on the easiest next thing), study together with a friend on the same Wi-Fi (body doubling), an optional distraction nudge (a game or YouTube in front during a focus block; checked on the PC only), a hyperfocus guard, your best focus times, a reward menu, taskbar play/skip buttons and a jump list, notifications with buttons, coloured overlays, plain view and wind-down mode.
 - **Getting work in and out (v1.6)**: export decks to Anki (.apkg), paste cards from Quizlet or a spreadsheet, turn an exam specification PDF into the topic checklist, export exams and plans to a calendar (.ics), a progress report PDF, copy all your work to another PC on the same Wi-Fi, and today's tasks and the timer on your phone.
 - **Exams and updates (v1.6)**: access arrangements in mocks (extra time, rest breaks, a reader), flashcard timing fitted to your own memory after 400 reviews, an optional beta channel for test versions, and a "what's new" screen after each update.
+- **Plans itself (v1.16)**: Home gives one thing to do now and a short plan for today; weak topics come back after 2, 7 and 21 days; topics show when they are ready for the exam; past papers are answered and marked question by question; deletes can be undone for 30 days.
 - **Web version**: the same app in a web browser (for school Chromebooks or Macs), with your own free AI key. Desktop-only parts say so.
 
 ## Cost: free
 The AI parts use a free provider of your choice (set in Settings):
 - **Google Gemini**: get a free key at https://aistudio.google.com/app/apikey. Best at reading handwriting. It has daily limits, and Google may use free-plan data to improve its products.
 - **OpenRouter**: free `:free` models. Low daily limit.
-- **Groq**: free and fast, but text only (cannot mark photos).
+- **Groq**: free and fast. Reads up to 3 photos at a time.
 - **Ollama**: runs offline on your PC. Install from https://ollama.com, then run `ollama pull gemma3`. Needs a strong PC.
 
 Keys are stored encrypted on the PC (Windows DPAPI). All other data stays in the app on this PC. Use Settings → "Save backup file".
@@ -80,7 +81,8 @@ Keys are stored encrypted on the PC (Windows DPAPI). All other data stays in the
 ```
 npm install
 npm start          # run the app
-npm test           # self-tests
+npm test           # all tests, including the phone app in a window that behaves like Android
+npm run check-marking  # before a release: marks known answers with the real AI and compares (about 15 AI goes)
 npm run dist       # build dist/ installer + portable .exe
 npm run web        # build the web version into web-dist/ (for GitHub Pages)
 ```
@@ -88,6 +90,9 @@ To release an update: raise `version` in package.json, run `npm run dist`, then 
 
 ## Built-in key (for builders)
 Put `{"gemini": "YOUR_KEY"}` in `builtin-keys.json` (git-ignored). For more free daily AI use, add backup keys: `{"gemini": ["KEY_1", "KEY_2"], "groq": "GROQ_KEY"}`. Each Gemini key has its own daily limit; when one runs out the app tries the lite model, then the next key, then Groq (text only). `npm run dist` packs it into `builtin-keys.enc` inside the app. This only hides it from casual looks; anyone determined can still get it out of the app. Use a free-plan key with no billing attached.
+
+## Keep the keys off the app (optional)
+`relay/` holds a small free Cloudflare Worker that keeps the AI keys on a server. Set-up: `relay/RELAY-SETUP.md`.
 
 ## Notes
 - Exam papers belong to the exam boards, so the app links to their free official pages instead of copying them.

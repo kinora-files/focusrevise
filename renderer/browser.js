@@ -71,7 +71,7 @@
       done('They are new cards again.');
     },
     'cb-del': () => {
-      if (!confirm(`Delete ${B.sel.size} card(s)? This can't be undone.`)) return;
+      if (!confirm(`Delete ${B.sel.size} card(s)?`)) return;
       const ids = new Set(B.sel); S.decks.forEach(d => { d.cards = d.cards.filter(c => !ids.has(c.id)); }); B.sel.clear();
       done('Deleted.');
     },

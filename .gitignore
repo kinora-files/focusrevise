@@ -10,3 +10,5 @@ web-dist/
 dist-mobile/
 mobile/www/
 mobile/node_modules/
+# Real examiner-marked answers: copyrighted, kept on this PC
+test/marking/cases-private.json

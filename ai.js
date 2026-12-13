@@ -1,5 +1,7 @@
 // Free AI connector. Every supported provider speaks the OpenAI-compatible
 // chat-completions format, so one code path covers Gemini, OpenRouter, Groq and Ollama.
+// Shared: the Windows app loads it in the main process, the phone and web versions as a page script (window.AIChat).
+(() => {
 
 const PROVIDERS = {
   gemini: {
@@ -19,11 +21,13 @@ const PROVIDERS = {
     defaultModel: '', // free model list changes: user picks via Load models
   },
   groq: {
-    name: 'Groq (free, text only)',
+    name: 'Groq (free, very fast)',
     baseUrl: 'https://api.groq.com/openai/v1',
     keyUrl: 'https://console.groq.com/keys',
     needsKey: true,
-    vision: false,
+    vision: true,
+    visionModel: 'qwen/qwen3.8-27b', // its usual model can't see photos
+    maxImages: 3,
     defaultModel: 'openai/gpt-oss-120b',
   },
   cerebras: {
@@ -60,17 +64,62 @@ const PROVIDERS = {
   },
 };
 
-const { extractJson } = require('./renderer/logic'); // shared with the phone (web/web-api.js)
+const extractJson = t => (typeof module !== 'undefined' && module.exports ? require('./renderer/logic') : window.Logic).extractJson(t);
 
 // wait between retries, longest wait for one reply, and longest to keep starting new tries for one request (tests set them lower)
-const retry = { ms: 2000, timeout: 60000, total: 150000 };
+// second: one second, for waits the AI service itself asks for; patience: the longest such wait worth sitting through
+const retry = { ms: 2000, timeout: 60000, total: 150000, second: 1000, patience: 30 };
+const noShape = new Set(); // models that don't take a fixed reply shape
+const cancelled = () => Object.assign(new Error('Cancelled.'), { cancelled: true });
+const sleep = (ms, signal) => new Promise((ok, no) => {
+  const t = setTimeout(ok, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); no(cancelled()); });
+});
+const hasPhoto = messages => messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
 
-async function post(url, key, body) {
+// How long a "too many requests" reply asks us to wait, in seconds (0 = it doesn't say, or today's limit is used up).
+function waitFor(res, text) {
+  if (res.status !== 429 || /per ?day|\bRPD\b|\bTPD\b/i.test(text)) return 0;
+  return Math.ceil(Number(res.headers?.get?.('retry-after')) || Number(text.match(/retryDelay"\s*:\s*"([\d.]+)s/)?.[1]) || 0);
+}
+
+// opts.onToken(text so far): the reply is streamed, so the student can read it as it is written.
+async function post(url, key, body, { signal, onToken } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(retry.timeout) });
-  const text = await res.text();
-  return { ok: res.ok, status: res.status, text };
+  if (signal?.aborted) throw cancelled();
+  // The time limit is for silence: a long answer that keeps arriving is not cut off.
+  const c = new AbortController(); let late = false, t;
+  const alive = () => { clearTimeout(t); t = setTimeout(() => { late = true; c.abort(); }, retry.timeout); };
+  const stop = () => c.abort();
+  signal?.addEventListener('abort', stop);
+  alive();
+  try {
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(onToken ? { ...body, stream: true } : body), signal: c.signal });
+    if (!onToken || !res.ok || !res.body?.getReader || !/event-stream/.test(res.headers?.get?.('content-type') || '')) {
+      const text = await res.text();
+      return { ok: res.ok, status: res.status, text, wait: waitFor(res, text) };
+    }
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let rest = '', all = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      alive();
+      rest += dec.decode(value, { stream: true });
+      const lines = rest.split(/\r?\n/); rest = lines.pop();
+      for (const l of lines) {
+        if (!l.startsWith('data:') || l.includes('[DONE]')) continue;
+        let d; try { d = JSON.parse(l.slice(5)).choices?.[0]?.delta?.content; } catch { continue; }
+        if (d) { all += d; onToken(all); }
+      }
+    }
+    return { ok: true, status: 200, text: JSON.stringify({ choices: [{ message: { content: all } }] }), wait: 0 };
+  } catch (e) {
+    if (signal?.aborted) throw cancelled();
+    if (late) throw Object.assign(new Error('too slow'), { name: 'TimeoutError' });
+    throw e;
+  } finally { clearTimeout(t); signal?.removeEventListener('abort', stop); }
 }
 
 function friendlyError(status, text, providerId) {
@@ -87,28 +136,40 @@ function friendlyError(status, text, providerId) {
 /**
  * messages: OpenAI-style [{role, content}] where content may include
  * {type:'image_url', image_url:{url:'data:image/jpeg;base64,...'}} parts.
+ * schema: the exact shape the JSON reply must have (Logic.SCHEMAS). effort: how long the AI may think ('low', 'medium', 'high').
  */
-async function chat(cfg, messages, { json = false } = {}) {
+async function chat(cfg, messages, { json = false, schema, effort, signal, onToken } = {}) {
   const p = PROVIDERS[cfg.provider];
   if (!p) throw new Error('Pick an AI provider in Settings first.');
   if (p.needsKey && !cfg.key) throw new Error(`Add your free ${p.name} key in Settings first.`);
-  const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
+  const hasImage = hasPhoto(messages);
   if (hasImage && !p.vision) throw new Error(`${p.name} cannot read photos. Switch to Gemini, OpenRouter or Ollama in Settings.`);
+  if (p.maxImages && photos(messages) > p.maxImages) throw new Error(`${p.name} can read ${p.maxImages} photos at a time. Use fewer photos.`);
 
-  const url = `${p.baseUrl}/chat/completions`;
-  const model = cfg.model || p.defaultModel;
+  const url = `${cfg.base || p.baseUrl}/chat/completions`; // cfg.base: the key relay (relay/worker.js), if one is set up
+  const model = (hasImage && p.visionModel) || cfg.model || p.defaultModel;
   if (!model) throw new Error('Pick a model in Settings (press "Load models").');
   const body = { model, messages, temperature: 0.2 };
-  if (json) body.response_format = { type: 'json_object' };
+  // How long to think: only for models that have the setting.
+  const thinks = /gpt-oss/.test(model) || cfg.provider === 'gemini';
+  if (effort && thinks) body.reasoning_effort = effort;
+  // The reply's shape, strictest first. A model that refuses one gets the next.
+  const formats = json ? [schema && ['gemini', 'groq'].includes(cfg.provider) && !noShape.has(model) && { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } }, { type: 'json_object' }, null].filter(f => f !== undefined && f !== false) : [];
 
   const send = async () => {
-    let res = await post(url, cfg.key, body);
-    // Some free models reject response_format: retry once without it.
-    if (!res.ok && json && res.status === 400 && /response_format|json/i.test(res.text)) {
-      delete body.response_format;
-      res = await post(url, cfg.key, body);
+    for (;;) {
+      if (formats[0]) body.response_format = formats[0]; else delete body.response_format;
+      // Groq can't stream a fixed format.
+      const res = await post(url, cfg.key, body, { signal, onToken: cfg.provider === 'groq' && formats[0]?.json_schema ? null : onToken });
+      if (res.ok || res.status !== 400) return res;
+      if (body.reasoning_effort && /reasoning|thinking/i.test(res.text)) { delete body.reasoning_effort; continue; }
+      if (formats.length > 1 && /response_format|json|schema/i.test(res.text)) {
+        // Refused outright (not just one reply that came out wrong): don't ask this model again.
+        if (formats[0]?.json_schema && !/validate|generate/i.test(res.text)) noShape.add(model);
+        formats.shift(); continue;
+      }
+      return res;
     }
-    return res;
   };
   const busy = s => s >= 500; // 503 "high demand" and other temporary server errors
   let r;
@@ -125,7 +186,7 @@ async function chat(cfg, messages, { json = false } = {}) {
     }
     // Server busy: wait a moment and try again (2 more tries).
     for (let i = 1; i <= 2 && !r.ok && busy(r.status); i++) {
-      await new Promise(ok => setTimeout(ok, retry.ms * i));
+      await sleep(retry.ms * i, signal);
       r = await send();
     }
     const usable = id => /flash/.test(id) && !/image|tts|audio|live|embed|preview|exp/.test(id);
@@ -150,6 +211,7 @@ async function chat(cfg, messages, { json = false } = {}) {
       }
     }
   } catch (e) {
+    if (e.cancelled) throw e;
     // Status 504 lets the backup keys and providers take over.
     if (e.name === 'TimeoutError') throw Object.assign(new Error('The AI took too long to answer. Try again.'), { status: 504, model: body.model });
     if (cfg.provider === 'ollama') throw new Error('Ollama is not running. Install it from ollama.com and open it, then try again.');
@@ -157,7 +219,7 @@ async function chat(cfg, messages, { json = false } = {}) {
   }
   if (!r.ok) {
     const badKey = r.status === 400 && /api[ _]?key/i.test(r.text);
-    throw Object.assign(new Error(friendlyError(r.status, r.text, cfg.provider)), { status: badKey ? 401 : r.status, model: body.model });
+    throw Object.assign(new Error(friendlyError(r.status, r.text, cfg.provider)), { status: badKey ? 401 : r.status, model: body.model, wait: r.wait });
   }
 
   const read = res => {
@@ -173,7 +235,7 @@ async function chat(cfg, messages, { json = false } = {}) {
   try { return extractJson(text); } catch (e) {
     // Broken JSON: ask once more, saying exactly what went wrong, instead of failing the student's request.
     body.messages = [...messages, { role: 'assistant', content: String(text || '').slice(0, 4000) }, { role: 'user', content: `That reply was not valid JSON (${e.message}). Send the same answer again as one valid JSON object only, with backslashes in LaTeX doubled.` }];
-    const again = await post(url, cfg.key, body).catch(() => null);
+    const again = await post(url, cfg.key, body, { signal }).catch(x => { if (x.cancelled) throw x; return null; });
     if (!again?.ok) throw e;
     return extractJson(read(again));
   }
@@ -182,18 +244,41 @@ async function chat(cfg, messages, { json = false } = {}) {
 // Try each provider+key in turn. Out of quota, key refused or server down: try the next key.
 // Anything else (model gone, reply unreadable, one site blocked) won't get better with another key of the same
 // provider, so go straight to the next provider.
-async function chatWithBackups(tries, messages, opts, log = () => {}) {
-  let last, limit = false;
+// Which AIs to ask, in order, with the shared keys: the chosen one first, then the others as backup.
+// keysOf(provider) -> its keys. relay: { url, token } when the keys are kept on a server instead of in the app.
+const photos = messages => messages.flatMap(m => (Array.isArray(m.content) ? m.content : [])).filter(c => c.type === 'image_url').length;
+function planTries(cfg, messages, opts = {}, keysOf, relay) {
+  const photo = hasPhoto(messages), usable = p => PROVIDERS[p].needsKey && PROVIDERS[p].defaultModel && (!photo || (PROVIDERS[p].vision && photos(messages) <= (PROVIDERS[p].maxImages || Infinity)));
+  const order = [cfg.provider, ...Object.keys(PROVIDERS).filter(p => p !== cfg.provider)].filter(p => PROVIDERS[p] && usable(p));
+  let tries = order.flatMap(p => (relay && RELAYED.includes(p) ? [{ key: relay.token, base: `${relay.url}/${p}` }] : keysOf(p).map(key => ({ key })))
+    // Easy jobs (flashcards, rewording) use the quicker lite model, so the daily limit of the main model lasts longer.
+    .map(k => ({ provider: p, model: (p === cfg.provider && cfg.model) || (opts.light && p === 'gemini' ? 'gemini-flash-lite-latest' : ''), ...k })));
+  // Second opinion on marking: must be a different provider, or it would only be agreeing with itself.
+  if (opts.alt) tries = tries.filter(t => t.provider !== tries[0].provider);
+  return tries;
+}
+const RELAYED = ['gemini', 'groq'];
+
+async function chatWithBackups(tries, messages, opts = {}, log = () => {}) {
+  let last, limit = false, soonest = null;
   const skip = new Set(), t0 = Date.now();
   for (const t of tries) {
     if (skip.has(t.provider)) continue;
     if (last && Date.now() - t0 > retry.total) break;
     try { return { ok: true, data: await chat(t, messages, opts) }; }
     catch (err) {
+      if (err.cancelled) return { ok: false, cancelled: true, error: err.message };
       last = err; limit ||= err.status === 429;
+      if (err.wait && (!soonest || err.wait < soonest.wait)) soonest = { t, wait: err.wait };
       log('ai:', t.provider, err.model || t.model || 'default', err.status || '-', err.message.slice(0, 120));
       if (!(err.status === 429 || err.status === 401 || err.status === 403 || err.status >= 500)) skip.add(t.provider);
     }
+  }
+  // Every AI is busy, but one said when to come back: wait exactly that long, once.
+  if (soonest && soonest.wait <= retry.patience) {
+    opts.onStatus?.(`The free AI is busy. Trying again in ${soonest.wait} seconds…`);
+    try { await sleep(soonest.wait * retry.second, opts.signal); return { ok: true, data: await chat(soonest.t, messages, opts) }; }
+    catch (err) { if (err.cancelled) return { ok: false, cancelled: true, error: err.message }; last = err; }
   }
   return { ok: false, error: limit ? friendlyError(429) : last.message, limit, status: last.status };
 }
@@ -210,7 +295,7 @@ async function listModels(cfg) {
 }
 
 // Voice typing: Groq's free Whisper model turns a short recording into text. Tries each key in turn.
-async function transcribe(keys, audio, mime = 'audio/webm') {
+async function transcribe(keys, audio, mime = 'audio/webm', base = PROVIDERS.groq.baseUrl) {
   let last;
   for (const key of keys) {
     const form = new FormData();
@@ -219,7 +304,7 @@ async function transcribe(keys, audio, mime = 'audio/webm') {
     form.append('language', 'en');
     form.append('response_format', 'json');
     try {
-      const r = await fetch(`${PROVIDERS.groq.baseUrl}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(retry.timeout) });
+      const r = await fetch(`${base}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(retry.timeout) });
       const text = await r.text();
       if (r.ok) return String(JSON.parse(text).text || '').trim();
       last = Object.assign(new Error(friendlyError(r.status, text, 'groq')), { status: r.status });
@@ -231,13 +316,14 @@ async function transcribe(keys, audio, mime = 'audio/webm') {
 
 // Gemini's own API (not the OpenAI-style one) for what only it does: summaries of public YouTube videos.
 // Tries each key, then a second model.
-async function gemini(keys, parts, models = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3-flash-preview']) {
+// base: the key relay, if one is set up.
+async function gemini(keys, parts, base = 'https://generativelanguage.googleapis.com/v1beta', models = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3-flash-preview']) {
   let last;
   for (const model of models) {
     for (const key of keys) {
       const body = { contents: [{ parts }], generationConfig: { temperature: 0.2 } };
       try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        const r = await fetch(`${base}/models/${model}:generateContent`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(retry.timeout * 2) });
         const text = await r.text();
         if (r.ok) {
@@ -261,4 +347,6 @@ async function gemini(keys, parts, models = ['gemini-flash-latest', 'gemini-flas
   throw last || new Error('This needs the free Gemini AI.');
 }
 
-module.exports = { gemini, transcribe, PROVIDERS, chat, listModels, retry, friendlyError, chatWithBackups };
+const api = { gemini, transcribe, PROVIDERS, chat, listModels, retry, friendlyError, chatWithBackups, planTries };
+if (typeof module !== 'undefined' && module.exports) module.exports = api; else window.AIChat = api;
+})();

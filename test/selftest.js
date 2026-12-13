@@ -217,7 +217,7 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
 (async () => {
   await assert.rejects(chat({ provider: 'gemini', key: '' }, []), /key/);
   const img = [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:x' } }] }];
-  await assert.rejects(chat({ provider: 'groq', key: 'k' }, img), /cannot read photos/);
+  await assert.rejects(chat({ provider: 'cerebras', key: 'k' }, img), /cannot read photos/);
 
   // Busy server (503): Gemini switches straight to the lite model
   const ai = require('../ai.js'); ai.retry.ms = 1;

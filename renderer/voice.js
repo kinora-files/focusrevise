@@ -115,7 +115,7 @@
       <div><label>Topic</label><input name="topic" required placeholder="e.g. Price elasticity of demand" value="${esc(tutor.topic)}"></div>
       <button class="btn" type="submit">🎙️ Start talking</button>
       <p class="muted">Uses your microphone. Your voice is turned into text (online with Groq, or on this PC if you chose that in Settings), then the free AI replies out loud.</p></form>`}
-    ${tutor.msgs.length ? `<div class="card stack" aria-live="polite">${tutor.log.map(m => `<p class="${m.who === 'you' ? 'tutor-you' : 'tutor-ai'}"><b>${m.who === 'you' ? 'You' : 'Tutor'}:</b> ${esc(m.text)}</p>`).join('')}
+    ${tutor.msgs.length ? `<div class="card stack" aria-live="polite">${tutor.log.map(m => `<p class="${m.who === 'you' ? 'tutor-you' : 'tutor-ai'}"><b>${m.who === 'you' ? 'You' : 'Tutor'}:</b> ${esc(m.text)}</p>`).join('')}${tutor.state === 'thinking' ? '<p class="tutor-ai" id="tutor-live" aria-live="off"></p>' : ''}
       <div class="row"><button class="btn big" data-act="tutor-talk" ${tutor.state === 'thinking' ? 'disabled' : ''}>${tutor.state === 'listening' ? '⏹ I\'ve finished' : tutor.state === 'thinking' ? 'Thinking…' : tutor.state === 'speaking' ? '🎙️ Skip and talk' : '🎙️ Talk (or press Space)'}</button>
       <button class="btn ghost" data-act="tutor-type">⌨️ Type instead</button><button class="btn ghost" data-act="tutor-end">End and save</button></div>
       <p class="muted" style="margin:0">It stops listening by itself when you go quiet.</p></div>` : ''}`;
@@ -128,7 +128,7 @@
     const msgs = tutor.msgs; if (!msgs.length) return;
     tutor.log.push({ who: 'you', text: said }); tutor.msgs.push({ role: 'user', content: said }); tutor.state = 'thinking'; render();
     try {
-      const reply = String(await askAI(tutor.msgs, { json: false })).replace(/\\\(|\\\)/g, '').trim();
+      const reply = String(await askAI(tutor.msgs, { json: false, effort: 'low', live: t => { const el = $('#tutor-live'); if (el) el.textContent = t; } })).replace(/\\\(|\\\)/g, '').trim();
       if (tutor.msgs !== msgs) return; // the chat was ended meanwhile
       tutor.msgs.push({ role: 'assistant', content: reply }); logActivity();
       await tutorSay(reply);
@@ -508,7 +508,7 @@ BRAIN DUMP:
       if (!d.offline) {
         try {
           notesUI.answer = String(await askAI([{ role: 'system', content: `Answer ONLY from the student's notes below. Skim them and pick out only the facts that answer the question; leave out everything else. Answer in short bullet points, in a logical order (e.g. the steps of a process in sequence). ${STYLE} After each fact put the source number like [1]. If the notes don't say, write "Your notes don't cover this."` },
-            { role: 'user', content: `Question: ${notesUI.q}\n\nNotes:\n${notesUI.hits.map((h, i) => `[${i + 1}] (${h.name}, page ${h.page}) ${h.text}`).join('\n\n')}` }], { json: false, btn, cache: true })).replace(/\\\(|\\\)/g, '');
+            { role: 'user', content: `Question: ${notesUI.q}\n\nNotes:\n${notesUI.hits.map((h, i) => `[${i + 1}] (${h.name}, page ${h.page}) ${h.text}`).join('\n\n')}` }], { json: false, btn, cache: true, live: t => { const o = $('#notes-out'); if (o) o.innerHTML = `<div class="card"><p style="white-space:pre-wrap">${esc(t)}</p></div>`; } })).replace(/\\\(|\\\)/g, '');
         } catch (err) { notesUI.answer = null; render(); $('#notes-out').insertAdjacentHTML('afterbegin', aiError(err)); return; }
       }
       render();
@@ -591,7 +591,7 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
     const how = el.value; if (!how) return; el.value = '';
     out().innerHTML = '<div class="card"><span class="spinner"></span>Rewriting…</div>';
     try {
-      const t = await askAI([{ role: 'system', content: STYLE }, { role: 'user', content: `Rewrite this explanation to be ${how}. Keep it accurate for ${lvl(ctx().level)} ${ctx().subject}. Plain text, short paragraphs.\n\n${exText()}` }], { json: false, cache: true, light: true });
+      const t = await askAI([{ role: 'system', content: STYLE }, { role: 'user', content: `Rewrite this explanation to be ${how}. Keep it accurate for ${lvl(ctx().level)} ${ctx().subject}. Plain text, short paragraphs.\n\n${exText()}` }], { json: false, cache: true, light: true, live: x => { out().innerHTML = `<div class="card"><p style="white-space:pre-wrap">${esc(x)}</p></div>`; } });
       out().innerHTML = `<div class="card"><div class="row"><h3 class="grow" style="margin:0">${esc(how[0].toUpperCase() + how.slice(1))}</h3><button class="btn ghost small" data-act="speak">🔊 Read aloud</button></div><p style="white-space:pre-wrap">${esc(t)}</p></div>`;
     } catch (e) { out().innerHTML = aiError(e); }
   };

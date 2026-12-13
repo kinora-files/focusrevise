@@ -1,0 +1,119 @@
+/* global state, save, render, go, views, actions, current, view, todayStr, Logic, applySettings, markerUI, aiJob, askAI, timer */
+// Runs inside the page (see phone-test.js): the newer features, with a pretend AI. Returns what went wrong.
+// eslint-disable-next-line no-unused-expressions
+(async () => {
+  'use strict';
+  const out = [], wait = ms => new Promise(r => setTimeout(r, ms)), ok = (what, v) => { if (!v) out.push(what); };
+  const until = async f => { for (let i = 0; i < 80 && !f(); i++) await wait(50); return f(); };
+  const $ = s => document.querySelector(s), click = s => { const e = typeof s === 'string' ? $(s) : s; if (!e) { out.push(`nothing to press: ${s}`); return; } e.click(); };
+  const submit = s => { const f = $(s); if (f) f.requestSubmit(); else out.push(`no form: ${s}`); };
+  const keepState = JSON.stringify(state);
+  window.confirm = () => true;
+
+  // ---------- A pretend AI ----------
+  let answer = null, asked = []; const real = window.api.chat;
+  window.api.chat = async (cfg, msgs, opts) => { asked.push({ msgs, opts }); return answer(msgs, opts); };
+  const mark = awarded => ({ ok: true, data: { points: [{ point: 'large surface area', evidence: 'big surface', awarded: true, marks: 1, lost: 'none' }, { point: 'thin wall', evidence: awarded > 1 ? 'thin' : '', awarded: awarded > 1, marks: 1, lost: awarded > 1 ? 'none' : 'technique' }], mark_scheme_used: 'official', confidence: 'high', diagram: '', strengths: [], missing: [], next_steps: [], model_answer: 'm', examiner_comment: 'c' } });
+  state.settings.secondOpinion = false; state.settings.autoFix = true;
+  const fillMarker = text => { go('home'); Object.assign(markerUI, { bulk: false, question: 'How is a root hair cell adapted?', marks: 2, scheme: 'large surface area (1)\nthin wall (1)', typed: text, topic: 'Cells', qtype: 'points', html: '' }); go('marker'); };
+
+  // Mark: the words that earned marks are shown, the lost mark goes in the notebook and becomes a card.
+  answer = () => mark(1); state.mistakes = []; state.decks = []; state.results = [];
+  fillMarker('It has a big  surface and <b>hairs</b>'); click('[data-act=mark-go]');
+  ok('marked', await until(() => $('#mark-out .score')));
+  ok('highlight', $('mark.earned')?.textContent === 'big  surface' && !$('#mark-out b > b, .earned b'));
+  ok('mistake notebook', state.mistakes.length === 1 && state.mistakes[0].why === 'technique');
+  ok('lost mark became a card', state.decks.some(d => d.name === 'Fix: Cells' && d.cards.length === 1));
+  ok('asked with a fixed shape and more thinking', asked.at(-1).opts.schema?.type === 'object' && asked.at(-1).opts.effort === 'medium');
+  go('progress'); ok('notebook page', /Exam technique/.test(view.textContent) && /Needs work/.test(view.textContent));
+  // I disagree
+  go('marker'); answer = () => mark(2); click('[data-act=disagree]');
+  await until(() => $('.overlay input')); $('.overlay input').value = 'I wrote thin'; submit('.overlay form');
+  ok('second check', await until(() => /1 → 2 out of 2/.test(view.textContent)));
+  ok('second check corrects My progress', state.results.at(-1)?.pct === 100 && asked.at(-1).opts.effort === 'high');
+
+  // Cancel
+  let stopIt; answer = (m, o) => new Promise(r => { stopIt = () => r({ ok: false, cancelled: true }); window.api.chatCancel = id => { if (id === o.id) stopIt(); }; });
+  fillMarker('another answer'); click('[data-act=mark-go]');
+  ok('Cancel button', await until(() => $('.ai-stop'))); click('.ai-stop');
+  ok('cancelled calmly', await until(() => /Stopped/.test($('#mark-out').textContent)) && !$('.ai-stop') && !state.markQueue.length && !$('[data-act=mark-go]').disabled);
+
+  // No AI: saved for later, then marked by itself.
+  answer = () => ({ ok: false, limit: true, error: 'limit' });
+  fillMarker('a third answer'); click('[data-act=mark-go]');
+  ok('waits to be marked', await until(() => /Saved to mark later/.test($('#mark-out').textContent)) && state.markQueue.length === 1);
+  await window.runMarkQueue(); ok('still waiting', state.markQueue.length === 1);
+  answer = () => mark(2); await window.runMarkQueue();
+  ok('marked later', state.markQueue.length === 0 && state.marked[0].awarded === 2);
+
+  // A long bulk set is sorted in batches, and a question the AI left out is shown.
+  const ns = Array.from({ length: 12 }, (_, i) => String(i + 1));
+  answer = (m, o) => {
+    if (o.schema?.properties.numbers) return { ok: true, data: { numbers: ns } };
+    if (o.schema?.properties.questions) { const only = m[1].content.match(/ONLY these questions[^:]*: ([^.]+)\./)[1].split(', '); return { ok: true, data: { questions: only.filter(n => n !== '7').map(n => ({ n, question: `Q ${n} text`, marks: 2, case: '', scheme: 'x (1)', answer: 'big surface', drawn: false })) } }; }
+    return mark(1);
+  };
+  markerUI.bulk = true; go('marker'); asked = [];
+  $('#bulk-form [name=bq]').value = ns.map(n => `${n}. question ${'x'.repeat(1200)}`).join('\n'); $('#bulk-form [name=ba]').value = ns.join(' ');
+  click('[data-act=bulk-go]');
+  ok('bulk in batches', await until(() => /Total: 11 \/ 22/.test(view.textContent)) && /1 question not marked/.test(view.textContent) && asked.filter(a => a.opts.schema?.properties.questions).length === 2);
+  markerUI.bulk = false;
+
+  // Past paper
+  answer = (m, o) => (o.schema?.properties.title ? { ok: true, data: { title: 'June Paper 1', questions: [{ n: '1', question: 'Why?', marks: 2, case: '', scheme: ['a (1)', 'b (1)'], type: 'points', topic: 'Cells' }, { n: '2', question: 'How?', marks: 2, case: 'Fig <i>1</i>', scheme: [], type: 'points', topic: 'Cells' }] } } : mark(1));
+  window.api.notesPick = async () => ({ ok: true, data: [{ name: 'p.pdf', pages: ['1. Why? [2 marks] '.repeat(20)] }] });
+  go('paper'); click('[data-act=paper-pdf][data-key=paper]'); ok('paper chosen', await until(() => /p\.pdf/.test(view.textContent)));
+  submit('#paper-form'); ok('questions found', await until(() => $('#paper-q')) && state.paperRuns[0].qs.length === 2);
+  const box = $('#paper-q textarea'); box.value = 'big surface'; box.dispatchEvent(new Event('input', { bubbles: true })); submit('#paper-q');
+  ok('paper question marked', await until(() => state.paperRuns[0].qs[0].awarded === 1) && await until(() => /1 \/ 2/.test(view.textContent)));
+  click([...document.querySelectorAll('[data-act=paper-jump]')].at(-1)); ok('next question, text is safe', /Question 2/.test(view.textContent) && !view.querySelector('.case i'));
+  click('[data-act=paper-done]'); ok('paper score saved', state.pastPapers[0]?.got === 1 && state.pastPapers[0].max === 2);
+  click('[data-act=paper-close]');
+
+  // Undo
+  click('[data-act=paper-del]'); ok('deleted', !state.paperRuns.length); click('#toast [data-undo]'); ok('undo', state.paperRuns.length === 1);
+  state.decks = [{ id: 'd1', name: 'Deck', subject: 'Biology', cards: [{ id: 'c1', front: 'a', back: 'b' }, { id: 'c2', front: 'c', back: 'd' }] }];
+  actions['card-del']({ dataset: { deck: 'd1', id: 'c1' } }); actions['deck-del']({ dataset: { id: 'd1' } });
+  ok('deck gone', !state.decks.length && state.trash.length === 2);
+  go('settings'); click('[data-act=trash-back]'); click('[data-act=trash-back]');
+  ok('deck and card back in place', state.decks[0]?.cards.map(c => c.id).join() === 'c1,c2' && !state.trash.length);
+  const scores = state.results.length; actions['results-clear'](); ok('scores cleared', !state.results.length); click('#toast [data-undo]'); ok('scores back', state.results.length === scores);
+
+  // Today
+  state.decks = []; state.tasks = [{ id: 'k', text: 'Essay plan', subject: 'English', day: todayStr() }]; delete state.day;
+  state.results = [{ subject: 'Biology', topic: 'Cells', pct: 20, date: '2020-01-01', kind: 'mark' }];
+  go('home'); ok('today: retest, then the task', state.day.items.map(i => i.kind).join() === 'retest,task' && /Retest: Cells/.test(view.textContent));
+  click('.today [data-act-change=plan-tick]'); ok('ticked', state.day.items[0].done);
+  ok('one main action', document.querySelectorAll('#view .btn.big').length - document.querySelectorAll('#view details:not([open]) .btn.big').length === 1);
+
+  // ---------- Easy to read: every colour theme, and the biggest text ----------
+  const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const rgb = s => (s.match(/[\d.]+/g) || [0, 0, 0, 0]).map(Number);
+  const over = (a, b) => { const t = a[3] ?? 1; return [0, 1, 2].map(i => a[i] * t + b[i] * (1 - t)); };
+  const back = e => { const layers = []; for (let x = e; x; x = x.parentElement) { const s = getComputedStyle(x); if (s.backgroundImage !== 'none') return null; const c = rgb(s.backgroundColor); if ((c[3] ?? 1) > 0) layers.push(c); if ((c[3] ?? 1) === 1) break; } return layers.reverse().reduce((b, c) => over(c, b), [255, 255, 255]); };
+  document.body.classList.add('reduce-motion');
+  const style = document.createElement('style'); style.textContent = '* { transition: none !important; animation: none !important; }'; document.head.append(style);
+  const tints = ['cream', 'blue', 'green', 'peach', 'grey', 'dark', 'lavender', 'mint', 'sunset', 'night'], seen = new Set();
+  for (const tint of tints) {
+    state.settings.tint = tint; applySettings();
+    for (const v of Object.keys(views)) {
+      go(v);
+      for (const e of document.querySelectorAll('#view *, .side *, nav *')) {
+        if (e.closest('.katex, svg, [disabled], [hidden]') || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || !e.getClientRects().length) continue;
+        const s = getComputedStyle(e), b = back(e); if (!b || Number(s.opacity) < 1) continue;
+        const a = lum(over(rgb(s.color), b)), c = lum(b), ratio = (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05), size = parseFloat(s.fontSize), big = size >= 24 || (size >= 18.6 && Number(s.fontWeight) >= 700);
+        if (ratio < (big ? 3 : 4.5)) { const k = `${tint}: ${e.tagName.toLowerCase()}.${e.className} ${s.color} on ${b.map(Math.round)} = ${ratio.toFixed(2)}`; if (!seen.has(k)) { seen.add(k); if (seen.size <= 25) out.push(`hard to read, ${v}, ${k}`); } }
+      }
+    }
+  }
+  state.settings.tint = 'cream'; state.settings.size = 28; applySettings();
+  for (const v of Object.keys(views)) {
+    go(v);
+    const wide = view.scrollWidth > view.clientWidth + 2 && [...view.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > view.getBoundingClientRect().right + 2 && !e.closest('.katex')).slice(0, 2).map(e => e.outerHTML.slice(0, 120)).join(' | ');
+    ok(`biggest text, ${v} is wider than the screen: ${wide}`, !wide);
+  }
+
+  // Put everything back for the checks that follow.
+  window.api.chat = real; const back0 = JSON.parse(keepState); Object.keys(state).forEach(k => delete state[k]); Object.assign(state, back0); applySettings(); save(); go('home');
+  return out;
+})();

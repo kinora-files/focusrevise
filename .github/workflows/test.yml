@@ -1,0 +1,35 @@
+name: Test and build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      # Checks that it still builds and has not grown. No AI keys and no signing here: releases are made on the owner's PC.
+      - run: node -e "require('fs').writeFileSync('builtin-keys.enc', '')"
+      - run: npx electron-builder --win nsis --publish never
+      - run: node scripts/check-size.js
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm ci --ignore-scripts
+      - run: npm ci
+        working-directory: mobile
+      - run: node scripts/build-mobile.js --unsigned

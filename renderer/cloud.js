@@ -70,7 +70,7 @@
   const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
   // What gets backed up: everything except what the app can rebuild (AI answer cache, data cache, note search chunks).
   function slim() {
-    const o = { ...S, aiCache: {}, dataCache: {} };
+    const o = { ...S, aiCache: {}, dataCache: {}, markQueue: [] };
     o.notes = (S.notes || []).map(n => { const m = { ...n }; delete m.chunks; if (m.pages?.length === 1 && m.pages[0] === m.text) delete m.pages; return m; });
     return JSON.stringify(o);
   }
@@ -106,6 +106,11 @@
       // One copy a day (a server-side copy: nothing uploaded twice), the last 30 kept.
       const snap = `snap-${dev}-${day()}.frb`, snaps = list.filter(f => f.name.startsWith(`snap-${dev}-`));
       const today = snaps.find(f => f.name === snap);
+      // Once a day: fetch it back and open it, so a backup that can't be restored is noticed now and not when it is needed.
+      if (!today) {
+        const back = await unpack((await call('GET', `${DRIVE}/${id}?alt=media`)).body, key).catch(() => '');
+        if (hash(back) !== h) throw new Error('The backup did not open again when it was checked. It will be tried again.');
+      }
       await call('POST', `${DRIVE}/${id}/copy?fields=id`, JSON.stringify({ name: snap, parents: ['appDataFolder'], appProperties: meta.appProperties }), { 'Content-Type': 'application/json' });
       if (today) await call('DELETE', `${DRIVE}/${today.id}`); // only once the new copy is safely there
       for (const f of snaps.filter(f => f.name !== snap).sort((a, b) => b.name.localeCompare(a.name)).slice(29)) await call('DELETE', `${DRIVE}/${f.id}`);
@@ -136,7 +141,7 @@
       if (f.snap) Logic.freshen(parsed);
       Object.keys(S).forEach(k => delete S[k]); Object.assign(S, fromSaved(parsed));
       if (save() === false) throw new Error('This device ran out of space for the backup.');
-      flushSave(); lastSent = ''; localStorage.removeItem(SEEN);
+      await flushSave(); lastSent = ''; localStorage.removeItem(SEEN);
       toast('Restored. Reloading…'); setTimeout(() => location.reload(), 600);
     } catch (e) { C.err = e.message; C.busy = ''; paint(); }
   }
@@ -192,7 +197,7 @@
     for (const [o] of items(r)) if (o.u > now) o.u = now;
     for (const [id, t] of Object.entries(r.gone || {})) if (!(gone[id] >= t)) gone[id] = Math.min(t, now);
     for (const k of Object.keys(r)) {
-      if (['settings', 'gone', 'cleared', 'aiCache', 'dataCache'].includes(k)) continue;
+      if (['settings', 'gone', 'cleared', 'aiCache', 'dataCache', 'markQueue', 'day'].includes(k)) continue;
       let a = S[k], b = r[k];
       // "Clear my progress" on one device clears the older scores on the other too (they have no ids, so they would come back).
       const mineC = S.cleared?.[k] || '', theirC = r.cleared?.[k] || '';

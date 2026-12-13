@@ -83,11 +83,11 @@ assert.strictEqual(L3.answerScore('Enzymes are not used up', 'Enzymes are not us
 
   // ---------- Phone: the daily share, and no second opinion from the same AI ----------
   const store = { 'fr-usage': JSON.stringify({ day: new Date().toLocaleDateString('en-CA'), n: 80, light: 0 }) }; let asks = 0;
-  const ctx = { console, URL, TextDecoder, setTimeout, AbortSignal, atob, navigator: { onLine: true },
+  const ctx = { console, URL, TextDecoder, setTimeout, clearTimeout, AbortSignal, AbortController, atob, navigator: { onLine: true },
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem() {} },
     fetch: async () => { asks++; return reply(200, JSON.stringify({ choices: [{ message: { content: '{"x":"\\\\frac"}' } }] })); } };
   ctx.window = { Logic: L, FR_MOBILE: { version: '1', k: btoa([...'{"gemini":"k"}'].reverse().join('')) } };
-  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'web', 'web-api.js'), 'utf8'), ctx);
+  vm.createContext(ctx); for (const f of ['ai.js', 'web/web-api.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
   const chat = o => ctx.window.api.chat({ provider: 'gemini', model: '' }, [{ role: 'user', content: 'hi' }], { json: true, ...o });
   assert.strictEqual((await chat()).limit, true); assert.strictEqual(asks, 0, 'over the daily share: nothing sent');
   assert.strictEqual((await chat({ light: true })).ok, true); assert.strictEqual(JSON.parse(store['fr-usage']).light, 1);

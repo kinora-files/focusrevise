@@ -17,11 +17,12 @@ fs.rmSync(www, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'web-dist'), www, { recursive: true });
 
 // Built-in AI keys: hidden from casual looks only, like the Windows app (see scripts/pack-key.js). Never in web-dist.
-let k = '', google = false;
+let k = '', google = false, relay = '';
 try {
   const keys = JSON.parse(fs.readFileSync(path.join(root, 'builtin-keys.json'), 'utf8'));
-  const pick = { gemini: [].concat(keys.gemini || [])[0], groq: [].concat(keys.groq || [])[0] };
+  const pick = keys.relay ? { relay: keys.relay } : { gemini: keys.gemini, groq: keys.groq };
   // Google sign-in works only once the Android OAuth client (package + signing SHA-1) exists: mark it in builtin-keys.json.
+  if (keys.relay) relay = `${new URL(keys.relay.url).origin} `;
   google = !!keys.google?.android;
   k = Buffer.from(JSON.stringify(pick).split('').reverse().join('')).toString('base64');
 } catch { console.log('No builtin-keys.json: the phone app will need its own AI key.'); }
@@ -30,11 +31,14 @@ fs.writeFileSync(path.join(www, 'mobile-flag.js'), `window.FR_MOBILE = ${JSON.st
 let html = fs.readFileSync(path.join(www, 'index.html'), 'utf8');
 html = html.replace('<script src="web-api.js"></script>', '<script src="mobile-flag.js"></script>\n  <script src="web-api.js"></script>')
   .replace(/connect-src /, 'connect-src http: https://api.github.com https://www.googleapis.com ')
+  .replace(/connect-src /, keys => keys + relay)
   .replace('<title>FocusRevise (web)</title>', '<title>FocusRevise</title>');
 if (!html.includes('mobile-flag.js') || !html.includes('connect-src http:')) throw new Error('index.html changed: could not add the phone extras');
 fs.writeFileSync(path.join(www, 'index.html'), html);
 
 run('npx cap sync android', mob);
+// --unsigned: only check that it builds (GitHub has no signing key).
+if (process.argv.includes('--unsigned')) { run(`${process.platform === 'win32' ? '.\\gradlew.bat' : 'sh ./gradlew'} assembleRelease`, path.join(mob, 'android')); process.exit(); }
 const sign = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.focusrevise', 'signing.json'), 'utf8'));
 const [a, b, c] = version.split('.').map(Number);
 // Signing details go in as environment variables (Gradle reads ORG_GRADLE_PROJECT_*), so they never show in a command line or log.
@@ -49,3 +53,4 @@ fs.mkdirSync(out, { recursive: true });
 const apk = path.join(out, `FocusRevise-Android-${version}.apk`);
 fs.copyFileSync(path.join(mob, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'), apk);
 console.log('Android app built:', apk);
+require('./check-size.js');

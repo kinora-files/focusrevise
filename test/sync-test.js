@@ -16,7 +16,12 @@ function parseMultipart(body, type) {
   const part = (a, z) => { const s = raw.subarray(a, z); return s.subarray(s.indexOf('\r\n\r\n') + 4, s.length - 2); };
   return { meta: JSON.parse(part(first + b.length, second).toString()), bytes: new Uint8Array(part(second + b.length, last)) };
 }
+let drop = 0, calls = 0; // drop = n: every nth request fails, before or after Drive has done the work, like a bad connection
 async function http(method, url, headers, body) {
+  if (drop && ++calls % drop === 0) { if (calls % 2) await drive(method, url, headers, body); throw new Error('No internet connection.'); }
+  return drive(method, url, headers, body);
+}
+async function drive(method, url, headers, body) {
   const u = new URL(url), m = u.pathname.match(/files\/([^/]+)(\/copy)?$/), id = m?.[1];
   const now = new Date().toISOString(), ok = o => ({ status: 200, location: '', body: enc.encode(JSON.stringify(o)) });
   if (method === 'GET' && !id) return ok({ files: [...files.entries()].map(([i, f]) => ({ id: i, name: f.meta.name, appProperties: f.meta.appProperties, modifiedTime: f.modifiedTime, createdTime: f.createdTime, size: String(f.bytes.length) })) });
@@ -107,5 +112,33 @@ const cards = d => [...d.state.decks.flatMap(x => x.cards.map(c => `${x.name}/${
   phone.state.results.push({ date: '2026-01-03', subject: 'Bio', topic: 'DNA', pct: 90 });
   for (const d of [pc2, phone, pc2, phone]) { await d.sync(); await tick(); }
   for (const d of [pc2, phone]) assert.deepStrictEqual([...d.state.results.map(r => r.topic)], ['DNA'], `${d.name}: old scores stay cleared`);
+  // Undo a delete after it has already reached the other device (what safety.js does): it comes back on both.
+  const cardOf = d => d.state.decks[0].cards, gone = cardOf(pc2)[0];
+  pc2.state.decks[0].cards = cardOf(pc2).slice(1); await tick(); for (const d of [pc2, phone]) { await d.sync(); await tick(); }
+  assert.ok(!cardOf(phone).some(c => c.id === gone.id), 'deleted on both');
+  pc2.state.decks[0].cards = [gone, ...cardOf(pc2)]; delete pc2.state.gone[gone.id]; await tick();
+  for (const d of [pc2, phone, pc2, phone]) { await d.sync(); await tick(); }
+  for (const d of [pc2, phone]) assert.ok(cardOf(d).some(c => c.id === gone.id), `${d.name}: undone delete stays undone`);
+
+  // A lot of work and a bad connection: nothing lost, nothing twice, and both end up the same.
+  files.clear();
+  const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  const big = { decks: many(36, d => ({ id: `D${d}`, name: `Deck ${d}`, cards: many(100, i => ({ id: `D${d}c${i}`, front: `Q${i} é`, back: 'x'.repeat(120), box: 1 })) })),
+    notes: many(300, i => ({ id: `N${i}`, name: `Note ${i}`, text: 'words '.repeat(400), updated: i })), tasks: [], results: many(5000, i => ({ date: '2026-02-01', subject: 'Bio', topic: `T${i % 90}`, pct: i % 100, n: i })), folders: [], settings: {} };
+  const a = device('big pc', false, big), b = device('big phone', true, { decks: [], notes: [], tasks: [], results: [], folders: [], settings: {} });
+  await tick(); const t0 = Date.now();
+  const round = async () => { for (const d of [a, b]) { await d.sync(); await tick(); } };
+  for (const n of [3, 4, 5, 7]) { drop = n; await round(); }
+  // Both change things while the connection keeps dropping.
+  a.state.decks[3].cards = a.state.decks[3].cards.slice(5); a.state.decks[0].cards[0].back = 'from the PC';
+  const onB = b.state.decks.find(d => d.id === 'D9'); if (onB) onB.cards.push({ id: 'new', front: 'new on phone', back: 'y', box: 1 });
+  for (const n of [3, 4, 5, 7]) { drop = n; await round(); }
+  drop = 0; await round(); await round();
+  const total = d => d.state.decks.reduce((n, x) => n + x.cards.length, 0);
+  assert.deepStrictEqual(cards(a), cards(b), 'both the same after a bad connection');
+  assert.strictEqual(total(a), 3600 - 5 + (onB ? 1 : 0)); assert.strictEqual(new Set(a.state.decks.flatMap(d => d.cards.map(c => c.id))).size, total(a), 'no card twice');
+  assert.strictEqual(b.state.notes.length, 300); assert.strictEqual(b.state.results.length, 5000);
+  assert.strictEqual(b.state.decks.find(d => d.id === 'D0').cards.find(c => c.id === 'D0c0').back, 'from the PC');
+  console.log(`sync with 3,600 cards over a bad connection: ${Date.now() - t0} ms`);
   console.log('sync test passed');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -39,7 +39,7 @@
     $('#mark-out')?.append(box);
     const q = first;
     try {
-      const r = await window.api.chat({ provider: S.settings.provider, model: '' }, msgs, { json: true, alt: true });
+      const r = await window.api.chat({ provider: S.settings.provider, model: '' }, [...msgs], { json: true, alt: true, schema: msgs.schema, effort: msgs.effort });
       if (markerUI.last?.r !== q) { box.remove(); return; } // a newer answer was marked meanwhile
       if (!r.ok) { box.remove(); return; }
       const a1 = Number(first.awarded) || 0, a2 = Logic.cleanMark({ ...r.data, type }, marks, bands).awarded;
@@ -55,6 +55,9 @@
   // ---------- Settings: offline tutor and AI checks ----------
   slots.settings = [...(slots.settings || []), () => {
     const s = st.status || {};
+    // The offline tutor and photo reader are Windows programs: the phone and web versions only get the second check.
+    if (!L) return `<div class="card"><h3>🔍 AI checks</h3>
+      <label><input type="checkbox" data-act-change="set" name="secondOpinion" ${S.settings.secondOpinion ? 'checked' : ''}> Ask a second, different AI to check each marked answer (uses one more AI go)</label></div>`;
     return `<div class="card"><h3>🧠 Offline tutor and AI checks</h3>
       <p class="muted">The offline tutor is a small AI that runs on this PC. When there's no internet, or the free AI's daily limit is used up, it answers instead. It is slower (a few words a second) and makes more mistakes than the online AI, and it can't read photos.</p>
       ${s.llm ? '<p>✅ Offline tutor downloaded.</p>'
@@ -85,7 +88,7 @@
   L?.onToken?.(t => tokenSink?.(t));
 
   // ---------- Read a photo on this PC (no internet, no AI limit) ----------
-  slots.marker = [...(slots.marker || []), () => markerUI.answer?.length ? `<div class="card row"><span class="grow">📷 <b>No internet, or the AI is resting?</b> Read your photo on this PC instead (works best with neat writing or print).</span>
+  slots.marker = [...(slots.marker || []), () => L && markerUI.answer?.length ? `<div class="card row"><span class="grow">📷 <b>No internet, or the AI is resting?</b> Read your photo on this PC instead (works best with neat writing or print).</span>
     <button class="btn ghost small" data-act="ocr-read">Read photo on this PC</button><button class="btn ghost small" data-act="ocr-speak">🔊 Read my writing aloud</button></div>` : ''];
   async function ocrAll(el) {
     const old = el.innerHTML;
