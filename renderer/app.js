@@ -1146,19 +1146,21 @@ function chooseImages(done, camera = false) {
   inp.click();
 }
 function pickImages(key) { chooseImages(imgs => { markerUI[key].push(...imgs); render(); }); }
-async function startCamera(key) {
+async function startCamera(key, facing = 'environment') { // 'environment' = back camera, 'user' = front
   stopCamera();
   try {
-    markerUI.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    markerUI.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
   } catch {
     // Live camera blocked (permission said no): fall back to the phone's own camera app.
     if (window.FR_MOBILE) { chooseImages(imgs => { markerUI[key].push(...imgs); render(); }, true); return; }
     toast('No camera found, or camera access was blocked.'); return;
   }
   markerUI.camKey = key;
+  // Phones and tablets only: a PC's webcams have no front or back to switch between.
+  const canFlip = navigator.maxTouchPoints > 0 && (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput').length > 1;
   const box = $('#camera');
   box.innerHTML = `<div class="card stack"><video autoplay playsinline></video>
-    <div class="row"><button class="btn" data-act="cam-snap">📸 Take photo</button><button class="btn ghost" data-act="cam-stop">Close camera</button></div>
+    <div class="row"><button class="btn" data-act="cam-snap">📸 Take photo</button>${canFlip ? `<button class="btn ghost" data-act="cam-flip" data-facing="${facing === 'user' ? 'environment' : 'user'}">🔄 ${facing === 'user' ? 'Back' : 'Front'} camera</button>` : ''}<button class="btn ghost" data-act="cam-stop">Close camera</button></div>
     <p class="muted">Hold the page flat, in good light, filling the screen.</p></div>`;
   box.querySelector('video').srcObject = markerUI.stream;
   box.scrollIntoView({ behavior: 'smooth' });
@@ -1628,6 +1630,7 @@ const actions = {
   'ph-cam': el => { syncMarkerForm(); startCamera(el.dataset.key); },
   'ph-del': el => { syncMarkerForm(); markerUI[el.dataset.key].splice(Number(el.dataset.i), 1); render(); },
   'cam-snap': () => snap(),
+  'cam-flip': el => startCamera(markerUI.camKey, el.dataset.facing),
   'cam-stop': () => stopCamera(),
   'mk-read': async el => {
     syncMarkerForm();

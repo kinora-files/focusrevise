@@ -114,6 +114,7 @@
       '📷 Use camera now works in the phone app (Android asks once to allow it).'],
     '1.14.0': ['📚 Bulk marking (Mark my answer → Bulk): send many questions, your numbered answers and the mark scheme, and get them all marked at once.',
       '📷 Type each part or add photos of it.'],
+    '1.14.1': ['📷 Use camera opens the back camera first, with a button to switch to the front one.'],
   };
   function showNews(v) {
     const items = NEWS[v] || Object.values(NEWS).pop();
