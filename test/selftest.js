@@ -1,9 +1,8 @@
 // Run with: npm test
 const assert = require('assert');
 const L = require('../renderer/logic.js');
-const { extractJson, chat } = require('../ai.js');
-require('./anki-test.js');
-require('./logic3-test.js');
+const { chat } = require('../ai.js');
+const { extractJson } = require('../renderer/logic.js');
 // Built-in key box: seals and opens, rejects tampering
 { const kb = require('../keybox.js'); const b = kb.seal('{"gemini":"k"}'); assert.strictEqual(kb.open(b), '{"gemini":"k"}'); b[b.length - 1] ^= 1; assert.throws(() => kb.open(b)); }
 
@@ -25,7 +24,7 @@ require('./logic3-test.js');
   assert(segs.some(s => s.text && s.text.includes('Costs $5 and $10')));
   assert.strictEqual(L.mathSegments('\x0crac{1}{2} in $\x0crac{1}{2}$').filter(s => s.tex)[0].tex, '\\frac{1}{2}');
   assert.strictEqual(L.speakable('$Ax^2 + B$'), ' Ax squared plus B '); }
-{ const { fixTexEscapes } = require('../ai.js');
+{ const { fixTexEscapes } = require('../renderer/logic.js');
   assert.deepStrictEqual(JSON.parse(fixTexEscapes('{"q":"\\frac{1}{2} \\times \\(x\\) \\sqrt{2} \\neq"}')).q, '\\frac{1}{2} \\times \\(x\\) \\sqrt{2} \\neq');
   assert.strictEqual(JSON.parse(fixTexEscapes('{"q":"a\\nb \\"c\\" \\\\frac \\u00e9"}')).q, 'a\nb "c" \\frac é'); }
 
@@ -94,11 +93,12 @@ assert.strictEqual(L.review({ box: 5 }, 'good', now, T).due, now + 30 * L.DAY);
 assert.deepStrictEqual(extractJson('```json\n{"a":1}\n```'), { a: 1 });
 assert.deepStrictEqual(extractJson('Sure! Here it is: {"a":{"b":2}} hope that helps'), { a: { b: 2 } });
 assert.throws(() => extractJson('no json here'));
+assert.deepStrictEqual(extractJson('```json\n[{"question":"a"}]\n```'), { questions: [{ question: 'a' }] });
 
 // Marks: summed from points, clamped, never above max or below 0
-{ const b = L.cleanBulk({ questions: [{ n: '1a', marks: 4, awarded: 7 }, { n: 2, marks: '3', awarded: '1', got: ['x'] }, null, 'junk'] });
-  assert.deepStrictEqual([b.awarded, b.max, b.questions.length, b.questions[0].awarded, b.questions[1].n], [5, 7, 2, 4, '2']);
-  assert.strictEqual(L.cleanBulk({}).questions.length, 0); }
+{ const b = L.cleanSplit({ questions: [{ n: 'Q1a', marks: '4', question: ' Why? ', scheme: 'x (1)', answer: 'y', drawn: 'no' }, { marks: 99, answer: null }, null, 'junk'] });
+  assert.deepStrictEqual(b, [{ n: '1a', question: 'Why?', marks: 4, caseStudy: '', scheme: 'x (1)', answer: 'y', drawn: false }, { n: '2', question: '', marks: 40, caseStudy: '', scheme: '', answer: '', drawn: false }]);
+  assert.deepStrictEqual(L.cleanSplit({}), []); }
 assert.strictEqual(L.cleanMark({ points: [{ awarded: true, marks: 5 }, { awarded: true, marks: 4 }] }, 6).awarded, 6);
 assert.strictEqual(L.cleanMark({ points: [{ awarded: true, marks: 1 }, { awarded: false, marks: 1 }, { awarded: true, marks: '1' }] }, 3).awarded, 2);
 assert.strictEqual(L.cleanMark({ awarded: -2 }, 6).awarded, 0);
@@ -294,7 +294,6 @@ const L2 = require('../renderer/logic2.js');
   assert.deepStrictEqual(ch({ topic: 'Graph transformations', question: 'Sketch y = \ln(x+2) and state its asymptote.' }), ['1.4', '1.14']);
   assert.ok(ch({ topic: '', question: 'Show that x^4 - 6x^2 + 10 can be written by completing the square.' }).includes('1.2'));
   assert.ok(ch({ topic: 'Chain rule', question: 'Differentiate (3x+1)^5' }).includes('2.9'));
-  assert.strictEqual(L2.PURE_TOPICS.length, 26);
 }
 {
   const segs = L.mathSegments('Treat \\(x^4 - 6x^2$\\) as a quadratic. It costs $5. Odd $ sign.');

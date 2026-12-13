@@ -11,6 +11,7 @@
   const title = card => card.querySelector(':scope > h2, :scope > h3');
   const keyOf = card => (title(card)?.textContent || '').replace(/[^\p{L}\p{N} ]/gu, '').trim();
 
+  let hadFocus = false;
   function settings() {
     const cards = [...view.querySelectorAll(':scope > .card')].filter(title);
     if (cards.length < 3) return;
@@ -31,7 +32,7 @@
     cards[0].before(bar);
     const box = bar.querySelector('#set-find');
     box.value = find;
-    if (find) filter(cards, true);
+    if (find) filter(cards, hadFocus);
   }
   // Shows only sections whose text has every typed word, opened, so the setting is right there.
   function filter(cards, keepFocus) {
@@ -51,7 +52,9 @@
     localStorage.setItem(OPEN, JSON.stringify([...open]));
   }
 
-  hooks.render.push(() => { if (current === 'settings') settings(); });
+  hooks.render.push(() => { if (current === 'settings') settings(); else { find = ''; hadFocus = false; } });
+  // Put the cursor back in the search box after a redraw only if it was there.
+  document.addEventListener('focusin', e => { hadFocus = e.target.id === 'set-find'; });
   view.addEventListener('click', e => {
     const jump = e.target.closest('[data-jump]');
     if (jump) { const c = document.getElementById(jump.dataset.jump); if (c) { c.hidden = false; toggle(c, true); c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
@@ -64,7 +67,7 @@
   });
   view.addEventListener('input', e => {
     if (e.target.id !== 'set-find') return;
-    find = e.target.value;
+    find = e.target.value; hadFocus = true;
     filter([...view.querySelectorAll(':scope > .card.fold')]);
   });
 

@@ -9,7 +9,7 @@ assert.strictEqual(L3.balance('CH4 + O2 -> CO2 + H2O').text, 'CH4 + 2O2 → CO2 
 assert.deepStrictEqual(L3.atoms('Ca(OH)2'), { Ca: 1, O: 2, H: 2 });
 assert.throws(() => L3.balance('H2 + O2'));
 
-assert.strictEqual(L3.sigFigs('0.00250'), 3); assert.strictEqual(L3.roundSig(0.012345, 2), 0.012);
+assert.strictEqual(L3.sigFigs('0.00250'), 3);
 assert.ok(L3.checkQuantity('2500 J', '2.5 kJ').ok);
 assert.ok(!L3.checkQuantity('2.5 J', '2.5 kJ').ok);
 assert.ok(!L3.checkQuantity('2.50 kJ', '2.5 kJ', 2).ok);

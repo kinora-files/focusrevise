@@ -22,11 +22,15 @@ const slot = name => (slots[name] || []).map(f => { try { return f() || ''; } ca
 let state = load();
 // v1.7: typed flashcard answers with a match score are on by default (once; the student can turn them off).
 if (!state.settings.typeOn17) Object.assign(state.settings, { cardType: true, typeOn17: true });
-function load(text) {
+function load() {
+  const text = window.api?.store?.load() ?? localStorage.getItem(KEY);
   try {
-    const s = JSON.parse(text ?? window.api?.store?.load() ?? localStorage.getItem(KEY));
+    const s = JSON.parse(text);
     return s ? fromSaved(s) : structuredClone(DEFAULTS);
-  } catch { return structuredClone(DEFAULTS); }
+  } catch {
+    try { localStorage.setItem(KEY + '-damaged', text); } catch { /* no room for a copy */ } // the next save would write over it
+    return structuredClone(DEFAULTS);
+  }
 }
 // A function declaration (hoisted), not a const: load() runs above, at startup. As a const it threw there (not yet
 // defined), load() fell back to the defaults and the next save wrote over the student's data (v1.5.0-v1.9.0).
@@ -54,7 +58,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const list = arr => (arr || []).length ? `<ul>${arr.map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>` : '<p class="muted">None.</p>';
 const opts = (pairs, sel) => pairs.map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
 // AI replies sometimes wrap strings in objects: accept either.
-const str = x => (typeof x === 'string' ? x : x?.text || x?.step || x?.heading || x?.front || '');
+const str = x => (typeof x === 'string' ? x : typeof x === 'number' ? String(x) : x?.text || x?.step || x?.heading || x?.front || '');
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time, not UTC
 const speakBtn = '<button class="btn ghost small" data-act="speak" title="Read aloud">🔊 Read aloud</button><button class="btn ghost small" data-act="focus-read" title="Show one sentence at a time">📖 One at a time</button>';
 
@@ -134,8 +138,9 @@ function readForm(form) {
 
 const aiToday = () => state.aiUse[todayStr()] || 0;
 // Saved AI answers (explanations): asking the same thing again is instant and uses no AI.
-const cacheKey = messages => { let h = 5381; for (const ch of JSON.stringify(messages)) h = (h * 33 + ch.charCodeAt(0)) | 0; return String(h >>> 0); };
-async function askAI(messages, { json = true, btn, cache = false, light = false, alt = false } = {}) {
+const cacheKey = messages => { const t = JSON.stringify(messages); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 + t.charCodeAt(i)) | 0; return `${h >>> 0}-${t.length}`; };
+// check: says if a reply is usable; a bad one is never kept in the cache.
+async function askAI(messages, { json = true, btn, cache = false, light = false, alt = false, check = () => true } = {}) {
   const s = state.settings;
   const key = cache && `${s.provider}:${cacheKey(messages)}`;
   if (key && state.aiCache[key]) return state.aiCache[key].data;
@@ -153,7 +158,7 @@ async function askAI(messages, { json = true, btn, cache = false, light = false,
     // Count uses (last 30 days only) so students on the shared key know when to get their own.
     state.aiUse = Object.fromEntries(Object.entries(state.aiUse).filter(([d]) => Logic.daysUntil(d) > -30));
     state.aiUse[todayStr()] = aiToday() + 1;
-    if (key) {
+    if (key && check(r.data)) {
       state.aiCache[key] = { t: Date.now(), data: r.data };
       // Keep the 300 newest (saved to a file now, so there is room).
       state.aiCache = Object.fromEntries(Object.entries(state.aiCache).sort((x, y) => y[1].t - x[1].t).slice(0, 300));
@@ -297,6 +302,7 @@ function chime() {
       g.gain.setValueAtTime(0.15, ctx.currentTime + i * 0.25);
       g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.25 + 0.6);
       o.start(ctx.currentTime + i * 0.25); o.stop(ctx.currentTime + i * 0.25 + 0.7);
+      if (i === 2) o.onended = () => ctx.close(); // browsers allow only a few open at once
     });
   } catch { /* no audio device */ }
 }
@@ -345,13 +351,19 @@ function checkReminder() {
   const todays = state.tasks.filter(t => !t.done && t.day === todayStr()).length;
   const exam = state.exams.filter(e => Logic.daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
   notify('Time to revise 📚', [todays && `${todays} task(s) planned today.`, due && `${due} flashcards due.`,
-    exam && `${exam.subject} exam in ${Logic.daysUntil(exam.date)} days.`].filter(Boolean).join(' ') || 'Start one short focus block.');
+    exam && `${exam.subject} exam ${Logic.inDays(Logic.daysUntil(exam.date))}.`].filter(Boolean).join(' ') || 'Start one short focus block.');
 }
 setInterval(checkReminder, 30000);
 function notify(title, body) { try { new Notification(title, { body }); } catch { /* notifications off */ } }
 function tick() {
   if (!timer.running) return;
-  timer.left--;
+  // Real time passed, not ticks counted: phones and sleeping PCs pause the ticks, and the timer ran slow.
+  const n = Math.round((Date.now() - timer.at) / 1000);
+  if (n < 0) timer.at = Date.now(); // the clock was changed
+  if (n <= 0) return;
+  timer.at += n * 1000;
+  if (n > 1 && timer.left > 1 && n >= timer.left) { timer.left = 1; hooks.tick.forEach(f => f()); } // hooks wait for the last second
+  timer.left = Math.max(0, timer.left - n);
   hooks.tick.forEach(f => f());
   if (timer.left <= 0) {
     chime();
@@ -377,7 +389,7 @@ function tick() {
 function timerToggle() {
   timer.running = !timer.running;
   clearInterval(timer.id);
-  if (timer.running) timer.id = setInterval(tick, 1000);
+  if (timer.running) { timer.at = Date.now(); timer.id = setInterval(tick, 1000); }
   drawTimer();
 }
 const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -432,7 +444,7 @@ const views = {
         <div class="card"><div class="big-num">${due}</div>flashcards to review<br>
           ${due ? '<button class="btn small" data-act="go" data-view="cards">Review now</button>' : ''}</div>
         <div class="card"><h3 style="margin-top:0">Exams coming up</h3>
-          ${exams.length ? exams.map(e => `<div><b>${Logic.daysUntil(e.date)} days</b> · ${esc(e.subject)}${e.paper ? ' ' + esc(e.paper) : ''}</div>`).join('')
+          ${exams.length ? exams.map(e => `<div><b>${Logic.inDays(Logic.daysUntil(e.date))}</b> · ${esc(e.subject)}${e.paper ? ' ' + esc(e.paper) : ''}</div>`).join('')
           : '<p class="muted">Add exam dates in the Planner.</p>'}</div>
         <div class="card"><h3 style="margin-top:0">Revise next</h3>
           ${weak ? `<p><b>${esc(weak.topic)}</b> ${pctTag(weak.avg)}<br><span class="muted">${esc(weak.subject)}</span></p>
@@ -540,7 +552,7 @@ const views = {
       : '<p class="muted">No tasks yet.</p>'}
       <div class="card"><h2 style="margin-top:0">Exam dates</h2>
         ${exams.map(e => `<div class="task"><span><b>${esc(e.subject)}</b> ${esc(e.paper || '')} · ${esc(e.date)} ·
-          ${Logic.daysUntil(e.date) >= 0 ? Logic.daysUntil(e.date) + ' days left' : 'done'}</span>
+          ${Logic.daysUntil(e.date) >= 0 ? Logic.inDays(Logic.daysUntil(e.date)) : 'done'}</span>
           ${Logic.daysUntil(e.date) > 1 ? `<button class="btn ghost small" data-act="exam-plan" data-id="${e.id}" title="One task a day until the exam, weakest topics first">📅 Make a revision plan</button>` : ''}
           <button class="btn ghost small" data-act="exam-del" data-id="${e.id}" aria-label="Delete exam">✕</button></div>`).join('')}
         <form id="exam-form" class="row" style="margin-top:10px">
@@ -718,7 +730,7 @@ const views = {
         <div><label>Provider</label><select data-act-change="set-provider">${opts(Object.entries(P).map(([id, x]) => [id, x.name]), s.provider)}</select></div>
         ${p.needsKey ? `<div><label>API key ${p.hasKey ? '<span class="tag">saved ✔</span>' : ''}</label>
           <div class="row"><div class="grow"><input id="key" type="password" placeholder="${p.hasKey ? 'Saved. Paste a new key to replace it.' : 'Paste your free key'}"></div>
-          <button class="btn" data-act="key-save">Save key</button></div>
+          <button class="btn" data-act="key-save">Save key</button>${p.ownKey ? '<button class="btn ghost" data-act="key-remove">Remove my key</button>' : ''}</div>
           <p class="muted">Get a free key: <button class="link" data-act="ext" data-url="${esc(p.keyUrl)}">${esc(p.keyUrl)}</button>.
           Your key is stored encrypted on this PC only.</p></div>`
         : `<p class="muted">No key needed. Install Ollama from <button class="link" data-act="ext" data-url="${esc(p.keyUrl)}">ollama.com</button>,
@@ -856,7 +868,7 @@ function studyView() {
   const typed = cardsUI.typed.trim(), pct = typed ? Logic3.answerScore(typed, a) : 0, ai = cardsUI.ai?.id === card.id ? cardsUI.ai : null;
   const shownPct = ai && Number.isFinite(ai.score) ? ai.score : pct, tip = shownPct >= 80 ? 'Knew it' : shownPct >= 40 ? 'Hard' : "Didn't know";
   const typeBox = state.settings.cardType && !cardsUI.flipped
-    ? `<div class="row"><div class="grow"><input id="type-ans" placeholder="Type your answer, then press Enter" value="${esc(cardsUI.typed)}" aria-label="Your answer"></div></div>` : '';
+    ? `<div class="row"><div class="grow"><input id="type-ans" placeholder="${cardsUI.peeked ? 'You have seen the answer' : 'Type your answer, then press Enter'}" value="${esc(cardsUI.typed)}" ${cardsUI.peeked ? 'readonly' : ''} aria-label="Your answer"></div></div>` : '';
   const tricky = (card.lapses || 0) >= Logic.TRICKY && !cardsUI.flipped
     ? '<p class="muted">🧩 Tricky card. Try a new way in: draw it, make a rhyme, or split it into two smaller cards (✎ edit).</p>' : '';
   return `<h1>${esc(deck.name)}${cardsUI.cram ? ' <span class="tag">practice: timings not changed</span>' : ''}</h1>
@@ -895,7 +907,7 @@ async function markCard(card) {
   const [q, a] = cardSides(card), typed = cardsUI.typed.trim();
   if (!typed) return;
   const marks = Logic3.schemeMarks(q, a);
-  cardsUI.ai = { id: card.id, busy: true }; render();
+  const me = cardsUI.ai = { id: card.id, busy: true }; render();
   try {
     const scheme = marks ? `
 This card is an exam question worth ${marks} marks and the correct answer is its mark scheme. Mark it like the examiner:
@@ -909,19 +921,18 @@ Step 2: for each point decide what the student's answer shows, judging only what
 Step 3: score 0-100 like a strict exam marker${marks ? ` (marks earned out of ${marks}, as a percent)` : ''}. Guide: every point yes = 85-100; core idea right but the specific reasons, terms or examples the answer gives are missing or only hinted at = 60-75; only partly right = 30-55; mostly wrong or missing = 0-30. Vague or general answers never get top marks. Wrong claims lose marks. Extra correct detail never loses marks.
 Reply as JSON only: {"points":[{"point":"...","got":"yes|partly|no"}],"score":0-100,"missed":["each thing they missed or got wrong, short and specific; empty if nothing"],"feedback":"one short encouraging sentence"}` },
       { role: 'user', content: `Card: ${q}\nCorrect answer: ${a}\nStudent typed: ${typed.slice(0, 2000)}` }], { light: !marks, cache: true });
-    if (cardsUI.ai?.id !== card.id) return;
+    if (cardsUI.ai !== me) return; // graded or undone meanwhile (the same card may already be back with a new answer)
     const six = x => (Array.isArray(x) ? x : []).slice(0, 8);
     cardsUI.ai = { id: card.id, feedback: str(r.feedback || ''),
       points: six(r.points).map(p => ({ point: str(p?.point || p), got: ['yes', 'partly', 'no'].includes(p?.got) ? p.got : 'no' })), missed: six(r.missed).map(str).filter(Boolean) };
     // The mark is checked against the points: the lower of the AI's overall score and the score from its points.
     cardsUI.ai.score = Logic3.cardScore(cardsUI.ai.points, r.score, marks);
-  } catch (e) { if (cardsUI.ai?.id === card.id) cardsUI.ai = { id: card.id, error: e.message }; }
+  } catch (e) { if (cardsUI.ai !== me) return; cardsUI.ai = { id: card.id, error: e.message }; }
   if (cardsUI.queue[0]?.id === card.id && current === 'cards') render();
 }
 // Question and answer sides, swapped when "show the answer side first" is on. Gap cards always show the gap first.
 const cardSides = c => (Logic.isCloze(c.front) ? Logic.clozeSides(c.front, c.back) : state.settings.cardReverse ? [c.back, c.front] : [c.front, c.back]);
 
-// ---------- Render ----------
 // ---------- App updates (status comes from updater.js in the main process) ----------
 let upd = { state: 'idle' };
 const updWhen = t => t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
@@ -962,6 +973,7 @@ function showUpdate(s) {
   $('#update-info')?.replaceWith(document.createRange().createContextualFragment(updateInfo()));
 }
 
+// ---------- Render ----------
 let current = 'home';
 function go(name) {
   if (markerUI.stream && name !== 'marker') stopCamera();
@@ -996,17 +1008,24 @@ function syncMarkerForm() {
 }
 
 // ---------- AI result renderers ----------
-function renderBulk(r) {
+// rows: { n, question, marks, awarded, html } once marked, or { ..., error } when it could not be marked (left out of the total).
+function renderBulk(rows) {
   const pct = n => (n.marks ? Math.round((n.awarded / n.marks) * 100) : 0), cls = p => (p >= 80 ? 'good' : p >= 40 ? 'warn' : 'bad');
-  const li = (items, icon) => items.map(x => `<li>${icon} ${esc(x)}</li>`).join('');
-  const total = { awarded: r.awarded, marks: r.max };
-  return `<div class="card"><h2 style="margin-top:0">Total: ${r.awarded} / ${r.max} (${pct(total)}%)</h2>
+  const done = rows.filter(q => !q.error), left = rows.length - done.length;
+  const total = { awarded: done.reduce((n, q) => n + q.awarded, 0), marks: done.reduce((n, q) => n + q.marks, 0) };
+  return `<div class="card"><h2 style="margin-top:0">Total: ${total.awarded} / ${total.marks} (${pct(total)}%)</h2>
     <span class="bar"><span style="width:${pct(total)}%" class="${cls(pct(total))}"></span></span>
-    ${r.feedback ? `<p>${esc(r.feedback)}</p>` : ''}</div>
-    ${r.questions.map(q => `<details class="card"><summary><b>Q${esc(q.n)}</b> · ${q.awarded} / ${q.marks} ${pct(q) >= 80 ? '✅' : pct(q) >= 40 ? '🟡' : '❌'}${q.estimated ? ' <span class="tag">estimate: no mark scheme</span>' : ''}
-      <span class="muted">${esc(q.question)}</span></summary>
-      ${q.got.length ? `<p style="margin:8px 0 2px"><b>Marks earned</b></p><ul style="margin:0">${li(q.got, '✅')}</ul>` : ''}
-      ${q.missed.length ? `<p style="margin:8px 0 2px"><b>Marks missed</b></p><ul style="margin:0">${li(q.missed, '❌')}</ul>` : ''}</details>`).join('')}`;
+    ${left ? `<p><b>⚠️ ${left} question${left === 1 ? '' : 's'} not marked</b>, so not in this total. Press "Mark them all" again: questions already marked keep their mark and don't use another AI go.</p>` : ''}</div>
+    ${rows.map(q => `<details class="card"><summary><b>Q${esc(q.n)}</b> · ${q.error ? '⚠️ not marked' : `${q.awarded} / ${q.marks} ${pct(q) >= 80 ? '✅' : pct(q) >= 40 ? '🟡' : '❌'}`}
+      <span class="muted">${esc(q.question.slice(0, 300))}</span></summary>${q.error ? `<p>${esc(q.error)}</p>` : q.html}</details>`).join('')}`;
+}
+// The one marker behind both tabs of Mark my answer, so the same answer gets the same mark in each.
+// Cached: marking the very same answer again gives the same mark and uses no AI go.
+async function markAnswer(msgs, marks, type, bands, btn) {
+  const check = r => (type === 'levels' ? r?.level != null && Number.isFinite(Number(r.level)) : Array.isArray(r?.points));
+  const r = await askAI(msgs, { btn, cache: true, check });
+  if (!check(r)) throw new Error("The AI's reply had no mark in it. Try again.");
+  return Logic.cleanMark({ ...r, type }, marks, bands);
 }
 // Free video lessons: searches open in the student's browser (no account needed).
 function videoLinks(c) {
@@ -1073,6 +1092,7 @@ function renderQuestions(qs, src) {
     <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
     ${q.model_answer ? `<details><summary>Show model answer</summary><p>${esc(q.model_answer)}</p>${graphBox(q.answer_graph)}</details>` : ''}</div>`).join('');
 }
+const scored = new WeakSet(); // questions already counted in My progress
 // Self-marking with the mark scheme: tick points, or pick the level. Works offline.
 function selfMarkBox(q) {
   if (q.type === 'levels') {
@@ -1148,9 +1168,14 @@ function chooseImages(done, camera = false) {
 function pickImages(key) { chooseImages(imgs => { markerUI[key].push(...imgs); render(); }); }
 async function startCamera(key, facing = 'environment') { // 'environment' = back camera, 'user' = front
   stopCamera();
+  const me = startCamera.n = (startCamera.n || 0) + 1;
   try {
-    markerUI.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    // Pressed twice, or left the page while it was starting: switch this one off, or the camera stays on.
+    if (me !== startCamera.n || current !== 'marker') { stream.getTracks().forEach(t => t.stop()); return; }
+    markerUI.stream = stream;
   } catch {
+    if (me !== startCamera.n) return;
     // Live camera blocked (permission said no): fall back to the phone's own camera app.
     if (window.FR_MOBILE) { chooseImages(imgs => { markerUI[key].push(...imgs); render(); }, true); return; }
     toast('No camera found, or camera access was blocked.'); return;
@@ -1158,7 +1183,7 @@ async function startCamera(key, facing = 'environment') { // 'environment' = bac
   markerUI.camKey = key;
   // Phones and tablets only: a PC's webcams have no front or back to switch between.
   const canFlip = navigator.maxTouchPoints > 0 && (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput').length > 1;
-  const box = $('#camera');
+  const box = $('#camera'); if (!box || !markerUI.stream) return;
   box.innerHTML = `<div class="card stack"><video autoplay playsinline></video>
     <div class="row"><button class="btn" data-act="cam-snap">📸 Take photo</button>${canFlip ? `<button class="btn ghost" data-act="cam-flip" data-facing="${facing === 'user' ? 'environment' : 'user'}">🔄 ${facing === 'user' ? 'Back' : 'Front'} camera</button>` : ''}<button class="btn ghost" data-act="cam-stop">Close camera</button></div>
     <p class="muted">Hold the page flat, in good light, filling the screen.</p></div>`;
@@ -1172,6 +1197,7 @@ function stopCamera() {
 }
 async function snap() {
   const v = $('#camera video');
+  if (!v?.videoWidth) { toast('The camera is still starting. Try again in a second.'); return; }
   const c = document.createElement('canvas');
   c.width = v.videoWidth; c.height = v.videoHeight;
   c.getContext('2d').drawImage(v, 0, 0);
@@ -1202,18 +1228,29 @@ function cardText(el, keepMaths = false) {
 // Practice questions the AI wrote: tidy them, keep only those on the topics typed, save new ones to the bank.
 function aiPractice(list, d, max) {
   const parts = Logic.topicParts(d.topic);
-  const fresh = list.filter(q => str(q.question) && Number(q.marks) > 0).map(q => ({
+  const lines = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split('\n') : []).map(x => (str(x) || String(x ?? '')).trim()).filter(Boolean);
+  const fresh = list.filter(q => str(q?.question) && Number(q.marks) > 0).map(q => ({
     id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), topics: (Array.isArray(q.topics) ? q.topics : []).map(str).filter(Boolean).slice(0, 5), marks: Math.min(Number(q.marks), max),
     type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
-    question: String(q.question), case_study: str(q.case_study), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
-    answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: (q.mark_scheme || []).map(x => str(x) || String(x)),
+    question: str(q.question), case_study: str(q.case_study), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
+    answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: lines(q.mark_scheme),
     model_answer: str(q.model_answer), source: 'ai' })).filter(q => Logic.topicMatch(q, parts));
   const known = new Set(state.bank.map(q => q.question));
   state.bank.push(...fresh.filter(q => !known.has(q.question))); save();
   return fresh;
 }
 
-// ---------- Actions ----------
+// Adds cards to a deck (found by name, or made), skipping ones already in it. Returns how many were new.
+function addCards(name, subject, cards) {
+  let deck = state.decks.find(d => d.name === name);
+  if (!deck) { deck = { id: uid(), name, subject, cards: [] }; state.decks.push(deck); }
+  const have = new Set(deck.cards.map(c => `${c.front}\n${c.back}`));
+  const fresh = cards.filter(c => !have.has(`${c.front}\n${c.back}`));
+  deck.cards.push(...fresh.map(c => ({ id: uid(), box: 1, ...c }))); save();
+  toast(fresh.length ? `Added ${fresh.length} card${fresh.length === 1 ? '' : 's'} to "${name}"` : `These cards are already in "${name}".`);
+  return fresh.length;
+}
+
 // ---------- Multiple choice ----------
 const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
 const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...state.mcqBank];
@@ -1284,11 +1321,12 @@ async function mcqStart(ctx, btn) {
   }
   if (qs.length && qs.length < ctx.count) toast(`${qs.length} of ${ctx.count} questions ready (some the AI wrote failed the accuracy checks).`);
   if (!qs.length) { toast('No questions found. Try another topic or leave the topic empty.'); return; }
-  Object.assign(mcqUI, { phase: 'test', qs: qs.map(q => Logic.shuffleOptions(q)), i: 0, picks: [], ctx,
+  Object.assign(mcqUI, { phase: 'test', again: false, qs: qs.map(q => Logic.shuffleOptions(q)), i: 0, picks: [], ctx,
     ends: Date.now() + Math.ceil(qs.length * (ctx.level === 'gcse' ? 1 : 1.25)) * 60000 });
   render();
 }
 
+// ---------- Actions ----------
 const actions = {
   'mcq-pick': el => {
     const m = mcqUI; if (m.mode === 'learn' && m.picks[m.i] != null) return;
@@ -1302,19 +1340,17 @@ const actions = {
     const unanswered = m.qs.length - m.picks.filter(x => x != null).length;
     if (unanswered && Date.now() < m.ends && !confirm(`${unanswered} question${unanswered === 1 ? ' is' : 's are'} not answered. Finish anyway?`)) return;
     const right = m.qs.filter((q, i) => m.picks[i] === q.answer).length;
-    record(m.ctx.subject, m.ctx.topic || 'Multiple choice', (right / m.qs.length) * 100, 'mcq');
+    // "Try these again" comes straight after seeing the answers: good practice, but not a fair score for My progress.
+    if (m.again) logActivity(); else record(m.ctx.subject, m.ctx.topic || 'Multiple choice', (right / m.qs.length) * 100, 'mcq');
     state.mcqSeen = [...new Set([...m.qs.map(q => q.id), ...state.mcqSeen])].slice(0, 2000); save();
     m.phase = 'done'; render(); view.scrollTop = 0;
   },
   'mcq-new': () => { mcqUI.phase = 'setup'; render(); },
-  'mcq-again': () => { Object.assign(mcqUI, { phase: 'test', i: 0, picks: [], qs: mcqUI.qs.map(q => Logic.shuffleOptions(q)), ends: Date.now() + Math.ceil(mcqUI.qs.length * (mcqUI.ctx.level === 'gcse' ? 1 : 1.25)) * 60000 }); render(); },
+  'mcq-again': () => { Object.assign(mcqUI, { phase: 'test', again: true, i: 0, picks: [], qs: mcqUI.qs.map(q => Logic.shuffleOptions(q)), ends: Date.now() + Math.ceil(mcqUI.qs.length * (mcqUI.ctx.level === 'gcse' ? 1 : 1.25)) * 60000 }); render(); },
   'mcq-cards': () => {
-    const m = mcqUI, name = `Multiple choice mistakes: ${m.ctx.subject}`;
-    let deck = state.decks.find(d => d.name === name);
-    if (!deck) { deck = { id: uid(), name, subject: m.ctx.subject, cards: [] }; state.decks.push(deck); }
-    const wrong = m.qs.filter((q, i) => m.picks[i] !== q.answer);
-    for (const q of wrong) deck.cards.push({ id: uid(), front: (q.data ? q.data + '\n' : '') + q.question, back: `${q.options[q.answer]}. ${q.why}`, box: 1 });
-    save(); toast(`Added ${wrong.length} card${wrong.length === 1 ? '' : 's'} to "${name}"`);
+    const m = mcqUI;
+    addCards(`Multiple choice mistakes: ${m.ctx.subject}`, m.ctx.subject, m.qs.filter((q, i) => m.picks[i] !== q.answer)
+      .map(q => ({ front: (q.data ? q.data + '\n' : '') + q.question, back: `${q.options[q.answer]}. ${q.why}` })));
   },
   go: el => go(el.dataset.view),
   ext: el => window.api.openExternal(el.dataset.url),
@@ -1330,7 +1366,7 @@ const actions = {
   'search-explain': () => { Object.assign(explainUI, { topic: searchUI.q, html: '', data: null }); go('explain'); },
   'tour-again': () => { tour.i = 0; showTour(); },
   'remind-off': () => { state.settings.remindAt = ''; save(); render(); },
-  'results-clear': () => { if (confirm('Clear all your saved scores? This cannot be undone.')) { state.results = []; save(); render(); } },
+  'results-clear': () => { if (confirm('Clear all your saved scores? This cannot be undone.')) { state.results = []; state.cleared = { ...state.cleared, results: todayStr() }; save(); render(); } },
   speak: el => speak(cardText(el)),
   'focus-read': el => focusRead(cardText(el, true)),
 
@@ -1355,8 +1391,9 @@ const actions = {
     if (!d.text) { toast('Type a task first'); return; }
     try {
       const r = await askAI(Logic.PROMPTS.plan(d.text, d.subject, state.settings.work), { btn: el });
-      (r.steps || []).map(str).filter(Boolean).forEach(s => state.tasks.push({ id: uid(), subject: d.subject, text: s, day: d.day, done: false }));
-      save(); render(); toast(`Added ${(r.steps || []).length} small steps`);
+      const steps = (Array.isArray(r.steps) ? r.steps : []).map(str).filter(Boolean);
+      steps.forEach(s => state.tasks.push({ id: uid(), subject: d.subject, text: s, day: d.day, done: false }));
+      save(); if (current === 'planner') render(); toast(steps.length ? `Added ${steps.length} small steps` : 'The AI did not write any steps. Try again.');
     } catch (e) { toast(e.message); }
   },
   week: el => { const d = Number(el.dataset.d); plannerUI.week = d ? plannerUI.week + d : 0; render(); },
@@ -1365,29 +1402,31 @@ const actions = {
   // flashcards
   study: el => {
     const d = state.decks.find(x => x.id === el.dataset.id), cram = el.dataset.cram;
-    Object.assign(cardsUI, { studying: d.id, title: d.name, flipped: false, cram: !!cram, history: [], typed: '', hardSeen: new Set(), graded: new Set() });
+    Object.assign(cardsUI, { studying: d.id, title: d.name, flipped: false, cram: !!cram, history: [], typed: '', peeked: false, ai: null, hardSeen: new Set(), graded: new Set() });
     const pick = cram === 'tricky' ? c => !c.susp && (c.lapses || 0) >= Logic.TRICKY : cram ? c => !c.susp : c => Logic.isDue(c);
-    cardsUI.queue = d.cards.filter(pick).sort(() => Math.random() - 0.5);
+    cardsUI.queue = Logic.shuffle(d.cards.filter(pick));
     render();
   },
   flip: () => {
     const t = $('#type-ans'); if (t) cardsUI.typed = t.value;
-    cardsUI.flipped = !cardsUI.flipped; render();
+    cardsUI.flipped = !cardsUI.flipped; cardsUI.peeked = true; render(); // peeked: no changing the typed answer after seeing the back
     // Typed an answer: the AI marks it straight away (the word match shows meanwhile, and if the AI is not available).
     const c = cardsUI.queue[0];
     if (cardsUI.flipped && c && state.settings.cardType && cardsUI.typed.trim() && cardsUI.ai?.id !== c.id) markCard(c);
   },
   grade: el => {
-    const deck = deckOf(cardsUI.queue[0].id);
-    const before = { queue: [...cardsUI.queue], card: deck.cards.find(c => c.id === cardsUI.queue[0].id) };
-    const card = cardsUI.queue.shift(), g = el.dataset.g;
+    const id = cardsUI.queue[0]?.id, deck = id && deckOf(id);
+    if (!deck) { cardsUI.queue.shift(); cardsUI.flipped = false; render(); return; } // deleted while studying (e.g. by sync)
+    const card = deck.cards.find(c => c.id === id), g = el.dataset.g; // the deck's copy: the queue's may be older
+    const before = { queue: [...cardsUI.queue], card, daily: [], first: !cardsUI.graded?.has(id) };
+    cardsUI.queue.shift();
     // Remember how it went (for Daily cards): the score, extra goes in this session, and when.
     const typed = cardsUI.typed.trim(), aiPct = cardsUI.ai?.id === card.id && Number.isFinite(cardsUI.ai.score) ? cardsUI.ai.score : null;
     const gPct = { again: 0, hard: 50, good: 100 }[g], pct = typed ? (gPct + (aiPct ?? Logic3.answerScore(typed, cardSides(card)[1]))) / 2 : gPct;
     cardsUI.graded ||= new Set();
     const track = c => ({ ...c, hist: [...(c.hist || []).slice(-9), Math.round(pct)], retries: (c.retries || 0) + (cardsUI.graded.has(c.id) ? 1 : 0), lastSeen: Logic.today() });
     cardsUI.graded.add(card.id);
-    Object.values(state.daily || {}).forEach(r => { if (r.day === Logic.today() && r.ids.includes(card.id) && !r.done.includes(card.id)) r.done.push(card.id); });
+    Object.values(state.daily || {}).forEach(r => { if (r.day === Logic.today() && r.ids.includes(card.id) && !r.done.includes(card.id)) { r.done.push(card.id); before.daily.push(r); } });
     // Comes back after this many other cards (Settings → Flashcard timings), or at the end if fewer are left.
     const later = (c, n) => cardsUI.queue.splice(Math.min(n, cardsUI.queue.length), 0, c);
     const againAfter = state.timing.againAfter ?? 3, hardAfter = state.timing.hardAfter ?? 0;
@@ -1406,15 +1445,17 @@ const actions = {
       else if (Logic.isDue(updated)) cardsUI.queue.push(updated); // due today: see it again this session
     }
     cardsUI.history = [...cardsUI.history.slice(-19), before];
-    cardsUI.flipped = false; cardsUI.typed = ''; cardsUI.ai = null; logActivity(); render();
+    Object.assign(cardsUI, { flipped: false, peeked: false, typed: '', ai: null }); logActivity(); render();
   },
   'card-type': () => { state.settings.cardType = !state.settings.cardType; save(); render(); if (state.settings.cardType) $('#type-ans')?.focus(); },
   'card-ai': () => { if (cardsUI.queue[0]) markCard(cardsUI.queue[0]); },
   'card-undo': () => {
     const h = cardsUI.history.pop(); if (!h) return;
-    const deck = h.card && deckOf(h.card.id);
-    if (deck && h.card) deck.cards = deck.cards.map(c => (c.id === h.card.id ? h.card : c));
-    Object.assign(cardsUI, { queue: h.queue, flipped: true, typed: '' }); save(); render(); toast('Undone: answer that card again');
+    const deck = deckOf(h.card.id);
+    if (deck) deck.cards = deck.cards.map(c => (c.id === h.card.id ? h.card : c));
+    h.daily.forEach(r => { r.done = r.done.filter(x => x !== h.card.id); });
+    if (h.first) cardsUI.graded.delete(h.card.id);
+    Object.assign(cardsUI, { queue: h.queue, flipped: true, peeked: true, typed: '', ai: null }); save(); render(); toast('Undone: answer that card again');
   },
   'deck-export': el => {
     const d = state.decks.find(x => x.id === el.dataset.id);
@@ -1438,9 +1479,7 @@ const actions = {
     toast('Reading your notes… this can take 20-60 seconds.');
     try {
       const r = await askAI(msgs, { btn: el });
-      const cards = (r.cards || []).filter(c => str(c.front) && str(c.back));
-      cards.forEach(c => deck.cards.push({ id: uid(), front: String(c.front), back: String(c.back), box: 1 }));
-      save(); render();
+      const cards = newCards(r); putCards(deck.id, cards);
       toast(`Added ${cards.length} cards from your notes.${r.unreadable ? ' Some parts were hard to read.' : ''} Check them for mistakes.`);
     } catch (e) { toast(e.message); }
   }),
@@ -1466,7 +1505,7 @@ const actions = {
       n += cards.length;
     }
     if (!r.data.length) return;
-    try { save(); } catch {
+    if (save() === false) {
       added.forEach(d => d.cards.forEach(c => delete c.img));
       save(); toast('Storage full: cards imported without their pictures.'); render(); return;
     }
@@ -1476,14 +1515,14 @@ const actions = {
   'say-card': () => { const c = cardsUI.queue[0]; if (!c) return; const [q, a] = cardSides(c); speak(cardsUI.flipped ? `${q}. ${a}` : q); },
   'study-folder': el => {
     const p = el.dataset.path;
-    Object.assign(cardsUI, { studying: 'folder:' + p, title: p.split('::').join(' › '), flipped: false, cram: false, history: [], typed: '', hardSeen: new Set(), graded: new Set() });
-    cardsUI.queue = state.decks.filter(d => inFolder(d, p)).flatMap(d => d.cards.filter(c => Logic.isDue(c))).sort(() => Math.random() - 0.5);
+    Object.assign(cardsUI, { studying: 'folder:' + p, title: p.split('::').join(' › '), flipped: false, cram: false, history: [], typed: '', peeked: false, ai: null, hardSeen: new Set(), graded: new Set() });
+    cardsUI.queue = Logic.shuffle(state.decks.filter(d => inFolder(d, p)).flatMap(d => d.cards.filter(c => Logic.isDue(c))));
     render();
   },
   'cards-tab': el => { cardsUI.tab = el.dataset.tab; cardsUI.open = null; render(); },
   'study-daily': el => {
     const p = el.dataset.path, r = dailyFor(p), byId = new Map(dailyCards(p).map(c => [c.id, c]));
-    Object.assign(cardsUI, { studying: 'daily:' + p, title: `⭐ Daily: ${p ? p.split('::').join(' › ') : 'Decks not in a folder'}`, flipped: false, cram: false, history: [], typed: '', hardSeen: new Set(), graded: new Set() });
+    Object.assign(cardsUI, { studying: 'daily:' + p, title: `⭐ Daily: ${p ? p.split('::').join(' › ') : 'Decks not in a folder'}`, flipped: false, cram: false, history: [], typed: '', peeked: false, ai: null, hardSeen: new Set(), graded: new Set() });
     cardsUI.queue = r.ids.filter(id => !r.done.includes(id)).map(id => byId.get(id)).filter(Boolean); // weakest first
     render();
   },
@@ -1526,7 +1565,7 @@ const actions = {
     if (c.has(p)) c.delete(p); else c.add(p);
     localStorage.setItem(FOLDED, JSON.stringify([...c])); render();
   },
-  'study-exit': () => { cardsUI.studying = null; save(); render(); },
+  'study-exit': () => { Object.assign(cardsUI, { studying: null, ai: null }); save(); render(); },
   'deck-del': el => { if (confirm('Delete this deck and all its cards?')) { state.decks = state.decks.filter(d => d.id !== el.dataset.id); cardsUI.open = null; save(); render(); } },
   'card-del': el => { const d = state.decks.find(x => x.id === el.dataset.deck); d.cards = d.cards.filter(c => c.id !== el.dataset.id); save(); render(); },
 
@@ -1543,9 +1582,7 @@ const actions = {
   },
   'terms-to-cards': () => {
     const c = explainUI.ctx, r = explainUI.data;
-    const name = `${r.title || c.topic} (key words)`;
-    state.decks.push({ id: uid(), name, subject: c.subject, cards: (r.key_terms || []).map(k => ({ id: uid(), front: `What does "${k.term}" mean?`, back: k.meaning, box: 1 })) });
-    save(); toast(`Deck "${name}" created`);
+    addCards(`${str(r.title) || c.topic} (key words)`, c.subject, (Array.isArray(r.key_terms) ? r.key_terms : []).filter(k => k?.term && k.meaning).map(k => ({ front: `What does "${k.term}" mean?`, back: String(k.meaning) })));
   },
 
   // practice
@@ -1575,7 +1612,9 @@ const actions = {
       got = [...self.querySelectorAll('[name=pt]:checked')].reduce((n, c) => n + points[c.value].marks, 0);
       got = Math.min(got, cap, max);
     }
-    record(q.subject, q.topic, max ? (got / max) * 100 : 0, 'self');
+    // One score per question each time it is opened: pressing again only changes the mark shown.
+    if (scored.has(q)) logActivity(); else record(q.subject, q.topic, max ? (got / max) * 100 : 0, 'self');
+    scored.add(q);
     trackRedo(q, max ? (got / max) * 100 : 0);
     q.got = got;
     self.innerHTML = `<div class="card ${got / max >= 0.7 ? 'good-box' : got / max < 0.4 ? 'bad-box' : 'warn-box'}"><b>${got} / ${max}</b> saved to My progress.
@@ -1588,11 +1627,7 @@ const actions = {
     const missed = [...(r.points || []).filter(p => !p.awarded).map(p => str(p.point) || String(p.point || '')), ...(r.missing || []).map(str)].filter(Boolean);
     if (!missed.length) { toast('Nothing missed. Great answer!'); return; }
     const q = L.question.length > 160 ? L.question.slice(0, 157) + '…' : L.question;
-    const name = `Fix: ${L.topic || 'marked answers'}`;
-    let deck = state.decks.find(d => d.name === name);
-    if (!deck) { deck = { id: uid(), name, subject: L.subject, cards: [] }; state.decks.push(deck); }
-    [...new Set(missed)].slice(0, 10).forEach(m => deck.cards.push({ id: uid(), front: `${q}\nWhat point should you include?`, back: m, box: 1 }));
-    save(); toast(`Added ${Math.min(10, new Set(missed).size)} cards to "${name}"`);
+    addCards(`Fix: ${L.topic || 'marked answers'}`, L.subject, [...new Set(missed)].slice(0, 10).map(m => ({ front: `${q}\nWhat point should you include?`, back: m })));
   },
   'marked-show': el => {
     const m = state.marked.find(x => x.id === el.dataset.id), box = el.closest('.task').nextElementSibling;
@@ -1652,26 +1687,49 @@ const actions = {
     const M = markerUI, has = (t, imgs) => t.trim() || imgs.length;
     if (!has(d.ba, M.baImg)) { toast('Add your answers: type them or add photos.'); return; }
     if (!has(d.bq, M.bqImg) && !has(d.bs, M.bsImg)) { toast('Add the questions or the mark scheme, so the AI knows what was asked.'); return; }
-    const msgs = Logic.PROMPTS.bulkMark({ subject: d.subject, level: d.level, board: d.board, questions: d.bq.trim(), answers: d.ba.trim(), scheme: d.bs.trim(),
-      photos: M.bqImg.length + M.baImg.length + M.bsImg.length > 0 });
+    const msgs = Logic.PROMPTS.bulkSplit({ questions: d.bq.trim(), answers: d.ba.trim(), scheme: d.bs.trim() });
     const tagged = (list, label) => list.flatMap(url => [{ type: 'text', text: label }, { type: 'image_url', image_url: { url } }]);
-    const imgs = [...tagged(M.bqImg, 'Questions photo:'), ...tagged(M.baImg, "Photo of the student's answers:"), ...tagged(M.bsImg, 'Mark scheme photo:')];
+    const baImg = [...M.baImg];
+    const imgs = [...tagged(M.bqImg, 'Questions photo:'), ...tagged(baImg, "Photo of the student's answers:"), ...tagged(M.bsImg, 'Mark scheme photo:')];
     if (imgs.length) msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...imgs];
-    $('#mark-out').innerHTML = '<div class="card"><span class="spinner"></span>Marking every question… this can take a minute.</div>';
+    const say = t => { if (current === 'marker' && M.bulk) $('#mark-out').innerHTML = `<div class="card"><span class="spinner"></span>${t}</div>`; };
+    if (M.busy) { toast('Still marking the last set. The results will show here.'); return; }
+    say('Matching your answers to the questions…'); el.disabled = M.busy = true;
     try {
-      const r = Logic.cleanBulk(await askAI(msgs, { btn: el }));
-      if (!r.questions.length) throw new Error("The AI couldn't match any questions. Put a question number next to each answer and try again.");
-      M.bhtml = renderBulk(r);
-      state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: '', question: `Bulk marking: ${r.questions.length} questions (${r.questions.map(q => q.n).join(', ')})`.slice(0, 400),
-        awarded: r.awarded, max: r.max, html: M.bhtml }, ...state.marked].slice(0, 30);
-      try { save(); } catch { state.marked = state.marked.slice(0, 5); save(); }
+      const check = r => Logic.cleanSplit(r).length > 0;
+      const qs = Logic.cleanSplit(await askAI(msgs, { cache: true, check }));
+      if (!qs.length) throw new Error("The AI couldn't match any questions. Put a question number next to each answer and try again.");
+      let done = 0;
+      const tell = () => say(`Marking question ${Math.min(done + 1, qs.length)} of ${qs.length}… each one is marked on its own, so this can take a few minutes.`);
+      const markQ = async q => {
+        if (!q.marks) return { ...q, error: 'The number of marks is missing. Add it to the question, e.g. [4 marks], then mark again.' };
+        if (!q.answer && !(q.drawn && baImg.length)) return { ...q, awarded: 0, html: '<p>No answer found for this question, so it scores 0.</p>' };
+        const { type, bands } = markSetup({ qtype: 'auto', question: q.question, marks: q.marks });
+        const m = Logic.PROMPTS.mark({ subject: d.subject, level: d.level, board: d.board, question: q.question, marks: q.marks, type, bands, markScheme: q.scheme, caseStudy: q.caseStudy,
+          hasAnswerImages: q.drawn && baImg.length > 0, answer: q.answer });
+        if (q.drawn && baImg.length) m[1].content = [{ type: 'text', text: m[1].content }, ...tagged(baImg, `Photo of the student's handwritten answers. Look only at question ${q.n}:`)];
+        try { const r = await markAnswer(m, q.marks, type, bands); return { ...q, awarded: r.awarded, html: renderMark(r, bands) }; }
+        catch (e) { return { ...q, error: e.message }; }
+      };
+      tell();
+      // Two at a time: more at once trips the free AI's per-minute limit.
+      const rows = [];
+      for (let i = 0; i < qs.length; i += 2) rows.push(...await Promise.all(qs.slice(i, i + 2).map(q => markQ(q).finally(() => { done++; tell(); }))));
+      M.bhtml = renderBulk(rows);
+      const ok = rows.filter(q => !q.error), sum = k => ok.reduce((n, q) => n + q[k], 0);
+      if (ok.length) state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: '', question: `Bulk marking: ${ok.length} questions (${ok.map(q => q.n).join(', ')})`.slice(0, 400),
+        awarded: sum('awarded'), max: sum('marks'), html: M.bhtml }, ...state.marked.filter(m => m.html !== M.bhtml)].slice(0, 30);
+      if (ok.length) logActivity();
+      if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
     } catch (e) { M.bhtml = aiError(e); }
+    el.disabled = M.busy = false;
     if (current === 'marker' && M.bulk) $('#mark-out').innerHTML = M.bhtml;
   },
   'mark-go': async el => {
     const f = $('#mark-form'); const d = readForm(f); syncMarkerForm();
     if (!d.question.trim()) { toast('Type the question first.'); return; }
-    if (!(Number(d.marks) > 0)) { toast('Enter how many marks the question is worth.'); return; }
+    d.marks = Math.round(Number(d.marks));
+    if (!(d.marks >= 1 && d.marks <= 40)) { toast('Enter how many marks the question is worth (1 to 40).'); return; }
     if (!d.typed.trim()) {
       if (markerUI.answer.length) { await actions['mk-read']($('[data-act="mk-read"]') || el); return; }
       toast('Type your answer, or add a photo of it.'); return;
@@ -1687,21 +1745,25 @@ const actions = {
       ...tagged(markerUI.caseImg, 'Case study photo:'), ...tagged(markerUI.schemeImg, 'Mark scheme photo:')];
     if (imgs.length) msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...imgs];
     $('#mark-out').innerHTML = '<div class="card"><span class="spinner"></span>Marking… this can take 20-60 seconds.</div>';
+    let marked = null;
     try {
-      const r = Logic.cleanMark({ ...(await askAI(msgs, { btn: el })), type }, d.marks, bands);
+      const r = marked = await markAnswer(msgs, d.marks, type, bands, el);
       markerUI.last = { r, question: d.question.trim(), topic: d.topic.trim(), subject: d.subject };
       markerUI.html = renderMark(r, bands) + '<div class="row"><button class="btn ghost" data-act="missed-cards">🃏 Turn what I missed into flashcards</button></div>';
       const pct = r.max ? (r.awarded / r.max) * 100 : 0;
-      if (r.max) record(d.subject, d.topic, pct, 'mark');
+      // The very same answer marked again gives the same mark: don't count it twice in My progress.
+      const k = cacheKey(msgs), again = (markerUI.counted ||= new Set()).has(k); markerUI.counted.add(k);
+      if (r.max && !again) record(d.subject, d.topic, pct, 'mark');
       if (markerUI.fromQ?.question === d.question.trim()) trackRedo(markerUI.fromQ, pct);
       // Keep the last 30 marked answers to look back at (My progress page).
-      state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: d.topic.trim(), question: d.question.trim().slice(0, 400), awarded: r.awarded, max: r.max, html: renderMark(r, bands) }, ...state.marked].slice(0, 30);
-      try { save(); } catch { state.marked = state.marked.slice(0, 5); save(); }
+      const html = renderMark(r, bands);
+      state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: d.topic.trim(), question: d.question.trim().slice(0, 400), awarded: r.awarded, max: r.max, html }, ...state.marked.filter(m => m.html !== html)].slice(0, 30);
+      if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
       if (!d.topic.trim()) markerUI.html += '<p class="muted">Tip: type the topic next time to track your weak spots in My progress.</p>';
     } catch (e) { markerUI.html = aiError(e); }
-    if (current === 'marker') $('#mark-out').innerHTML = markerUI.html;
+    if (current === 'marker' && !markerUI.bulk) $('#mark-out').innerHTML = markerUI.html;
     // A second, different AI marks it too (in the background); if the marks disagree, the student is told.
-    if (markerUI.last?.r && window.secondOpinion) window.secondOpinion(msgs, markerUI.last.r, d.marks, type, bands);
+    if (marked && window.secondOpinion) window.secondOpinion(msgs, marked, d.marks, type, bands);
   },
 
   // library
@@ -1723,8 +1785,13 @@ const actions = {
   'key-save': async () => {
     const k = $('#key').value.trim();
     if (!k) { toast('Paste a key first'); return; }
-    await window.api.setKey(state.settings.provider, k);
-    settingsUI.providers = await window.api.providers(); render(); toast('Key saved');
+    const ok = await window.api.setKey(state.settings.provider, k);
+    settingsUI.providers = await window.api.providers(); render(); toast(ok === false ? 'This PC could not store the key safely, so it was not saved.' : 'Key saved');
+  },
+  'key-remove': async () => {
+    if (!confirm('Remove your own key from this device? The built-in free AI is used instead, where there is one.')) return;
+    await window.api.setKey(state.settings.provider, '');
+    settingsUI.providers = await window.api.providers(); render(); toast('Key removed');
   },
   'models-load': async el => {
     el.disabled = true;
@@ -1733,7 +1800,11 @@ const actions = {
     if (!r.ok) { toast(r.error); return; }
     settingsUI.models = r.data; render(); toast(`${r.data.length} models found. Pick one, then "Use this model".`);
   },
-  'model-save': () => { state.settings.models[state.settings.provider] = $('#model').value.trim(); save(); toast('Model saved'); },
+  'model-save': () => {
+    const id = state.settings.provider, m = $('#model').value.trim();
+    // The usual model is stored as '': then the app may use the quicker model for small jobs, and a new default reaches this student too.
+    state.settings.models[id] = m === settingsUI.providers?.[id]?.defaultModel ? '' : m; save(); toast('Model saved');
+  },
   'ai-test': async el => {
     actions['model-save']();
     try {
@@ -1742,9 +1813,7 @@ const actions = {
     } catch (e) { toast(e.message); }
   },
   export: () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
-    a.download = `focusrevise-backup-${todayStr()}.json`; a.click();
+    download(`focusrevise-backup-${todayStr()}.json`, JSON.stringify(state, null, 2), 'application/json');
     state.settings.lastBackup = todayStr(); save(); if (current === 'home') render();
   },
   import: () => {
@@ -1754,7 +1823,10 @@ const actions = {
         const data = JSON.parse(await inp.files[0].text());
         if (!data.settings || !Array.isArray(data.tasks)) throw new Error();
         if (!confirm('Replace everything in the app with this backup?')) return;
-        state = fromSaved(data); save(); flushSave(); applySettings(); render(); toast('Backup loaded');
+        state = Logic.freshen(fromSaved(data)); if (save() === false) return; flushSave();
+        // Sync compares with what it last saw: forget that, or it would delete the backup's items again.
+        localStorage.removeItem('fr-sync-seen');
+        location.reload(); // the other pages still hold the old data
       } catch { toast('That is not a FocusRevise backup file.'); }
     };
     inp.click();
@@ -1871,7 +1943,7 @@ function deckPage(d) {
         <select name="count" style="width:auto">${opts([5, 10, 15].map(n => [n, n + ' cards']), 10)}</select>
         <select name="kind" style="width:auto" aria-label="Card type">${opts([['qa', 'Question cards'], ['cloze', 'Fill-the-gap cards']], 'qa')}</select>
         <button class="btn ghost" type="submit">Make cards</button></form>`)}
-    ${d.cards.length ? panel('list', `🗂 Cards (${d.cards.length})`, `<p class="muted">Drag to reorder. Move a card to another deck with ✎.</p>
+    ${d.cards.length ? panel('list', `🗂 Cards (${d.cards.length})`, !cardsUI.panels.list ? '' : `<p class="muted">Drag to reorder. Move a card to another deck with ✎.</p>
       ${d.cards.map(c => `<div class="task drag-handle" draggable="true" tabindex="0" data-drag-card="${c.id}" data-deck="${d.id}" title="Drag to reorder" aria-label="Card: ${esc(c.front)}. Alt and arrow keys to move"><span>⠿ ${c.img ? '🖼️ ' : ''}<b>${esc(c.front)}</b> — ${esc(c.back)}</span>
         ${(c.lapses || 0) >= Logic.TRICKY ? '<span class="tag tag-bad">tricky</span>' : ''}${c.due ? '' : '<span class="tag">new</span>'}
         <button class="btn ghost small" data-act="card-edit" data-deck="${d.id}" data-id="${c.id}" aria-label="Edit">✎</button>
@@ -1946,6 +2018,13 @@ function moveFolder(from, to) {
   state.decks.forEach(d => { if (d.group) d.group = re(d.group); });
   localStorage.setItem(FOLDED, JSON.stringify([...closedFolders()].map(re)));
 }
+// Cards from an AI reply, and adding them to a deck. The deck is looked up again: it may have changed while the AI was writing.
+const newCards = (r, cloze) => (Array.isArray(r?.cards) ? r.cards : []).map(c => ({ front: str(c?.front).trim(), back: cloze ? '' : str(c?.back).trim() })).filter(c => c.front && (cloze ? Logic.isCloze(c.front) : c.back));
+function putCards(deckId, cards) {
+  const deck = state.decks.find(d => d.id === deckId); if (!deck) throw new Error('That deck was deleted, so the cards were not added.');
+  deck.cards.push(...cards.map(c => ({ id: uid(), ...c, box: 1 }))); save();
+  if (current === 'cards' && !cardsUI.studying) render();
+}
 const deckOf = cardId => state.decks.find(d => d.cards.some(c => c.id === cardId));
 function moveCard(fromId, cardId, toId, beforeId) {
   const from = state.decks.find(d => d.id === fromId), to = state.decks.find(d => d.id === toId);
@@ -2000,7 +2079,8 @@ view.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, btn = f.querySelector('[type=submit]');
   if (f.id === 'task-form') {
-    const d = readForm(f); plannerUI.day = d.day; state.tasks.push({ id: uid(), subject: d.subject, text: d.text.trim(), day: d.day, done: false }); save(); render();
+    const d = readForm(f); if (!d.text.trim()) return;
+    plannerUI.day = d.day; state.tasks.push({ id: uid(), subject: d.subject, text: d.text.trim(), day: d.day, done: false }); save(); render();
   } else if (f.id === 'exam-form') {
     const d = Object.fromEntries(new FormData(f)); state.exams.push({ id: uid(), ...d }); save(); render();
   } else if (f.id === 'bank-add-form') {
@@ -2027,6 +2107,7 @@ view.addEventListener('submit', async e => {
     save(); render(); toast('Deck saved');
   } else if (f.classList.contains('edit-card')) {
     const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.deck);
+    if (!d.front.trim()) { toast('The front of the card is empty.'); return; }
     deck.cards = deck.cards.map(c => {
       if (c.id !== f.dataset.id) return c;
       const n = { ...c, front: d.front.trim(), back: d.back.trim(), tags: cardTags(d.tags) };
@@ -2039,6 +2120,7 @@ view.addEventListener('submit', async e => {
     save(); render(); toast('Card saved');
   } else if (f.classList.contains('add-card')) {
     const d = Object.fromEntries(new FormData(f));
+    if (!d.front.trim()) { toast('Type the front of the card.'); return; }
     if (!d.back.trim() && !Logic.isCloze(d.front)) { toast('Add the answer on the back, or put the word to hide in {{double curly brackets}}.'); return; }
     const card = { id: uid(), front: d.front.trim(), back: d.back.trim(), box: 1 };
     // shortcut: pictures live in localStorage (~10 MB total), so keep them small; move to files if students add hundreds.
@@ -2048,17 +2130,16 @@ view.addEventListener('submit', async e => {
       URL.revokeObjectURL(url);
     }
     state.decks.find(x => x.id === f.dataset.id).cards.push(card); cardsUI.open = f.dataset.id;
-    try { save(); } catch { delete card.img; save(); toast('Storage full: card saved without its picture.'); }
-    render(); toast('Card added');
+    const full = save() === false;
+    if (full) { delete card.img; save(); }
+    render(); toast(full ? 'Storage full: card saved without its picture.' : 'Card added');
   } else if (f.classList.contains('ai-cards')) {
     const deck = state.decks.find(x => x.id === f.dataset.id);
     const d = Object.fromEntries(new FormData(f));
     try {
       const cloze = d.kind === 'cloze';
       const r = await askAI(Logic.PROMPTS.flashcards(d.topic, deck.subject, state.settings.level, d.count, cloze), { btn, light: true });
-      const cards = (r.cards || []).filter(c => str(c.front) && (cloze ? Logic.isCloze(c.front) : str(c.back)));
-      cards.forEach(c => deck.cards.push({ id: uid(), front: String(c.front), back: cloze ? '' : String(c.back), box: 1 })); cardsUI.open = deck.id;
-      save(); render(); toast(`Added ${cards.length} cards`);
+      const cards = newCards(r, cloze); putCards(deck.id, cards); toast(`Added ${cards.length} cards`);
     } catch (err) { toast(err.message); }
   } else if (f.id === 'explain-form') {
     const d = readForm(f);
@@ -2101,7 +2182,7 @@ view.addEventListener('submit', async e => {
       try {
         const list = await askBatches(Logic.batchPlan(d.topic, want - qs.length, 'practice'),
           b => Logic.PROMPTS.practice(b.topic, d.subject, d.level, d.board, b.count, max, d.difficulty, b.focus), btn);
-        qs = [...qs, ...aiPractice(list, d, max)];
+        qs = [...qs, ...aiPractice(list, d, max)].slice(0, want); // any extra ones stay in the bank
       } catch (err) {
         if (!qs.length) practiceUI.html = aiError(err);
         else toast(`Showing ${qs.length} bank question(s). The AI could not write more: ${err.message}`);
@@ -2113,7 +2194,9 @@ view.addEventListener('submit', async e => {
 });
 view.addEventListener('toggle', e => {
   const p = e.target.dataset?.panel;
-  if (p) cardsUI.panels[p] = e.target.open;
+  if (!p || !!cardsUI.panels[p] === e.target.open) return;
+  cardsUI.panels[p] = e.target.open;
+  if (p === 'list' && e.target.open) render(); // its cards are only built when it is open
 }, true);
 view.addEventListener('input', e => {
   if (e.target.name === 'typed' && e.target.closest('#mark-form')) wordCount();
@@ -2124,8 +2207,13 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { $('#help')?.remove(); return; }
   if (e.altKey && e.key.toLowerCase() === 'r') { e.preventDefault(); sideTool('ruler-btn'); return; }
   if (e.target.id === 'type-ans' && e.key === 'Enter') { e.preventDefault(); actions.flip(); return; }
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+  const at = document.activeElement;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(at.tagName) || at.isContentEditable) return;
   if (e.key === '?') { showHelp(); return; }
+  if ($('.overlay, #tour, #calm, #quick, #snip, #cw')) return; // a box is open on top: its keys are not for the page behind
+  // A button reached with Tab: Space and Enter press that button.
+  if ((e.code === 'Space' || e.key === 'Enter') && view.contains(at) && at.closest('button, a, summary')) return;
+  if ((e.ctrlKey || e.metaKey || e.altKey) && !(e.ctrlKey && e.key === 'z')) return; // Ctrl+C must copy, not pick answer C
   if (current === 'focus' && e.code === 'Space') { e.preventDefault(); actions['t-toggle'](); }
   if (current === 'mcq' && mcqUI.phase === 'test') {
     const j = '1234'.indexOf(e.key) >= 0 ? '1234'.indexOf(e.key) : 'abcd'.indexOf(e.key.toLowerCase());

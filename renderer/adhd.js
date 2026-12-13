@@ -86,7 +86,11 @@
   // ---------- Study together (same Wi-Fi) ----------
   const room = { host: null, join: null, peers: [], hostInfo: null, err: '' };
   const me = () => ({ name: (S.settings.roomName || 'Me').slice(0, 30), doing: timer.running ? `${timer.phase === 'work' ? '🎯 Focusing' : '☕ On a break'} · ${fmt(Math.max(0, timer.left))} left${timer.intention ? ` · ${timer.intention}` : ''}` : '⏸ Not started' });
-  LAN?.onPeer(p => { if (p.peers) { room.peers = p.peers; if (current === 'focus') render(); } });
+  const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName); // a redraw would close or empty it
+  LAN?.onPeer(p => {
+    if (p.stopped && room.host) { clearInterval(roomTimer); Object.assign(room, { host: null, peers: [] }); toast('The room was closed: too many wrong codes were tried. Start it again for a new code.'); if (current === 'focus') render(); }
+    if (p.peers) { room.peers = p.peers; if (current === 'focus' && !typing()) render(); }
+  });
   let roomTimer = null;
   async function roomTick() {
     if (room.host) { LAN.update(me()); room.peers = room.peers.filter(p => Date.now() - p.t < 30000); }
@@ -94,7 +98,7 @@
       const r = await LAN.pull(room.join.address, ['/room', { code: room.join.code, ...me() }]);
       if (r.ok) { room.hostInfo = r.data.host; room.peers = r.data.peers.filter(p => p.name !== me().name); room.err = ''; } else room.err = r.error;
     }
-    if (current === 'focus' && !document.activeElement?.closest?.('.room-card input')) render();
+    if (current === 'focus' && !typing()) render();
   }
   slots.focus = [...(slots.focus || []), () => {
     if (!LAN) return '';

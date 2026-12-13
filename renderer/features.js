@@ -166,7 +166,7 @@ function warmStart() {
   const s = state.settings;
   const due = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => ({ deck: d.id, card: c })));
   const pool = due.length ? due : state.decks.flatMap(d => d.cards.map(c => ({ deck: d.id, card: c })));
-  const cards = [...pool].sort(() => Math.random() - 0.5).slice(0, 3).map(x => ({ type: 'card', ...x, review: due.length > 0 }));
+  const cards = Logic.shuffle(pool).slice(0, 3).map(x => ({ type: 'card', ...x, review: due.length > 0 }));
   const mcq = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), { subject: s.subject, level: s.level, topic: '' }), state.mcqSeen)[0];
   // The shortest question there is (1-4 marks if possible), unseen first.
   const short = Logic.unseenFirst(Logic.bankMatch(allBank(), { subject: s.subject, level: s.level, topic: '', maxMarks: 40 }), state.seen)
@@ -294,14 +294,19 @@ function planTopics(subject) {
 const redTopics = () => Object.entries(state.checklist).flatMap(([k, l]) => l.filter(t => t.rag === 'r').map(t => ({ subject: k.split('|')[0], topic: t.t })));
 
 // ---------- Exam revision plans ----------
+// Adds planner tasks, leaving out ones already planned for that day (the button pressed twice). Returns how many were new.
+function addTasks(list) {
+  const have = new Set(state.tasks.map(t => `${t.day}|${t.text}`)), fresh = list.filter(t => !have.has(`${t.day}|${t.text}`));
+  state.tasks.push(...fresh.map(t => ({ id: uid(), done: false, ...t }))); save();
+  return fresh.length;
+}
 actions['exam-plan'] = el => {
   const e = state.exams.find(x => x.id === el.dataset.id);
   const plan = Logic.examPlan(e, planTopics(e.subject), todayStr());
   if (!plan.length) { toast('The exam is too soon for a plan. Do a mock exam instead.'); return; }
   const topics = planTopics(e.subject).length;
   if (!confirm(`Add ${plan.length} revision tasks for ${e.subject}, one a day until ${dayName(plan[plan.length - 1].day)}?${topics ? '' : '\n\nTip: add topics in the Topic checklist first, so each day has a topic.'}\nYou can delete any task you don't want.`)) return;
-  plan.forEach(p => state.tasks.push({ id: uid(), ...p, done: false }));
-  save(); render(); toast(`Added ${plan.length} tasks. See them in the week view.`);
+  const n = addTasks(plan); render(); toast(n ? `Added ${n} tasks. See them in the week view.` : 'This plan is already in your planner.');
 };
 
 // ---------- Formula sheets ----------
@@ -635,11 +640,11 @@ function weekCard() {
 }
 actions['week-plan'] = () => {
   const w = Logic.weekSummary({ focusLog: state.focusLog, activity: state.activity, results: state.results, exams: state.exams, red: redTopics() }, todayStr());
-  w.plan.forEach((text, i) => {
+  const n = addTasks(w.plan.map((text, i) => {
     const d = new Date(); d.setDate(d.getDate() + 1 + i);
-    state.tasks.push({ id: uid(), subject: w.weak[i]?.subject || state.settings.subject, text, day: d.toLocaleDateString('en-CA'), done: false });
-  });
-  save(); toast(`Added ${w.plan.length} tasks, one a day from tomorrow. See them in the Planner.`);
+    return { subject: w.weak[i]?.subject || state.settings.subject, text, day: d.toLocaleDateString('en-CA') };
+  }));
+  toast(n ? `Added ${n} tasks, one a day from tomorrow. See them in the Planner.` : 'This plan is already in your planner.');
 };
 actions.report = () => {
   const name = ($('#report-name')?.value || '').trim().slice(0, 60);

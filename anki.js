@@ -13,17 +13,19 @@ function htmlToText(s) {
     .replace(/<img[^>]*>/gi, ' [picture] ')
     .replace(/\[sound:[^\]]*\]/g, '')
     .replace(/<[^>]+>/g, '')
-    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => e[0] === '#'
-      ? String.fromCodePoint(parseInt(e.slice(1).replace(/^x/i, ''), /^#x/i.test(e) ? 16 : 10))
-      : ENT[e.toLowerCase()] ?? m)
+    .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
+      if (e[0] !== '#') return ENT[e.toLowerCase()] ?? m;
+      const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+      return n <= 0x10ffff ? String.fromCodePoint(n) : m; // one broken character must not stop the whole import
+    })
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 // Cloze notes ({{c1::answer::hint}}): front hides the answers, back shows them.
 function clozeCard(text) {
   if (!/\{\{c\d+::/.test(text)) return null;
-  const front = text.replace(/\{\{c\d+::(.*?)(?:::(.*?))?\}\}/g, (_, a, hint) => `[${hint || '...'}]`);
-  const back = text.replace(/\{\{c\d+::(.*?)(?:::.*?)?\}\}/g, '$1');
+  const front = text.replace(/\{\{c\d+::(.*?)(?:::(.*?))?\}\}/gs, (_, a, hint) => `[${hint || '...'}]`);
+  const back = text.replace(/\{\{c\d+::(.*?)(?:::.*?)?\}\}/gs, '$1');
   return { front, back };
 }
 
@@ -160,9 +162,10 @@ function mediaReader(files) {
 function readCollection(db, fallbackName, media) {
   const { DatabaseSync } = require('node:sqlite');
   const tmp = path.join(os.tmpdir(), `focusrevise-anki-${process.pid}-${Date.now()}.db`);
-  fs.writeFileSync(tmp, db);
-  const d = new DatabaseSync(tmp, { readOnly: true });
+  let d;
   try {
+    fs.writeFileSync(tmp, db);
+    d = new DatabaseSync(tmp, { readOnly: true });
     const deckNames = {};
     try { for (const r of d.prepare('SELECT id, name FROM decks').all()) deckNames[r.id] = String(r.name).replace(/\x1f/g, '::'); }
     catch { // older collections keep decks as JSON in the col table
@@ -177,7 +180,7 @@ function readCollection(db, fallbackName, media) {
       (decks[name] ||= []).push(card);
     }
     return Object.entries(decks).map(([name, cards]) => ({ name, cards }));
-  } finally { d.close(); fs.rmSync(tmp, { force: true }); }
+  } finally { d?.close(); fs.rmSync(tmp, { force: true }); }
 }
 
 function parseApkg(buf, fallbackName) {

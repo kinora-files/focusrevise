@@ -60,25 +60,10 @@ const PROVIDERS = {
   },
 };
 
-// Pull the first JSON object out of a model reply (handles ```json fences and chatter).
-function extractJson(text) {
-  if (typeof text !== 'string') throw new Error('Empty AI reply');
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const body = fenced ? fenced[1] : text;
-  const start = body.indexOf('{');
-  const end = body.lastIndexOf('}');
-  if (start === -1 || end <= start) throw new Error('The AI did not return the expected format. Try again.');
-  return JSON.parse(fixTexEscapes(body.slice(start, end + 1)));
-}
-// AI replies often write LaTeX with single backslashes inside JSON strings. Some break JSON.parse (\( \sqrt \pi),
-// others silently become control characters (\frac = form feed + "rac", \times = tab + "imes"). Double those backslashes.
-// Real JSON escapes are kept: \" \\ \/ \u plus 4 hex digits, \n unless a TeX word follows, \t \f \b \r unless 2+ letters follow.
-function fixTexEscapes(s) {
-  return s.replace(/\\(?:(\\|"|\/|u[0-9a-fA-F]{4}|n(?!(?:eq|eg|u|abla|ot|ewline)\b)|[tfbr](?![a-zA-Z]{2}))|([\s\S]))/g,
-    (m, ok, bad) => (ok !== undefined ? m : '\\\\' + bad));
-}
+const { extractJson } = require('./renderer/logic'); // shared with the phone (web/web-api.js)
 
-const retry = { ms: 2000, timeout: 60000 }; // wait between retries, and longest wait for one reply (tests set them lower)
+// wait between retries, longest wait for one reply, and longest to keep starting new tries for one request (tests set them lower)
+const retry = { ms: 2000, timeout: 60000, total: 150000 };
 
 async function post(url, key, body) {
   const headers = { 'Content-Type': 'application/json' };
@@ -176,8 +161,12 @@ async function chat(cfg, messages, { json = false } = {}) {
   }
 
   const read = res => {
-    const content = JSON.parse(res.text).choices?.[0]?.message?.content;
-    return Array.isArray(content) ? content.map(c => c.text || '').join('') : content;
+    let j;
+    // A page instead of data: a Wi-Fi login page or a school filter answered, not the AI.
+    try { j = JSON.parse(res.text); } catch { throw Object.assign(new Error('Something on this network answered instead of the AI. Is there a Wi-Fi sign-in page, or a school filter?'), { status: 502 }); }
+    const content = j.choices?.[0]?.message?.content, out = Array.isArray(content) ? content.map(c => c.text || '').join('') : content;
+    if (!String(out || '').trim()) throw Object.assign(new Error('The AI gave an empty answer. Try again.'), { status: 502 });
+    return out;
   };
   const text = read(r);
   if (!json) return text;
@@ -190,25 +179,29 @@ async function chat(cfg, messages, { json = false } = {}) {
   }
 }
 
-// Try each provider+key in turn. Out of quota, key refused or server down: try the next one.
-// Anything else (bad photo, no internet) won't get better with another key, so stop.
+// Try each provider+key in turn. Out of quota, key refused or server down: try the next key.
+// Anything else (model gone, reply unreadable, one site blocked) won't get better with another key of the same
+// provider, so go straight to the next provider.
 async function chatWithBackups(tries, messages, opts, log = () => {}) {
   let last, limit = false;
+  const skip = new Set(), t0 = Date.now();
   for (const t of tries) {
+    if (skip.has(t.provider)) continue;
+    if (last && Date.now() - t0 > retry.total) break;
     try { return { ok: true, data: await chat(t, messages, opts) }; }
     catch (err) {
       last = err; limit ||= err.status === 429;
       log('ai:', t.provider, err.model || t.model || 'default', err.status || '-', err.message.slice(0, 120));
-      if (!(err.status === 429 || err.status === 401 || err.status === 403 || err.status >= 500)) break;
+      if (!(err.status === 429 || err.status === 401 || err.status === 403 || err.status >= 500)) skip.add(t.provider);
     }
   }
-  return { ok: false, error: limit ? friendlyError(429) : last.message, limit };
+  return { ok: false, error: limit ? friendlyError(429) : last.message, limit, status: last.status };
 }
 
 async function listModels(cfg) {
   const p = PROVIDERS[cfg.provider];
   const headers = cfg.key ? { Authorization: `Bearer ${cfg.key}` } : {};
-  const res = await fetch(`${p.baseUrl}/models`, { headers });
+  const res = await fetch(`${p.baseUrl}/models`, { headers, signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error('Could not reach the AI service. Check your internet.'); });
   if (!res.ok) throw new Error(friendlyError(res.status, await res.text(), cfg.provider));
   const data = await res.json();
   const ids = (data.data || []).map(m => String(m.id).replace(/^models\//, ''));
@@ -231,19 +224,18 @@ async function transcribe(keys, audio, mime = 'audio/webm') {
       if (r.ok) return String(JSON.parse(text).text || '').trim();
       last = Object.assign(new Error(friendlyError(r.status, text, 'groq')), { status: r.status });
       if (![401, 403, 429].includes(r.status) && r.status < 500) break;
-    } catch (e) { last = e; }
+    } catch (e) { last = new Error(e.name === 'TimeoutError' ? 'Voice typing took too long. Try a shorter recording.' : 'No internet connection, or the voice typing service is down.'); }
   }
   throw last || new Error('Voice typing needs the free Groq AI.');
 }
 
-// Gemini's own API (not the OpenAI-style one) for things only it does: answers checked with Google Search
-// (with the web pages used) and summaries of public YouTube videos. Tries each key, then a second model.
-async function gemini(keys, parts, { search = false, models = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3-flash-preview'] } = {}) {
+// Gemini's own API (not the OpenAI-style one) for what only it does: summaries of public YouTube videos.
+// Tries each key, then a second model.
+async function gemini(keys, parts, models = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3-flash-preview']) {
   let last;
   for (const model of models) {
     for (const key of keys) {
       const body = { contents: [{ parts }], generationConfig: { temperature: 0.2 } };
-      if (search) body.tools = [{ google_search: {} }];
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(retry.timeout * 2) });
@@ -252,12 +244,11 @@ async function gemini(keys, parts, { search = false, models = ['gemini-flash-lat
           const c = JSON.parse(text).candidates?.[0];
           const out = (c?.content?.parts || []).map(p => p.text || '').join('').trim();
           if (!out) throw Object.assign(new Error('The AI gave an empty answer. Try again.'), { status: 500 });
-          const sources = (c.groundingMetadata?.groundingChunks || []).map(g => g.web).filter(w => w?.uri).map(w => ({ title: String(w.title || ''), uri: String(w.uri) }));
-          return { text: out, sources, queries: c.groundingMetadata?.webSearchQueries || [] };
+          return { text: out };
         }
         last = Object.assign(new Error(friendlyError(r.status, text, 'gemini')), { status: r.status });
         if (![401, 403, 429, 404].includes(r.status) && r.status < 500 && !(r.status === 400 && /api[ _]?key/i.test(text))) {
-          if (r.status === 400) break; // this model can't do it (e.g. no search on the free plan): try the next model
+          if (r.status === 400) break; // this model can't do it: try the next one
           throw last;
         }
       } catch (e) {
@@ -270,4 +261,4 @@ async function gemini(keys, parts, { search = false, models = ['gemini-flash-lat
   throw last || new Error('This needs the free Gemini AI.');
 }
 
-module.exports = { gemini, transcribe, fixTexEscapes, PROVIDERS, chat, listModels, extractJson, retry, friendlyError, chatWithBackups };
+module.exports = { gemini, transcribe, PROVIDERS, chat, listModels, retry, friendlyError, chatWithBackups };

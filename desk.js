@@ -7,6 +7,13 @@ const os = require('os');
 const crypto = require('crypto');
 const fs = require('fs');
 
+// This PC's addresses on the home network, real network cards before virtual ones (VirtualBox, Hyper-V, VPNs):
+// a phone can't reach the virtual ones.
+function lanIps() {
+  const all = Object.entries(os.networkInterfaces()).flatMap(([name, l]) => (l || []).filter(i => i.family === 'IPv4' && !i.internal && !/^169\.254/.test(i.address)).map(i => ({ ip: i.address, virtual: /vethernet|virtual|vmware|vbox|hyper-v|wsl|docker|tailscale|zerotier|vpn/i.test(name) })));
+  return all.sort((a, b) => a.virtual - b.virtual).map(x => x.ip);
+}
+
 function setup({ mainWindow, log }) {
   const send = (ch, ...a) => { const w = mainWindow(); if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
   const show = () => { const w = mainWindow(); if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); };
@@ -20,12 +27,14 @@ function setup({ mainWindow, log }) {
       drawTray();
     } catch (e) { log('tray:', e.message); }
   });
+  let drawn = '';
   function drawTray() {
     if (!tray) return;
-    tray.setToolTip(status.text.slice(0, 120));
+    tray.setToolTip(status.text.slice(0, 120)); // the time left changes every second; the menu only when the timer starts or stops
+    const k = `${status.running}${!!mini}`;
+    if (k === drawn) return;
+    drawn = k;
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: status.text.slice(0, 60), enabled: false },
-      { type: 'separator' },
       { label: status.running ? '⏸ Pause timer' : '▶ Start focus timer', click: () => send('desk:cmd', 'timer') },
       { label: '➕ Quick add (Ctrl+Alt+N)', click: () => { show(); send('desk:cmd', 'quick'); } },
       { label: '⏱ Mini timer on top', type: 'checkbox', checked: !!mini, click: () => toggleMini() },
@@ -36,7 +45,7 @@ function setup({ mainWindow, log }) {
   }
 
   // ---------- Hotkey: add a card or task from anywhere ----------
-  try { globalShortcut.register('CommandOrControl+Alt+N', () => { show(); send('desk:cmd', 'quick'); }); } catch (e) { log('hotkey:', e.message); }
+  try { if (!globalShortcut.register('CommandOrControl+Alt+N', () => { show(); send('desk:cmd', 'quick'); })) log('hotkey: Ctrl+Alt+N is used by another app'); } catch (e) { log('hotkey:', e.message); }
   app.on('will-quit', () => globalShortcut.unregisterAll());
 
   // ---------- System: idle time, sleep, start with Windows, taskbar progress ----------
@@ -57,15 +66,15 @@ function setup({ mainWindow, log }) {
 
   // ---------- Mini timer that stays on top of other windows ----------
   function toggleMini(on = !mini) {
-    if (!on) { mini?.destroy(); mini = null; drawTray(); send('desk:mini', false); return; }
+    if (!on) { mini?.destroy(); return; } // 'closed' below tidies up
     if (mini) return;
-    mini = new BrowserWindow({ width: 230, height: 96, alwaysOnTop: true, frame: false, resizable: false, skipTaskbar: true, minimizable: false, maximizable: false,
+    const me = mini = new BrowserWindow({ width: 230, height: 96, alwaysOnTop: true, frame: false, resizable: false, skipTaskbar: true, minimizable: false, maximizable: false,
       backgroundColor: '#FBF5E6', title: 'FocusRevise timer',
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     mini.setAlwaysOnTop(true, 'floating');
     mini.loadFile(path.join(__dirname, 'renderer', 'mini.html'));
     mini.webContents.on('did-finish-load', () => mini?.webContents.send('mini:status', status));
-    mini.on('closed', () => { mini = null; drawTray(); send('desk:mini', false); });
+    mini.on('closed', () => { if (mini !== me) return; mini = null; drawTray(); send('desk:mini', false); });
     drawTray(); send('desk:mini', true);
   }
   ipcMain.handle('mini:toggle', (_e, on) => { toggleMini(on); return !!mini; });
@@ -79,11 +88,10 @@ function setup({ mainWindow, log }) {
   ipcMain.on('phone:extra', (_e, x) => {
     phone.extra = { timer: String(x?.timer || '').slice(0, 120), running: !!x?.running, tasks: (Array.isArray(x?.tasks) ? x.tasks : []).slice(0, 30).map(t => ({ id: String(t.id), text: String(t.text).slice(0, 200), done: !!t.done })) };
   });
-  const lanIp = () => Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal && !/^169\.254/.test(i.address))?.address;
-  function phoneStop() { phone.server?.close(); phone.server = null; phone.token = ''; phone.cards = []; phone.url = ''; }
+  function phoneStop() { phone.server?.close(); phone.server?.closeAllConnections(); phone.server = null; phone.token = ''; phone.cards = []; phone.url = ''; }
   ipcMain.handle('phone:start', async (_e, cards) => {
     phoneStop();
-    const ip = lanIp();
+    const ip = lanIps()[0];
     if (!ip) return { ok: false, error: 'This PC is not on a Wi-Fi or wired network.' };
     phone.token = crypto.randomBytes(12).toString('hex');
     phone.cards = (Array.isArray(cards) ? cards : []).slice(0, 300).map(c => ({ id: String(c.id), deck: String(c.deck), front: String(c.front).slice(0, 2000), back: String(c.back).slice(0, 4000) }));
@@ -97,7 +105,7 @@ function setup({ mainWindow, log }) {
       if (req.method === 'GET' && u.pathname === '/extra') { res.writeHead(200, { ...head, 'Content-Type': 'application/json' }); res.end(JSON.stringify(phone.extra)); return; }
       if (req.method === 'POST' && u.pathname === '/act') {
         let body = '';
-        req.on('data', c => { body += c; if (body.length > 1000) req.destroy(); });
+        req.setEncoding('utf8').on('data', c => { body += c; if (body.length > 1000) req.destroy(); });
         req.on('end', () => {
           try {
             const a = JSON.parse(body);
@@ -110,7 +118,7 @@ function setup({ mainWindow, log }) {
       }
       if (req.method === 'POST' && u.pathname === '/grade') {
         let body = '';
-        req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
+        req.setEncoding('utf8').on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
         req.on('end', () => {
           try {
             const g = JSON.parse(body);
@@ -130,8 +138,6 @@ function setup({ mainWindow, log }) {
   });
   ipcMain.handle('phone:stop', () => { phoneStop(); return true; });
   app.on('will-quit', phoneStop);
-
-  return { show, startedHidden: process.argv.includes('--hidden') };
 }
 
-module.exports = { setup };
+module.exports = { setup, lanIps };

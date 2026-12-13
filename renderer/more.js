@@ -13,8 +13,7 @@
   if (S.settings.fsrsStart) Logic2.setStart(S.settings.fsrsStart);
   const G = { again: 1, hard: 2, good: 3, easy: 4 };
   function refit(manual) {
-    const r = Logic3.fitFsrs(S.reviewLog, Logic2.W.slice());
-    if (!r) { if (manual) toast(`Needs 400 reviews first (you have ${S.reviewLog.length}).`); return; }
+    if (S.reviewLog.length < 400) { if (manual) toast(`Needs 400 reviews first (you have ${S.reviewLog.length}).`); return; }
     Logic2.setStart(null);
     const fresh = Logic3.fitFsrs(S.reviewLog, Logic2.W.slice());
     if (fresh && fresh.loss < fresh.before - 1e-4) { S.settings.fsrsStart = fresh.weights.slice(0, 4).map(x => +x.toFixed(3)); Logic2.setStart(S.settings.fsrsStart); if (manual) toast('✅ Card timing now fitted to your memory.'); }
@@ -43,9 +42,9 @@
   // ---------- Access arrangements in mocks ----------
   const pct = () => Number(S.settings.accessExtra) || 0;
   hooks.render.push(() => {
-    if (mockUI.phase !== 'test') { mockUI.accX = 0; return; }
+    if (mockUI.phase !== 'test') { if (mockUI.accX && mockUI.planned) mockUI.mins = mockUI.planned; mockUI.accX = 0; return; } // the form offers the normal length again
     if (!mockUI.accX) {
-      mockUI.accX = 1;
+      mockUI.accX = 1; mockUI.planned = mockUI.mins;
       if (pct()) { mockUI.ends += mockUI.mins * 60000 * pct() / 100; mockUI.mins = Math.round(mockUI.mins * (1 + pct() / 100)); render(); return; }
     }
   });
@@ -55,14 +54,14 @@
   let rest = 0;
   actions['acc-rest'] = () => {
     rest = Date.now();
+    // The end time moves on while resting. Adding the gap only at the end let the time run out during the break.
+    const hold = () => { const gap = Date.now() - rest; rest += gap; if (mockUI.phase === 'test') mockUI.ends += gap; if (practiceUI.mockEnd) practiceUI.mockEnd += gap; };
+    const id = setInterval(hold, 250);
     const o = document.createElement('div'); o.id = 'calm'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Rest break');
     o.innerHTML = '<div class="calm-box"><h2 style="margin-top:0">⏸ Rest break</h2><p>The clock is stopped. Look away from the page, stretch, breathe slowly. Come back when you are ready.</p><button class="btn big" data-r="go">Carry on</button></div>';
     document.body.append(o);
     o.querySelector('[data-r]').onclick = () => {
-      const gap = Date.now() - rest; o.remove();
-      if (mockUI.phase === 'test') mockUI.ends += gap;
-      if (practiceUI.mockEnd) practiceUI.mockEnd += gap;
-      render();
+      clearInterval(id); hold(); o.remove(); render();
     };
     o.querySelector('[data-r]').focus();
   };
@@ -115,9 +114,16 @@
     '1.14.0': ['📚 Bulk marking (Mark my answer → Bulk): send many questions, your numbered answers and the mark scheme, and get them all marked at once.',
       '📷 Type each part or add photos of it.'],
     '1.14.1': ['📷 Use camera opens the back camera first, with a button to switch to the front one.'],
+    '1.15.0': ['🎯 Single and bulk marking now use the same marker, so the same answer gets the same mark in both.',
+      '💾 Safer work: a damaged save file is repaired from the newest daily copy, and a restored backup stays restored after a sync.',
+      '⏱️ The focus timer keeps the right time when your phone or PC sleeps, and rest breaks really stop the clock.',
+      '➗ Fairer scores: copying the question back, guessing twice or changing your answer after seeing it no longer counts.',
+      '🛠️ About 100 other fixes.'],
   };
-  function showNews(v) {
-    const items = NEWS[v] || Object.values(NEWS).pop();
+  // since: the version used before; everything new after it is listed (students often skip versions).
+  const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+  const newsSince = (since, v) => Object.keys(NEWS).filter(k => num(k, since) > 0 && num(k, v) <= 0).reverse().flatMap(k => NEWS[k]);
+  function showNews(v, items = NEWS[v] || Object.values(NEWS).pop()) {
     const o = document.createElement('div'); o.id = 'calm'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', "What's new");
     o.innerHTML = `<div class="calm-box" style="text-align:left;max-width:640px"><h2 style="margin-top:0">🎉 What's new in version ${esc(v)}</h2><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
       <div class="row"><button class="btn" data-n="x">Got it</button><button class="btn ghost" data-n="read">🔊 Read aloud</button></div></div>`;
@@ -131,7 +137,8 @@
     const v = s?.current; if (!v) return;
     // Someone who used an older version (activity saved) sees the news once; brand-new students don't.
     const before = S.settings.seenVersion || (Object.keys(S.activity || {}).length ? 'older' : '');
-    if (before && before !== v && NEWS[v]) setTimeout(() => showNews(v), 1500);
+    const items = before === 'older' ? NEWS[v] || [] : before ? newsSince(before, v) : [];
+    if (items.length) setTimeout(() => showNews(v, items), 1500);
     if (S.settings.seenVersion !== v) { S.settings.seenVersion = v; save(); }
   }).catch(() => {});
 })();

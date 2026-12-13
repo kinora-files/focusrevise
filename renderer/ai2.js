@@ -42,7 +42,7 @@
       const r = await window.api.chat({ provider: S.settings.provider, model: '' }, msgs, { json: true, alt: true });
       if (markerUI.last?.r !== q) { box.remove(); return; } // a newer answer was marked meanwhile
       if (!r.ok) { box.remove(); return; }
-      const a1 = Number(first.awarded) || 0, a2 = Math.max(0, Math.min(Number(marks) || 0, Number(r.data?.awarded) || 0));
+      const a1 = Number(first.awarded) || 0, a2 = Logic.cleanMark({ ...r.data, type }, marks, bands).awarded;
       const gap = Math.abs(a1 - a2), big = gap >= Math.max(2, Math.ceil((Number(marks) || 0) * 0.25));
       box.className = `card second-op ${big ? 'warn-box' : 'good-box'}`;
       box.innerHTML = big

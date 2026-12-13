@@ -116,7 +116,7 @@
       <button class="btn" type="submit">🎙️ Start talking</button>
       <p class="muted">Uses your microphone. Your voice is turned into text (online with Groq, or on this PC if you chose that in Settings), then the free AI replies out loud.</p></form>`}
     ${tutor.msgs.length ? `<div class="card stack" aria-live="polite">${tutor.log.map(m => `<p class="${m.who === 'you' ? 'tutor-you' : 'tutor-ai'}"><b>${m.who === 'you' ? 'You' : 'Tutor'}:</b> ${esc(m.text)}</p>`).join('')}
-      <div class="row"><button class="btn big" data-act="tutor-talk" ${['thinking', 'speaking'].includes(tutor.state) ? 'disabled' : ''}>${tutor.state === 'listening' ? '⏹ I\'ve finished' : tutor.state === 'thinking' ? 'Thinking…' : tutor.state === 'speaking' ? '🔊 Speaking…' : '🎙️ Talk (or press Space)'}</button>
+      <div class="row"><button class="btn big" data-act="tutor-talk" ${tutor.state === 'thinking' ? 'disabled' : ''}>${tutor.state === 'listening' ? '⏹ I\'ve finished' : tutor.state === 'thinking' ? 'Thinking…' : tutor.state === 'speaking' ? '🎙️ Skip and talk' : '🎙️ Talk (or press Space)'}</button>
       <button class="btn ghost" data-act="tutor-type">⌨️ Type instead</button><button class="btn ghost" data-act="tutor-end">End and save</button></div>
       <p class="muted" style="margin:0">It stops listening by itself when you go quiet.</p></div>` : ''}`;
   async function tutorSay(text) {
@@ -125,16 +125,22 @@
     if (tutor.state === 'speaking') { tutor.state = 'idle'; if (current === 'tutor') render(); }
   }
   async function tutorReply(said) {
+    const msgs = tutor.msgs; if (!msgs.length) return;
     tutor.log.push({ who: 'you', text: said }); tutor.msgs.push({ role: 'user', content: said }); tutor.state = 'thinking'; render();
     try {
       const reply = String(await askAI(tutor.msgs, { json: false })).replace(/\\\(|\\\)/g, '').trim();
+      if (tutor.msgs !== msgs) return; // the chat was ended meanwhile
       tutor.msgs.push({ role: 'assistant', content: reply }); logActivity();
       await tutorSay(reply);
-    } catch (e) { tutor.state = 'idle'; render(); toast(e.message); }
+    } catch (e) { if (tutor.msgs !== msgs) return; tutor.state = 'idle'; render(); toast(e.message); }
   }
   async function tutorListen() {
     if (tutor.rec) { tutor.rec.stop(); return; }
-    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked. Use "Type instead".'); return; }
+    if (tutor.opening || tutor.state === 'thinking') return; // pressed twice while the microphone starts
+    if (tutor.state === 'speaking') { tutor.state = 'idle'; speechSynthesis.cancel(); }
+    let stream; tutor.opening = true;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked. Use "Type instead".'); return; } finally { tutor.opening = false; }
+    if (!tutor.msgs.length || current !== 'tutor') { stream.getTracks().forEach(t => t.stop()); return; }
     const chunks = [], rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
     Object.assign(tutor, { rec, stream, state: 'listening' }); render();
     // Stop by itself after 1.8 s of quiet (once you have started talking).
@@ -149,6 +155,7 @@
     rec.ondataavailable = e => chunks.push(e.data);
     rec.onstop = async () => {
       clearInterval(watch); ac.close(); stream.getTracks().forEach(t => t.stop()); tutor.rec = null;
+      if (rec.drop) { tutor.state = 'idle'; return; }
       const blob = new Blob(chunks, { type: 'audio/webm' });
       if (!spoke || blob.size < 1500) { tutor.state = 'idle'; render(); toast("I didn't hear anything. Press Talk and try again."); return; }
       tutor.state = 'thinking'; render();
@@ -158,11 +165,14 @@
     };
     rec.start();
   }
+  // Leaving the page or ending the chat switches the microphone off and throws the recording away.
+  const tutorDrop = () => { if (tutor.rec) { tutor.rec.drop = true; tutor.rec.stop(); } };
+  hooks.render.push(() => { if (current !== 'tutor') tutorDrop(); });
   Object.assign(actions, {
     'tutor-talk': tutorListen,
     'tutor-type': async () => { const t = await askText('Type your answer to the tutor:'); if (t?.trim()) tutorReply(t.trim()); },
     'tutor-end': () => {
-      speechSynthesis.cancel();
+      speechSynthesis.cancel(); tutorDrop();
       if (tutor.log.length > 2) {
         S.notes.unshift({ id: uid(), name: `Tutor chat: ${tutor.topic} (${todayStr()})`, pages: [tutor.log.map(m => `${m.who === 'you' ? 'Me' : 'Tutor'}: ${m.text}`).join('\n')], chunks: Logic2.chunkPages([tutor.log.map(m => m.text).join(' ')]) });
         save(); toast('Saved in My notes.');
@@ -171,7 +181,7 @@
     },
   });
   hooks.key.push(e => {
-    if (current === 'tutor' && e.code === 'Space' && tutor.msgs.length && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && ['idle', 'listening'].includes(tutor.state)) { e.preventDefault(); tutorListen(); return true; }
+    if (current === 'tutor' && e.code === 'Space' && tutor.msgs.length && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && !document.querySelector('.overlay, #calm') && tutor.state !== 'thinking') { e.preventDefault(); tutorListen(); return true; }
     return false;
   });
 
@@ -397,8 +407,8 @@ BRAIN DUMP:
     'dump-stop': () => { dump.end = 0; render(); },
     'dump-cards': () => {
       const missed = (dump.result?.missed || []).map(str).filter(Boolean);
-      const deck = { id: uid(), name: `Brain dump: ${dump.topic}`.slice(0, 60), subject: dump.ctx.subject, cards: missed.map(m => ({ id: uid(), front: `${dump.topic}: what's the key point about "${m.split(/\s+/).slice(0, 4).join(' ')}…"?`, back: m, box: 1 })) };
-      S.decks.push(deck); save(); toast(`${deck.cards.length} cards added to "${deck.name}".`);
+      if (!missed.length) { toast('Nothing missed. Well done!'); return; }
+      addCards(`Brain dump: ${dump.topic}`.slice(0, 60), dump.ctx.subject, missed.map(m => ({ front: `${dump.topic}: what's the key point about "${m.split(/\s+/).slice(0, 4).join(' ')}…"?`, back: m })));
     },
     'dump-again': () => { Object.assign(dump, { result: null, text: '', end: Date.now() + 300000 }); render(); },
     'note-new': () => { notesUI.edit = { id: uid(), name: '', text: '', subject: S.settings.subject, typed: true, isNew: true }; render(); $('#note-edit input')?.focus(); },
@@ -618,13 +628,13 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
     yt.url = url; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Watching…';
     const res = await window.api.gemini([{ text: `Make revision notes from this video for a ${lvl(S.settings.level)} ${S.settings.subject} student. ${STYLE} Reply ONLY as JSON: {"title": string, "points": [8-12 short key points], "cards": [{"front": question, "back": short answer}] (6-10 cards)}` }, { file_data: { file_uri: url } }]);
     btn.disabled = false; btn.textContent = 'Make notes';
-    if (!res.ok) { $('#yt-out').innerHTML = aiError({ message: res.error + ' (Only public videos work.)', limit: res.limit }); return; }
-    try { const t = res.data.text; yt.data = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch { yt.data = { title: 'Video notes', points: res.data.text.split('\n').filter(Boolean), cards: [] }; }
-    $('#yt-out').innerHTML = ytView();
+    const out = $('#yt-out'); // gone if the student left the page
+    if (!res.ok) { if (out) out.innerHTML = aiError({ message: res.error + ' (Only public videos work.)', limit: res.limit }); else toast(res.error); return; }
+    try { yt.data = Logic.extractJson(res.data.text); } catch { yt.data = { title: 'Video notes', points: res.data.text.split('\n').filter(Boolean), cards: [] }; }
+    if (out) out.innerHTML = ytView();
   }
   actions['yt-cards'] = () => {
-    const cards = (yt.data.cards || []).filter(c => c.front && c.back).map(c => ({ id: uid(), front: String(c.front), back: String(c.back), box: 1 }));
-    S.decks.push({ id: uid(), name: `Video: ${yt.data.title || 'notes'}`.slice(0, 60), subject: S.settings.subject, cards }); save(); toast(`${cards.length} cards added.`);
+    addCards(`Video: ${yt.data.title || 'notes'}`.slice(0, 60), S.settings.subject, newCards(yt.data));
   };
 
   // ---------- Method marks: mark maths/science working step by step ----------
@@ -641,10 +651,13 @@ Mark the working step by step like a UK examiner: method marks (M) for correct m
 JSON: {"steps": [{"line": what the student wrote (LaTeX ok), "ok": true/false, "mark": "M1"/"A1"/"B1"/"" , "comment": short}], "awarded": number, "max": number, "fix": the first mistake and how to fix it, "model": a short correct full working}` }, ...markerUI.answer.map(url => ({ type: 'image_url', image_url: { url } }))];
     try {
       const r = await askAI([{ role: 'user', content }], { btn: el });
-      $('#steps-out').innerHTML = `<div class="card"><h3 style="margin-top:0">Your working: ${esc(r.awarded)} / ${esc(r.max)}</h3>
+      // The marks typed in the form win over the AI's idea of the total.
+      const max = Math.max(1, Math.round(Number(d.marks || markerUI.marks) || Number(r.max) || 1)), got = Math.max(0, Math.min(max, Math.round(Number(r.awarded) || 0)));
+      const out = $('#steps-out'); if (!out) return;
+      out.innerHTML = `<div class="card"><h3 style="margin-top:0">Your working: ${got} / ${max}</h3>
         ${(r.steps || []).map(s => `<div class="task"><span>${s.ok ? '✅' : '❌'}</span><span class="grow">${esc(s.line)} <span class="muted">${esc(s.comment || '')}</span></span>${s.mark ? `<span class="tag">${esc(s.mark)}</span>` : ''}</div>`).join('')}
         ${r.fix ? `<p><b>Fix:</b> ${esc(r.fix)}</p>` : ''}${r.model ? `<details><summary>Model working</summary><p style="white-space:pre-wrap">${esc(r.model)}</p></details>` : ''}</div>`;
-    } catch (e) { $('#steps-out').innerHTML = aiError(e); }
+    } catch (e) { const out = $('#steps-out'); if (out) out.innerHTML = aiError(e); else toast(e.message); }
   };
 
   // ---------- Cut out a question from the screen ----------

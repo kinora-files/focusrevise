@@ -2,7 +2,7 @@
 'use strict';
 // Phone app <-> PC notes sync. On the PC: Settings shows the address and pairing code (server in sync.js).
 // In the phone app (window.FR_MOBILE, set only in the Android build): enter them once, then notes sync by themselves
-// whenever the phone and PC are on the same Wi-Fi. The phone app also checks GitHub for a newer phone app.
+// whenever the phone and PC are on the same Wi-Fi.
 (() => {
   const S = state, M = window.FR_MOBILE, PC = window.api?.syncInfo;
   if (!M && !PC) return;
@@ -10,12 +10,11 @@
 
   // ---------- PC ----------
   if (PC) {
-    let info = null;
     hooks.render.push(() => {
       if (current !== 'settings' || view.querySelector('#sync-card')) return;
       view.querySelector('h1')?.insertAdjacentHTML('afterend', '<div class="card stack" id="sync-card"><h2 style="margin-top:0">📱 Phone app</h2><p class="muted">Loading…</p></div>');
       window.api.syncInfo().then(i => {
-        info = i; const box = view.querySelector('#sync-card'); if (!box) return;
+        const box = view.querySelector('#sync-card'); if (!box) return;
         box.innerHTML = `<h2 style="margin-top:0">📱 Phone app</h2>
           <p>Write notes on your phone and see them here (and the other way round). Install the phone app (the .apk file on the download page), open <b>Settings → Sync with my PC</b> and type:</p>
           <p style="font-size:1.3em">Address: <b>${i.ips.map(ip => esc(`${ip}:${i.port}`)).join('</b> or <b>') || 'no Wi-Fi found'}</b><br>Code: <b style="letter-spacing:2px">${esc(i.code)}</b></p>
@@ -32,7 +31,7 @@
   const KEY = 'fr-sync';
   const cfg = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
   const setCfg = c => localStorage.setItem(KEY, JSON.stringify({ ...cfg(), ...c }));
-  const sync = { busy: false, error: '', update: null };
+  const sync = { busy: false, error: '' };
   async function syncNow(manual) {
     const c = cfg();
     if (!c.host || !c.code || sync.busy || !window.noteMerge) return;
@@ -57,18 +56,12 @@
   setTimeout(syncNow, 2000); setInterval(syncNow, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
 
-  // Newer phone app on GitHub? (The Android app can't update itself: it offers the download.)
-  const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
-  fetch('https://api.github.com/repos/kinora-files/focusrevise/releases/latest').then(r => r.json()).then(rel => {
-    const v = String(rel.tag_name || '').replace(/^v/, ''), apk = (rel.assets || []).find(a => /\.apk$/.test(a.name));
-    if (v && apk && newer(v, M.version)) { sync.update = { v, url: apk.browser_download_url }; toast(`Phone app ${v} is out: Settings → Download`); if (current === 'settings') render(); }
-  }).catch(() => {});
 
   hooks.render.push(() => {
     if (current !== 'settings' || view.querySelector('#sync-card')) return;
     const c = cfg();
     view.querySelector('h1')?.insertAdjacentHTML('afterend', `<div class="card stack" id="sync-card"><h2 style="margin-top:0">📱 Sync with my PC</h2>
-      ${sync.update ? `<p class="good-box">New phone app ${esc(sync.update.v)} is out. <a class="btn small" href="${esc(sync.update.url)}" target="_blank" rel="noopener">Download</a> then open it to install.</p>` : `<p class="muted">Phone app ${esc(M.version)}.</p>`}
+      <p class="muted">Phone app ${esc(M.version)}.</p>
       <p>On your PC open FocusRevise → Settings → Phone app. Type the address and code it shows.</p>
       <form id="sync-form" class="stack"><div><label>Address</label><input name="host" required value="${esc(c.host || '')}" placeholder="e.g. 192.168.1.20:47821" inputmode="url"></div>
         <div><label>Code</label><input name="code" required value="${esc(c.code || '')}" placeholder="10 letters and numbers" autocapitalize="characters"></div>

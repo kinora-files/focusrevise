@@ -18,32 +18,55 @@
   const NET_OK = ['api.worldbank.org', 'api.dictionaryapi.dev', 'api.datamuse.com', 'pubchem.ncbi.nlm.nih.gov', 'en.wikipedia.org', 'poetrydb.org',
     'commons.wikimedia.org', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'archive-api.open-meteo.com', 'geocoding-api.open-meteo.com'];
 
-  function extractJson(text) {
-    const fenced = String(text).match(/```(?:json)?\s*([\s\S]*?)```/i), body = fenced ? fenced[1] : String(text);
-    const a = body.indexOf('{'), b = body.lastIndexOf('}');
-    if (a < 0 || b <= a) throw new Error('The AI did not return the expected format. Try again.');
-    // Double lone backslashes (LaTeX) that would break JSON.parse.
-    return JSON.parse(body.slice(a, b + 1).replace(/\\(?!["\\/bfnrtu])/g, '\\\\'));
+  // Fair use of the built-in keys (phone app), the same daily numbers as the Windows app (main.js).
+  const CAP = { n: 80, light: 400 }, USE = 'fr-usage';
+  function usage(add = '') {
+    const day = new Date().toLocaleDateString('en-CA');
+    let u = {}; try { u = JSON.parse(localStorage.getItem(USE)) || {}; } catch { /* first use */ }
+    if (u.day !== day) u = { day, n: 0, light: 0 };
+    if (add) { u[add]++; try { localStorage.setItem(USE, JSON.stringify(u)); } catch { /* storage full: not counted */ } }
+    return u;
   }
-  // Phone app: when the first AI is busy or out of free uses, try the backup (Groq), as the Windows app does.
+  const LITE = 'gemini-flash-lite-latest';
+  // The same order of attempts as the Windows app: the chosen AI, its quicker model when busy, then the backup (Groq).
   async function chat(cfg, messages, opts = {}) {
-    const r = await chatOnce(cfg, messages, opts);
-    if (!r.ok && window.FR_MOBILE && cfg.provider !== 'groq' && builtin().groq && !/internet/.test(r.error)) return chatOnce({ ...cfg, provider: 'groq', model: '' }, messages, opts);
+    const id = PROVIDERS[cfg.provider] ? cfg.provider : 'gemini', own = !!stored()[id], photo = messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
+    const backup = id !== 'groq' && !photo && keys().groq ? { provider: 'groq', model: '' } : null; // Groq can't read photos
+    const main = { provider: id, model: cfg.model || (opts.light && id === 'gemini' ? LITE : '') };
+    // Second opinion on marking: must be a different AI, or it would only be agreeing with itself.
+    if (opts.alt) return backup ? chatOnce(backup, messages, opts) : { ok: false, error: 'No second AI available.' };
+    const kind = opts.light ? 'light' : 'n';
+    if (!own && usage()[kind] >= CAP[kind]) return { ok: false, limit: true, error: `You've used the free AI ${CAP[kind]} times today for ${opts.light ? 'quick jobs like marking flashcards' : 'bigger jobs like marking answers'}, which is your fair share of the shared free AI. It resets tomorrow. Everything that doesn't need the AI still works.` };
+    let r = await chatOnce(main, messages, opts);
+    if (!r.ok && r.busy && id === 'gemini' && main.model !== LITE) r = await chatOnce({ provider: id, model: LITE }, messages, opts);
+    if (!r.ok && backup && !r.offline) { const b = await chatOnce(backup, messages, opts); if (b.ok) r = b; }
+    if (r.ok && !own) usage(kind);
     return r;
   }
   async function chatOnce(cfg, messages, opts = {}) {
-    const p = PROVIDERS[cfg.provider] || PROVIDERS.gemini, key = keys()[cfg.provider in PROVIDERS ? cfg.provider : 'gemini'];
+    const p = PROVIDERS[cfg.provider], key = keys()[cfg.provider];
     if (!key) return { ok: false, error: 'The web version needs your own free AI key: Settings → Free AI helper. (The Windows app works without one.)' };
     const body = { model: cfg.model || p.defaultModel, messages, temperature: 0.2 };
+    if (!body.model) return { ok: false, error: 'Pick a model in Settings (press "Load models").' };
     if (opts.json) body.response_format = { type: 'json_object' };
     try {
-      const r = await fetch(`${p.baseUrl}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+      const r = await fetch(`${p.baseUrl}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
       const t = await r.text();
-      if (!r.ok) return { ok: false, limit: r.status === 429, error: r.status === 429 ? 'The free AI has reached its limit for now. Try again later.' : r.status === 401 || r.status === 403 ? 'Your API key was rejected. Check it in Settings.' : `AI error (${r.status}).` };
+      if (!r.ok) {
+        const badKey = r.status === 401 || r.status === 403 || (r.status === 400 && /api[ _]?key/i.test(t));
+        return { ok: false, limit: r.status === 429, busy: r.status === 429 || r.status >= 500, error: r.status === 429 ? 'The free AI has reached its limit for now. Try again later.'
+          : badKey ? (stored()[cfg.provider] ? 'Your API key was rejected. Check it in Settings.' : 'The free AI is not working right now. Try again later, or check for an app update.')
+            : r.status >= 500 ? 'The free AI is very busy right now. Wait a minute and try again. Your answer is still here.' : `AI error (${r.status}).` };
+      }
       const c = JSON.parse(t).choices?.[0]?.message?.content;
       const text = Array.isArray(c) ? c.map(x => x.text || '').join('') : c;
-      return { ok: true, data: opts.json ? extractJson(text) : text };
-    } catch (e) { return { ok: false, error: e instanceof SyntaxError ? 'The AI did not return the expected format. Try again.' : 'No internet connection, or the AI service is down.' }; }
+      if (!String(text || '').trim()) return { ok: false, error: 'The AI gave an empty answer. Try again.' };
+      return { ok: true, data: opts.json ? window.Logic.extractJson(text) : text };
+    } catch (e) {
+      if (e.name === 'TimeoutError') return { ok: false, busy: true, error: 'The AI took too long to answer. Try again.' };
+      if (e instanceof TypeError) return { ok: false, offline: !navigator.onLine, error: 'No internet connection, or the AI service is down.' };
+      return { ok: false, error: 'The AI did not return the expected format. Try again.' };
+    }
   }
 
   window.api = {
@@ -53,8 +76,13 @@
     chat,
     models: async cfg => {
       const p = PROVIDERS[cfg.provider], key = keys()[cfg.provider];
-      try { const r = await fetch(`${p.baseUrl}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} }); const d = await r.json(); return { ok: true, data: (d.data || []).map(m => String(m.id).replace(/^models\//, '')) }; }
-      catch (e) { return { ok: false, error: e.message }; }
+      if (!p) return { ok: false, error: 'That AI works in the Windows app only.' };
+      try {
+        const r = await fetch(`${p.baseUrl}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20000) });
+        if (!r.ok) return { ok: false, error: [400, 401, 403].includes(r.status) ? 'Your API key was rejected. Check it in Settings.' : `AI error (${r.status}).` };
+        const ids = ((await r.json()).data || []).map(m => String(m.id).replace(/^models\//, ''));
+        return { ok: true, data: cfg.provider === 'openrouter' ? ids.filter(i => i.endsWith(':free')) : ids }; // OpenRouter lists paid models too
+      } catch { return { ok: false, error: 'Could not reach the AI service. Check your internet.' }; }
     },
     openExternal: async url => { if (/^https:\/\//i.test(url)) window.open(url, '_blank', 'noopener'); },
     libraryImport: async () => [], libraryOpen: async () => 'Only in the Windows app', libraryRemove: async () => true,
@@ -62,15 +90,21 @@
     updateStatus: async () => ({ state: 'web' }), updateCheck: async () => ({ state: 'web' }), updateInstall: async () => {},
     showLog: async () => {}, logTail: async () => '',
     transcribe: () => only('Voice typing (in the browser, press Windows + H or use your device\'s dictation)'),
-    // Opens the page in a new tab and prints it (choose "Save as PDF").
-    savePdf: async html => { const t = html && window.open('', '_blank'); if (!t) { window.print(); return { ok: true }; } t.document.write(html); t.document.close(); t.onload = () => t.print(); setTimeout(() => t.print(), 800); return { ok: true }; },
+    // Opens the page in a new tab and prints it (choose "Save as PDF"). Android's app view can't print.
+    savePdf: async html => {
+      if (window.FR_MOBILE) return { ok: false, error: 'PDFs are made in the Windows app or the web version.' };
+      const t = window.open('', '_blank');
+      if (!t) return { ok: false, error: 'The browser blocked the new tab. Allow pop-ups for this page and try again.' };
+      t.document.write(html); t.document.close(); setTimeout(() => t.print(), 800);
+      return { ok: true };
+    },
     aiUsage: async () => null,
     gemini: () => only('This'),
     netGet: async (url, as) => {
       try {
-        const u = new URL(url); if (!NET_OK.includes(u.hostname)) return { ok: false, error: 'Not allowed' };
+        const u = new URL(url); if (u.protocol !== 'https:' || !NET_OK.includes(u.hostname)) return { ok: false, error: 'Not allowed' };
         if (['en.wikipedia.org', 'commons.wikimedia.org'].includes(u.hostname)) u.searchParams.set('origin', '*');
-        const r = await fetch(u); if (!r.ok) return { ok: false, status: r.status, error: r.status === 404 ? 'Not found' : `Error ${r.status}` };
+        const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) return { ok: false, status: r.status, error: r.status === 404 ? 'Not found' : `Error ${r.status}` };
         if (as === 'image') { const b = await r.blob(); return { ok: true, data: await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }) }; }
         return { ok: true, data: await r.text() };
       } catch { return { ok: false, error: 'No internet connection.' }; }
@@ -121,6 +155,7 @@
     let upd = { state: 'idle', current, phone: true }, tell = () => {}, first = null;
     const set = s => { upd = { ...upd, note: '', ...s }; tell(upd); return upd; };
     const check = async () => {
+      if (upd.state === 'downloading') return upd; // don't lose the progress bar
       set({ state: 'checking' });
       try {
         const r = await fetch('https://api.github.com/repos/kinora-files/focusrevise/releases/latest');

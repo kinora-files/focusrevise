@@ -37,7 +37,9 @@ function readSecrets() {
 }
 // Key shipped inside the app, used when the student has not saved their own.
 // Releases carry builtin-keys.enc (see scripts/pack-key.js); builtin-keys.json is only read when running from source.
-function builtinKeys() {
+let builtinCache = null; // opened once: asked for on every AI request
+function builtinKeys() { return (builtinCache ||= readBuiltinKeys()); }
+function readBuiltinKeys() {
   // From source the .json wins (an old .enc from the last build may be stale); releases ship only the .enc.
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'builtin-keys.json'), 'utf8')); } catch { /* packed release */ }
   try { return JSON.parse(keybox.open(fs.readFileSync(path.join(__dirname, 'builtin-keys.enc')))); } catch { return {}; }
@@ -76,11 +78,14 @@ function builtinTries(cfg, messages) {
   return order.filter(p => ai.PROVIDERS[p].needsKey && ai.PROVIDERS[p].defaultModel && (!hasImage || ai.PROVIDERS[p].vision))
     .flatMap(p => builtinList(p).map(key => ({ provider: p, model: p === cfg.provider ? cfg.model : '', key })));
 }
-function getKey(provider) {
+// The student's own saved key. A key this PC can't unlock (e.g. copied from another PC) counts as no key,
+// so the built-in ones take over with their daily limit and backups.
+function ownKey(provider) {
   const enc = readSecrets()[provider];
-  if (enc) { try { return safeStorage.decryptString(Buffer.from(enc, 'base64')); } catch { /* fall back */ } }
-  return builtinKey(provider);
+  if (enc) { try { return safeStorage.decryptString(Buffer.from(enc, 'base64')); } catch { /* not usable here */ } }
+  return '';
 }
+const getKey = provider => ownKey(provider) || builtinKey(provider);
 function setKey(provider, key) {
   const s = readSecrets();
   if (key) s[provider] = safeStorage.encryptString(key).toString('base64');
@@ -114,7 +119,11 @@ function createWindow() {
   win.webContents.on('render-process-gone', (_e, d) => log('page crashed:', d.reason, d.exitCode));
   // Never navigate the app window away; send links to the real browser instead.
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); openSafe(url); } });
+  // Only the app's own page may load here: a file dropped on the window must not replace the app.
+  const page = u => String(u).split(/[?#]/)[0];
+  win.webContents.on('will-navigate', (e, url) => { if (page(url) !== page(win.webContents.getURL())) { e.preventDefault(); openSafe(url); } });
+  // Closing the main window closes the app, even if the mini timer is still open.
+  win.on('closed', () => { mainWin = null; if (process.platform !== 'darwin') app.quit(); });
 }
 
 function openSafe(url) {
@@ -136,12 +145,12 @@ app.whenReady().then(() => {
   // Camera for photographing answers and timer notifications; deny everything else.
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media' || perm === 'notifications'));
 
-  ipcMain.handle('ai:providers', () => Object.fromEntries(Object.entries(ai.PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!getKey(id), ownKey: !!readSecrets()[id] }])));
-  ipcMain.handle('ai:setKey', (_e, provider, key) => { setKey(provider, String(key || '').trim()); return true; });
+  ipcMain.handle('ai:providers', () => Object.fromEntries(Object.entries(ai.PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!getKey(id), ownKey: !!ownKey(id) }])));
+  ipcMain.handle('ai:setKey', (_e, provider, key) => { try { setKey(provider, String(key || '').trim()); return true; } catch (e) { log('save key:', e.message); return false; } });
   ipcMain.handle('ai:chat', async (_e, cfg, messages, opts) => {
     const p = ai.PROVIDERS[cfg.provider];
     // The student's own key (or Ollama) is used alone; the built-in keys back each other up.
-    const own = readSecrets()[cfg.provider] || !p?.needsKey;
+    const own = !!ownKey(cfg.provider) || !p?.needsKey;
     let tries = own ? [] : builtinTries(cfg, messages);
     // Easy jobs (flashcards, rewording) use the quicker lite model, so the daily limit of the main model lasts longer.
     if (opts?.light && !cfg.model) tries = tries.map(t => (t.provider === 'gemini' && !t.model ? { ...t, model: 'gemini-flash-lite-latest' } : t));
@@ -153,6 +162,8 @@ app.whenReady().then(() => {
     const r = await ai.chatWithBackups(tries, messages, opts, log);
     // The second opinion on a marked answer is free: it comes with a mark already counted.
     if (r.ok && !own && !opts?.alt) builtinUse(1, kind);
+    // The built-in key was refused: that is not something the student can fix in Settings.
+    if (!r.ok && !own && [401, 403].includes(r.status)) r.error = 'The free AI is not working right now. Try again later, or check for an app update. Everything that does not need the AI still works.';
     return r;
   });
   ipcMain.handle('ai:models', async (_e, cfg) => {
@@ -161,9 +172,9 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('ai:transcribe', async (_e, audio, mime) => {
-    const own = readSecrets().groq ? [getKey('groq')] : builtinList('groq');
-    if (!own.length) return { ok: false, error: 'Voice typing needs a free Groq key (Settings). You can also press Windows + H to speak.' };
-    try { return { ok: true, text: await ai.transcribe(own, Buffer.from(audio), String(mime || 'audio/webm')) }; }
+    const mine = ownKey('groq'), keys = mine ? [mine] : builtinList('groq');
+    if (!keys.length) return { ok: false, error: 'Voice typing needs a free Groq key (Settings). You can also press Windows + H to speak.' };
+    try { return { ok: true, text: await ai.transcribe(keys, Buffer.from(audio), String(mime || 'audio/webm')) }; }
     catch (err) { log('transcribe:', err.status || '', err.message); return { ok: false, error: err.message }; }
   });
   // Save a page (report, formula sheet) as a PDF. JavaScript is off in the hidden window: it only lays out the HTML.
@@ -184,16 +195,15 @@ app.whenReady().then(() => {
     finally { w.destroy(); fs.rmSync(tmp, { force: true }); }
   });
   ipcMain.handle('open:external', (_e, url) => openSafe(url));
-  // Search-checked answers and YouTube summaries (Gemini only). Counts towards the daily fair-use cap like other AI use.
-  ipcMain.handle('ai:gemini', async (_e, parts, opts) => {
-    const own = !!readSecrets().gemini;
-    const keys = own ? [getKey('gemini')] : builtinList('gemini');
+  // YouTube summaries (Gemini only). Counts towards the daily fair-use cap like other AI use.
+  ipcMain.handle('ai:gemini', async (_e, parts) => {
+    const own = ownKey('gemini'), keys = own ? [own] : builtinList('gemini');
     if (!keys.length) return { ok: false, error: 'This needs the free Gemini AI.' };
     if (!own && builtinUse() >= DAILY_CAP) return { ok: false, limit: true, error: `You've used the free AI ${DAILY_CAP} times today. It resets tomorrow.` };
     const clean = (Array.isArray(parts) ? parts : []).slice(0, 4).map(p => (p?.file_data?.file_uri && /^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(p.file_data.file_uri)
       ? { file_data: { file_uri: String(p.file_data.file_uri) } } : { text: String(p?.text || '').slice(0, 20000) }));
     try {
-      const data = await ai.gemini(keys, clean, { search: !!opts?.search });
+      const data = await ai.gemini(keys, clean);
       if (!own) builtinUse(1);
       return { ok: true, data };
     } catch (err) { log('gemini:', err.status || '', err.message.slice(0, 120)); return { ok: false, error: err.message, limit: err.status === 429 }; }
@@ -244,14 +254,14 @@ app.whenReady().then(() => {
     } catch (e) { log('grab:', e.message); return { ok: false, error: e.message }; }
     finally { w?.show(); w?.focus(); }
   });
-  ipcMain.handle('ai:usage',() => ({ used: builtinUse(), cap: DAILY_CAP, own: Object.keys(readSecrets()).length > 0 }));
+  ipcMain.handle('ai:usage', (_e, provider) => ({ used: builtinUse(), cap: DAILY_CAP, own: !!ownKey(provider) || ai.PROVIDERS[provider]?.needsKey === false }));
   ipcMain.handle('log:tail', () => { try { return fs.readFileSync(logFile(), 'utf8').split(/\r?\n/).slice(-40).join('\n'); } catch { return ''; } });
 
   // Saved data lives in a file (see store.js). load/flush are synchronous so the page has its data before it draws.
   const store = storeLib.setup(dataDir(), log);
   ipcMain.on('store:load', e => { e.returnValue = store.load(); });
   ipcMain.on('store:save', (_e, text) => store.save(text));
-  ipcMain.on('store:flush', (e, text) => { e.returnValue = store.save(text); });
+  ipcMain.on('store:flush', (e, text) => { e.returnValue = store.flush(text); });
   ipcMain.handle('store:folder', () => store.folder());
   ipcMain.handle('store:pickFolder', async () => {
     const r = await dialog.showOpenDialog({ title: 'Choose a folder for daily backups (e.g. OneDrive)', properties: ['openDirectory', 'createDirectory'] });

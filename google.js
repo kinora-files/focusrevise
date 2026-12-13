@@ -20,7 +20,7 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
   async function tokenCall(params) {
     const c = client();
     if (!c.id) throw new Error('Google sign-in is not set up in this copy of the app.');
-    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', signal: AbortSignal.timeout(30000), headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ client_id: c.id, client_secret: c.secret || '', ...params }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(j.error_description || j.error || `Google said ${r.status}`); e.code = j.error; throw e; }
@@ -53,6 +53,7 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
         } catch (e) { log('google sign-in:', e.message); page('Sign-in failed. Try again from the app.'); end(res, { ok: false, error: e.message }); }
       });
       const timer = setTimeout(() => end(null, { ok: false, error: 'Sign-in timed out. Try again.' }), 5 * 60 * 1000);
+      server.on('error', e => { log('google sign-in:', e.message); end(null, { ok: false, error: 'Could not start the sign-in. Try again.' }); });
       server.listen(0, '127.0.0.1', () => {
         const q = new URLSearchParams({ client_id: c.id, redirect_uri: `http://127.0.0.1:${server.address().port}`, response_type: 'code', scope: SCOPES,
           code_challenge: b64url(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state: stateTag,
@@ -62,8 +63,12 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
     });
   }
 
-  async function token() {
+  let refreshing = null; // several Drive requests at once share one refresh
+  function token() {
     if (access && Date.now() < access.until) return access.token;
+    return (refreshing ||= refresh().finally(() => { refreshing = null; }));
+  }
+  async function refresh() {
     const rt = refreshToken();
     if (!rt) throw new Error('Not signed in.');
     try { await tokenCall({ refresh_token: rt, grant_type: 'refresh_token' }); }
@@ -74,7 +79,7 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
   // One Drive request for the page. Only Google's Drive and profile addresses; the token is added here.
   async function request(method, url, headers = {}, body) {
     if (!/^https:\/\/www\.googleapis\.com\/(drive\/v3|upload\/drive\/v3|oauth2\/v3\/userinfo)([/?]|$)/.test(url)) throw new Error('Not a Drive address');
-    const go = async () => fetch(url, { method, headers: { ...headers, Authorization: `Bearer ${await token()}` }, body: body ? Buffer.from(body) : undefined });
+    const go = async () => fetch(url, { method, headers: { ...headers, Authorization: `Bearer ${await token()}` }, body: body ? Buffer.from(body) : undefined, signal: AbortSignal.timeout(5 * 60000) });
     let r = await go();
     if (r.status === 401) { access = null; r = await go(); }
     return { status: r.status, location: r.headers.get('location') || '', body: new Uint8Array(await r.arrayBuffer()) };
@@ -83,7 +88,7 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
   async function signOut() {
     const rt = refreshToken();
     write({}); access = null;
-    if (rt) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: rt }) }); } catch { /* offline: the grant stays until removed in the Google account */ } }
+    if (rt) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: rt }) }); } catch { /* offline: the grant stays until removed in the Google account */ } }
     return true;
   }
 

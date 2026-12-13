@@ -140,8 +140,6 @@ kbd { display: inline-block; min-width: 150px; font-family: inherit; font-weight
 .drag-handle { cursor: grab; }
 .drag-handle:active { cursor: grabbing; }
 .drop-over { outline: 3px dashed var(--accent); outline-offset: 2px; }
-.group-head { margin: 22px 0 8px; padding: 6px 10px; border-radius: 8px; border: 2px dashed transparent; }
-.group-head.drop-over { border-color: var(--accent); outline: none; }
 
 .mcq-opt { display: block; width: 100%; text-align: left; padding: 12px 14px; border-radius: 10px; border: 2px solid var(--accent-soft); background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
 .mcq-opt:hover:not(:disabled) { border-color: var(--accent); }
@@ -352,24 +350,14 @@ details > summary:hover { color: var(--accent); }
 }
 .side-tools { gap: 4px; }
 .side-tools .btn.small { min-height: 32px; padding: 2px 8px; }
-.due-sum { font-size: 1.05em; }
 .study-opts { margin-top: 10px; font-size: .9em; gap: 4px 16px; }
-.add-tools > summary { font-size: 1.05em; }
-.add-tools[open] > summary { margin-bottom: 8px; }
 .empty-drop { font-size: .85em; border-style: dashed !important; border-color: var(--line) !important; text-align: center; margin: 10px 0; }
-@media (max-width: 760px) { .due-sum > .btn { float: none !important; display: flex; width: 100%; margin: 0 0 12px !important; } }
 @media (max-width: 760px) { body.nav-open main { filter: brightness(.75); transition: filter .2s; } }
 /* Dark themes use light accent colours, so text on them must be dark to stay readable. */
 body.tint-dark, body.tint-night { --on-strong: #111827; }
 
 /* Folders on the Flashcards page (Anki-style deck tree) */
 .folder { margin: 10px 0; }
-.folder-head { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; align-items: center; cursor: grab; }
-.folder-head.drop-over { outline: 3px dashed var(--accent); }
-.folder-tog { background: none; border: 0; color: inherit; font-size: 1.2em; min-width: 36px; min-height: 36px; cursor: pointer; }
-.folder-body { margin: 8px 0 0 18px; padding-left: 12px; border-left: 3px solid var(--line); }
-.folder-body > .card { margin: 8px 0; }
-@media (max-width: 700px) { .folder-body { margin-left: 6px; padding-left: 8px; } }
 
 /* Phone: the settings find box and its buttons fill half the screen, so they scroll away with the page. */
 @media (max-width: 760px) { .set-bar { position: static; } }

@@ -190,7 +190,7 @@
     [2, 11, 'Integration', /by parts|by substitution|differential equation|trapezium rule/i],
     [2, 12, 'Vectors', /three dimensions|3d|\bk\b.*vector|\bi\s*\+\s*\d*\s*j\s*[+-]\s*\d*\s*k/i],
   ];
-  const PURE_TOPICS = PURE.map(([y, c, t]) => `${t} (Pure Y${y} ch ${c})`);
+
   // Chapters a question touches, most likely first (the chosen topic counts double).
   function pureChapters(q) {
     const text = [q.question, q.case_study, (q.mark_scheme || []).join(' '), q.model_answer, q.why, (q.options || []).join(' ')].filter(Boolean).join(' ');
@@ -199,6 +199,6 @@
       .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c).slice(0, 3);
   }
 
-  const api = { PURE, PURE_TOPICS, pureChapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  const api = { PURE, pureChapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

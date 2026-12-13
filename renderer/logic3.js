@@ -77,7 +77,6 @@
     const t = s.replace(/^0+/, '');
     return t.replace(/0+$/, '').length || 1; // trailing zeros in a whole number are not counted (ambiguous)
   }
-  function roundSig(x, n) { if (!x) return 0; const p = n - 1 - Math.floor(Math.log10(Math.abs(x))); return Math.round(x * 10 ** p) / 10 ** p; }
   const PREFIX = { G: 1e9, M: 1e6, k: 1e3, c: 1e-2, m: 1e-3, 'µ': 1e-6, u: 1e-6, n: 1e-9, p: 1e-12 };
   // Base unit -> [what it measures, factor to SI]
   const UNITS = {
@@ -109,6 +108,7 @@
     const notes = [];
     let ok = true;
     if (b.unit && !a.unit) { ok = false; notes.push('Add the unit: answers without units usually lose a mark.'); }
+    else if (b.kind === '?' && b.unit && a.unit !== b.unit) { ok = false; notes.push(`The unit should be ${b.unit}, not ${a.unit}.`); }
     else if (a.kind !== b.kind && b.unit) { ok = false; notes.push(`Wrong kind of unit: ${a.unit || 'none'} is not a unit of ${b.kind}.`); }
     const av = a.si ?? a.value, bv = b.si ?? b.value;
     const close = Math.abs(av - bv) <= Math.abs(bv) * (sf ? 0.5 * 10 ** (1 - sf) * 1.0001 : 0.01) + 1e-12;
@@ -168,13 +168,13 @@
       const a = ri(r, 1, 3), b = ri(r, -9, 9, [0]), c = ri(r, 1, 3), d = ri(r, -9, 9, [0]);
       const br = (k, m) => `(${k === 1 ? '' : k}x ${m < 0 ? '-' : '+'} ${Math.abs(m)})`;
       const e = poly([[a * c, 2], [a * d + b * c, 1], [b * d, 0]]);
-      return { q: `Expand and simplify \\(${br(a, b)}${br(c, d)}\\).`, kind: 'expr', answer: plain(e), show: `\\(${e}\\)` };
+      return { q: `Expand and simplify \\(${br(a, b)}${br(c, d)}\\).`, kind: 'expr', reject: '\\([^()]*x[^()]*[+\\-−–][^()]*\\)', answer: plain(e), show: `\\(${e}\\)` };
     } },
     factorise: { name: 'Factorise', level: 'gcse', make(r) {
       const p = ri(r, -9, 9, [0]), q = ri(r, -9, 9, [0, -p]);
       const e = poly([[1, 2], [p + q, 1], [p * q, 0]]);
       const br = m => `(x ${m < 0 ? '-' : '+'} ${Math.abs(m)})`;
-      return { q: `Factorise \\(${e}\\).`, kind: 'expr', mustHave: '(', answer: `${br(p)}${br(q)}`, show: `\\(${br(p)}${br(q)}\\)` };
+      return { q: `Factorise \\(${e}\\).`, kind: 'expr', needs: '\\(', reject: 'x\\s*(\\^|²)|\\)\\s*[+\\-−–]|^[^(]*\\w\\s*[+\\-−–]', answer: `${br(p)}${br(q)}`, show: `\\(${br(p)}${br(q)}\\)` };
     } },
     simultaneous: { name: 'Simultaneous equations', level: 'gcse', make(r) {
       const x = ri(r, -6, 6), y = ri(r, -6, 6), a = ri(r, 1, 5), b = ri(r, -5, 5, [0]), c = ri(r, 1, 5), d = ri(r, -5, 5, [0]);
@@ -195,13 +195,13 @@
     } },
     indices: { name: 'Laws of indices', level: 'gcse', make(r) {
       const a = ri(r, 2, 9), b = ri(r, -4, 9, [0]), c = ri(r, 2, 8);
-      return { q: `Simplify \\(\\dfrac{x^{${a}} \\times x^{${b}}}{x^{${c}}}\\).`, kind: 'expr', answer: `x^(${a + b - c})`, show: `\\(x^{${a + b - c}}\\)` };
+      return { q: `Simplify \\(\\dfrac{x^{${a}} \\times x^{${b}}}{x^{${c}}}\\).`, kind: 'expr', reject: 'x[\\s\\S]*x|\\d\\s*[+\\-−–]\\s*[\\-−–]?\\d', answer: `x^(${a + b - c})`, show: `\\(x^{${a + b - c}}\\)` };
     } },
     square: { name: 'Completing the square', level: 'gcse', make(r) {
       const p = ri(r, -6, 6, [0]), q = ri(r, -12, 12);
       const e = poly([[1, 2], [2 * p, 1], [p * p + q, 0]]);
       const ans = `(x ${p < 0 ? '-' : '+'} ${Math.abs(p)})^{2}${q ? (q < 0 ? ` - ${-q}` : ` + ${q}`) : ''}`;
-      return { q: `Write \\(${e}\\) in the form \\((x + p)^2 + q\\).`, kind: 'expr', mustHave: '(', answer: plain(ans), show: `\\(${ans}\\)` };
+      return { q: `Write \\(${e}\\) in the form \\((x + p)^2 + q\\).`, kind: 'expr', needs: '\\)\\s*(\\^|²)', reject: 'x\\s*(\\^|²)', answer: plain(ans), show: `\\(${ans}\\)` };
     } },
     percent: { name: 'Percentage change', level: 'gcse', make(r) {
       const old = ri(r, 4, 40) * 5, ch = ri(r, -40, 60, [0]);
@@ -361,7 +361,12 @@
   const numbersIn = s => (String(s).replace(/[−–]/g, '-').match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || []).map(t => (t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t)));
   // Checks that don't need the algebra engine. Returns true/false, or null when the algebra engine must decide.
   function quickCheck(q, answer) {
-    if (q.kind === 'number') { const n = numbersIn(answer)[0]; return n != null && Math.abs(n - q.value) <= (q.tol || 1e-9) + 1e-9; }
+    if (q.kind === 'number') {
+      // The answer is what comes after the last "=" ("3x = 15, x = 5"). "4 or 5" is a guess, not an answer.
+      const s = String(answer).replace(/(\d),(?=\d{3}(?!\d))/g, '$1'), last = numbersIn(s.split('=').pop()), n = (last.length ? last : numbersIn(s))[0];
+      if (/\bor\b/i.test(s) && new Set(numbersIn(s)).size > 1) return false;
+      return n != null && Math.abs(n - q.value) <= (q.tol || 1e-9) + 1e-9;
+    }
     if (q.kind === 'set') { const ns = numbersIn(answer); return ns.length === q.values.length && [...ns].sort((a, b) => a - b).every((v, i) => Math.abs(v - [...q.values].sort((a, b) => a - b)[i]) < 1e-9); }
     if (q.kind === 'pair') {
       const s = String(answer).replace(/\s+/g, '').replace(/[−–]/g, '-');
@@ -373,8 +378,10 @@
       const ns = numbersIn(answer).sort((a, b) => a - b), two = /\bor\b|,|∪/i.test(answer);
       return ns.length === 2 && ns[0] === q.values[0] && ns[1] === q.values[1] && two !== q.inside;
     }
-    if (q.reject && new RegExp(q.reject, 'i').test(String(answer))) return false;
-    if (q.mustHave && !String(answer).includes(q.mustHave)) return false;
+    // Right value but not the form asked for (e.g. the question copied back). \( \) are maths marks, not brackets.
+    const s = String(answer).replace(/\\[()]|\\left|\\right/g, '');
+    if (q.reject && new RegExp(q.reject, 'i').test(s)) return false;
+    if (q.needs && !new RegExp(q.needs, 'i').test(s)) return false;
     return null;
   }
   // Student-typed maths (or LaTeX from the maths keyboard) -> text the algebra engine reads.
@@ -474,9 +481,11 @@
   function answerScore(typed, answer) {
     const want = [...new Set(keyWords(answer))], got = keyWords(typed);
     if (!want.length) return String(typed).trim().toLowerCase() === String(answer).trim().toLowerCase() ? 100 : 0;
-    const hit = want.filter(w => got.some(g => near(g, w)));
-    return Math.round((hit.length / want.length) * 100);
+    const hit = want.filter(w => got.some(g => near(g, w))), pct = Math.round((hit.length / want.length) * 100);
+    // "X is not Y" has all the words of "X is Y" but says the opposite: never "Knew it".
+    return isNot(typed) !== isNot(answer) ? Math.min(pct, 60) : pct;
   }
+  const isNot = s => /\b(not|never|cannot)\b|n['’]t\b/i.test(String(s));
   // Offline brain dump check: the key sentences of the notes, and which ones the dump covers.
   function dumpCheck(notes, dump, max = 15) {
     const sents = String(notes).split(/(?<=[.!?])\s+|\n+/).map(s => s.replace(/^[#*\-•\d.)\s]+/, '').trim()).filter(s => keyWords(s).length >= 3);
@@ -504,15 +513,16 @@
     return scored.filter(x => x.hit).sort((a, b) => b.hit - a.hit || a.i - b.i).slice(0, n).sort((a, b) => a.i - b.i).map(x => x.s);
   }
   // Notes sync: newest edit of each note wins; deleted notes travel as { id, deleted: true, updated }.
-  function mergeNotes(a, b) {
+  // A time in the future (a device with a wrong clock) counts as now, or that copy would win for ever.
+  function mergeNotes(a, b, now = Date.now()) {
     const m = new Map();
-    for (const n of [...(a || []), ...(b || [])]) { if (!n || !n.id) continue; const o = m.get(n.id); if (!o || (Number(n.updated) || 0) > (Number(o.updated) || 0)) m.set(n.id, n); }
+    for (let n of [...(a || []), ...(b || [])]) { if (!n || !n.id) continue; if (Number(n.updated) > now) n = { ...n, updated: now }; const o = m.get(n.id); if (!o || (Number(n.updated) || 0) > (Number(o.updated) || 0)) m.set(n.id, n); }
     return [...m.values()];
   }
 
   // Marks on offer when the card is an exam question with a mark scheme: "[4 marks]" in the question, else the "(1)"s in the answer.
   const schemeMarks = (q, a) => Number(String(q).match(/\[(\d{1,2})\s*marks?\]/i)?.[1]) || (String(a).match(/\(\d\)/g) || []).reduce((n, m) => n + Number(m[1]), 0);
-  const api = { answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, roundSig, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
+  const api = { answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -195,9 +195,7 @@
       if (k === 'x') o.remove();
       if (k === 'say') speak(word);
       if (k === 'card') {
-        let deck = S.decks.find(d => d.name === 'Word meanings');
-        if (!deck) { deck = { id: uid(), name: 'Word meanings', subject: S.settings.subject, cards: [] }; S.decks.push(deck); }
-        deck.cards.push({ id: uid(), front: `What does "${word}" mean?`, back: meaning || '(add the meaning)', box: 1 }); save(); toast('Added to "Word meanings".');
+        addCards('Word meanings', S.settings.subject, [{ front: `What does "${word}" mean?`, back: meaning || '(add the meaning)' }]);
       }
     });
     const [d, sl] = await Promise.all([net(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`), net(`https://api.datamuse.com/words?sl=${encodeURIComponent(word)}&max=6`)]);
@@ -240,8 +238,8 @@
   slots.practice = [...(slots.practice || []), () => `<div class="card row"><span class="grow">🎯 <b>Command word drill</b>: Explain, Evaluate, Assess… know exactly what each one wants (2 minutes, no AI).</span><button class="btn small" data-act="cw-go">Start drill</button></div>`];
   const cw = { qs: [], i: 0, right: 0 };
   actions['cw-go'] = () => {
-    const pool = Logic2.COMMANDS.slice().sort(() => Math.random() - 0.5).slice(0, 8);
-    cw.qs = pool.map(([word, def]) => ({ def, word, opts: [word, ...Logic2.COMMANDS.filter(c => c[0] !== word).sort(() => Math.random() - 0.5).slice(0, 3).map(c => c[0])].sort(() => Math.random() - 0.5) }));
+    const mix = Logic.shuffle, pool = mix(Logic2.COMMANDS).slice(0, 8);
+    cw.qs = pool.map(([word, def]) => ({ def, word, opts: mix([word, ...mix(Logic2.COMMANDS.filter(c => c[0] !== word)).slice(0, 3).map(c => c[0])]) }));
     cw.i = 0; cw.right = 0; drawCw();
   };
   function drawCw(picked) {

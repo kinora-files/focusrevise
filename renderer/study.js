@@ -11,14 +11,14 @@
 
   // ---------- Settings: backups, fair use, report a problem ----------
   const safety = { folder: null, usage: null };
-  const refreshSafety = () => Promise.all([window.api?.store?.folder?.(), window.api?.aiUsage?.()]).then(([f, u]) => {
+  const refreshSafety = () => Promise.all([window.api?.store?.folder?.(), window.api?.aiUsage?.(S.settings.provider)]).then(([f, u]) => {
     const changed = f !== safety.folder || JSON.stringify(u) !== JSON.stringify(safety.usage);
     Object.assign(safety, { folder: f || '', usage: u || null });
     if (changed && current === 'settings') render();
   }).catch(() => {});
   slots.settings = [...(slots.settings || []), () => {
     if (!window.api?.store) return '<div class="card"><h2 style="margin-top:0">Your data (web version)</h2><p>Your work is saved in this browser only. Use "Save backup file" above now and then, and do not clear your browser data.</p></div>';
-    if (safety.folder === null) refreshSafety();
+    refreshSafety(); // redraws only if something changed
     const u = safety.usage;
     return `<div class="card stack"><h2 style="margin-top:0">Automatic backups</h2>
       <p>Your work saves by itself in a file on this PC, and the app keeps a copy of each of the last 14 days.</p>
@@ -40,8 +40,9 @@
     'bk-folder': async () => { safety.folder = await window.api.store.pickFolder(); save(); render(); if (safety.folder) toast('Backups will be copied there each day.'); },
     'bk-stop': async () => { safety.folder = await window.api.store.clearFolder(); render(); },
     'report-problem': async () => {
-      const log = (await window.api.logTail?.()) || '';
-      const body = `**What happened?**\n\n\n**What did you expect?**\n\n\n---\nApp page: ${current}\nWindows: ${navigator.userAgent.match(/Windows NT [\d.]+/)?.[0] || ''}\n\n<details><summary>Error log (last lines)</summary>\n\n\`\`\`\n${log.slice(-5000)}\n\`\`\`\n</details>`;
+      // The log is public there: take out the Windows user name. Kept short, or the web address is too long for GitHub.
+      const log = ((await window.api.logTail?.()) || '').replace(/(Users|home)([\\/]+)[^\\/\r\n]+(?=[\\/])/gi, '$1$2…');
+      const body = `**What happened?**\n\n\n**What did you expect?**\n\n\n---\nApp page: ${current}\nWindows: ${navigator.userAgent.match(/Windows NT [\d.]+/)?.[0] || ''}\n\n<details><summary>Error log (last lines)</summary>\n\n\`\`\`\n${log.slice(-2500)}\n\`\`\`\n</details>`;
       window.api.openExternal(`https://github.com/kinora-files/focusrevise/issues/new?title=${encodeURIComponent('Problem: ')}&body=${encodeURIComponent(body)}`);
     },
   });
@@ -64,7 +65,7 @@
       S.freeze.earned = weeks;
       if (S.freeze.tokens < 2) { S.freeze.tokens++; toast(`🧊 ${s} days in a row! You earned a streak freeze: if you miss one day, your streak is kept.`); }
       save();
-    } else if (!s) S.freeze.earned = 0;
+    } else S.freeze.earned = weeks; // a new, shorter streak earns again from its first week
   };
   const xpNow = () => Logic2.xp({ actions: Object.values(S.activity).reduce((a, b) => a + b, 0), blocks: Object.values(S.focusLog).reduce((a, b) => a + b, 0),
     scores: S.results.length, badges: (S.badges || []).length }).total + S.bonusXp;
@@ -96,7 +97,7 @@
     const byTopic = {};
     pool.forEach(q => { (byTopic[q.topic] ||= []).push(q); });
     // Weak topics first, then one question per topic in turn, so no two in a row share a topic.
-    const topics = Object.keys(byTopic).sort((a, b) => weak.has(b.toLowerCase()) - weak.has(a.toLowerCase()) || Math.random() - 0.5);
+    const topics = Object.keys(byTopic).sort((a, b) => weak.has(b.toLowerCase()) - weak.has(a.toLowerCase()));
     const qs = [];
     for (let round = 0; qs.length < 8 && round < 3; round++) topics.forEach(t => { if (qs.length < 8 && byTopic[t][round]) qs.push(byTopic[t][round]); });
     if (qs.length < 3) { toast(`Not enough ${s.subject} questions in the bank to mix. Try another subject, or use the form below.`); return; }
@@ -114,7 +115,7 @@
       const head = card.querySelector('.row'); const marks = Number((card.querySelector('.tag')?.textContent.match(/\d+/) || [0])[0]);
       if (!head || !marks) return;
       const mins = Math.ceil(marks * (S.settings.level === 'gcse' ? 1 : 1.2));
-      const key = card.dataset.src + card.dataset.i;
+      const key = card.dataset.src + card.dataset.i + (qList(card.dataset.src)[card.dataset.i]?.id || ''); // a new question must not take over the old one's time
       head.insertAdjacentHTML('beforeend', `<button class="btn ghost small qtimer" data-act="qt-go" data-k="${key}" data-mins="${mins}">⏱️ ${mins} min</button>`);
       if (qt[key]) qtDraw(key);
     });
@@ -285,7 +286,8 @@
       spans.forEach(s => s.classList.toggle('now', s === hit));
       hit?.scrollIntoView({ block: 'nearest' });
     };
-    u.onend = () => { el.remove(); onEnd?.(); };
+    u.onend = u.onerror = () => { if (u.ended) return; u.ended = true; if (speak.now === u) el.remove(); onEnd?.(); };
+    speak.now = u; // also keeps it in memory: Chrome may forget it, and then onend never comes
     speechSynthesis.speak(u);
   };
 
@@ -355,7 +357,8 @@
   }, { passive: true });
   hooks.key.push(e => {
     if (e.altKey && e.key.toLowerCase() === 'm') { setMask(!mask.on); return true; }
-    if (e.key === 'Escape' && $('#calm')) { $('#calm').remove(); return true; }
+    // Escape = the box's own close button, so a rest break restarts the clock and the phone link is switched off.
+    if (e.key === 'Escape' && $('#calm')) { const b = $('#calm').querySelector('[data-r],[data-q],[data-n=x],[data-calm=x],[data-w=x],[data-s=x],[data-m=x]'); if (b) b.click(); else $('#calm').remove(); return true; }
     return false;
   });
 })();

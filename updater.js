@@ -5,12 +5,14 @@
 const REPO = 'kinora-files/focusrevise';
 const PAGE = `https://github.com/${REPO}/releases/latest`;
 
-// true when version a is newer than b ("1.10.0" > "1.9.2").
+// true when version a is newer than b ("1.10.0" > "1.9.2", and the finished "1.15.0" > the test version "1.15.0-beta.2").
 function newer(a, b) {
   const p = v => String(v || '').replace(/^v/, '').split(/[.-]/).slice(0, 3).map(n => parseInt(n, 10) || 0);
   const x = p(a), y = p(b);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
+  const pre = v => String(v || '').split('-')[1] || '', m = pre(a), n = pre(b);
+  if (!m || !n) return !m && !!n;
+  return m.localeCompare(n, 'en', { numeric: true }) > 0;
 }
 
 function setup({ app, send }) {

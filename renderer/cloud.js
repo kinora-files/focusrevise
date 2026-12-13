@@ -106,8 +106,8 @@
       // One copy a day (a server-side copy: nothing uploaded twice), the last 30 kept.
       const snap = `snap-${dev}-${day()}.frb`, snaps = list.filter(f => f.name.startsWith(`snap-${dev}-`));
       const today = snaps.find(f => f.name === snap);
-      if (today) await call('DELETE', `${DRIVE}/${today.id}`);
       await call('POST', `${DRIVE}/${id}/copy?fields=id`, JSON.stringify({ name: snap, parents: ['appDataFolder'], appProperties: meta.appProperties }), { 'Content-Type': 'application/json' });
+      if (today) await call('DELETE', `${DRIVE}/${today.id}`); // only once the new copy is safely there
       for (const f of snaps.filter(f => f.name !== snap).sort((a, b) => b.name.localeCompare(a.name)).slice(29)) await call('DELETE', `${DRIVE}/${f.id}`);
       lastSent = h; dirty = false; C.last = Date.now(); C.list = null; localStorage.setItem('fr-cloud-last', String(C.last));
       return true;
@@ -133,6 +133,7 @@
         await upload({ name: `snap-${dev}-${day()}-before-restore-${Date.now()}.frb`, parents: ['appDataFolder'], appProperties: { dev, name: `${devName} (before restore)`, at: String(Date.now()), kid: now.kid, raw: String(text.length) } }, await pack(text, now.key));
       } catch (e) { if (!confirm(`This device's data could not be backed up first (${e.message}). Replace it anyway?`)) throw new Error('Restore cancelled.'); }
       const parsed = unslim(JSON.parse(data));
+      if (f.snap) Logic.freshen(parsed);
       Object.keys(S).forEach(k => delete S[k]); Object.assign(S, fromSaved(parsed));
       if (save() === false) throw new Error('This device ran out of space for the backup.');
       flushSave(); lastSent = ''; localStorage.removeItem(SEEN);
@@ -179,18 +180,24 @@
   function remember() { const next = {}; for (const [o, deck, k] of items(S)) next[o.id] = `${k}|${itemHash(o, deck)}`; localStorage.setItem(SEEN, JSON.stringify(next)); }
   // Newest of each id; ids deleted after their last change are left out.
   function mergeList(mine = [], theirs = [], gone) {
-    const byId = new Map(mine.map(o => [o.id, o])), out = [];
+    const byId = new Map(mine.map(o => [o.id, o])), other = new Map(theirs.map(o => [o.id, o])), out = [];
     const keep = o => !(gone[o.id] >= (o.u || 0));
-    for (const o of mine) { const t = theirs.find(x => x.id === o.id); out.push(t && (t.u || 0) > (o.u || 0) ? t : o); }
+    for (const o of mine) { const t = other.get(o.id); out.push(t && (t.u || 0) > (o.u || 0) ? t : o); }
     for (const t of theirs) if (!byId.has(t.id)) out.push(t);
     return out.filter(keep);
   }
   function merge(r) {
-    const gone = { ...S.gone };
-    for (const [id, t] of Object.entries(r.gone || {})) if (!(gone[id] >= t)) gone[id] = t;
+    const gone = { ...S.gone }, now = Date.now(), cleared = { ...S.cleared };
+    // A device whose clock is set ahead must not win every time: nothing changed later than now.
+    for (const [o] of items(r)) if (o.u > now) o.u = now;
+    for (const [id, t] of Object.entries(r.gone || {})) if (!(gone[id] >= t)) gone[id] = Math.min(t, now);
     for (const k of Object.keys(r)) {
-      if (['settings', 'gone', 'aiCache', 'dataCache'].includes(k)) continue;
-      const a = S[k], b = r[k];
+      if (['settings', 'gone', 'cleared', 'aiCache', 'dataCache'].includes(k)) continue;
+      let a = S[k], b = r[k];
+      // "Clear my progress" on one device clears the older scores on the other too (they have no ids, so they would come back).
+      const mineC = S.cleared?.[k] || '', theirC = r.cleared?.[k] || '';
+      if (theirC > mineC && Array.isArray(a)) { a = a.filter(x => !(x?.date <= theirC)); cleared[k] = theirC; }
+      else if (mineC > theirC && Array.isArray(b)) b = b.filter(x => !(x?.date <= mineC));
       if (isList(a) || isList(b)) {
         if (a && !Array.isArray(a)) continue;
         if (k === 'decks') {
@@ -206,10 +213,13 @@
       } else if (Array.isArray(b) && (Array.isArray(a) || a == null)) {
         // Lists without ids (scores, logs): add what's new.
         const have = new Set((a || []).map(x => JSON.stringify(x)));
-        S[k] = [...(a || []), ...b.filter(x => !have.has(JSON.stringify(x)))].slice(-5000);
+        const all = [...(a || []), ...b.filter(x => !have.has(JSON.stringify(x)))];
+        // Scores in date order: "your last 3 tries" must be the last 3, whichever device they were on.
+        if (all.every(x => typeof x?.date === 'string')) all.sort((x, y) => x.date.localeCompare(y.date));
+        S[k] = all.slice(-5000);
       } else if (a == null) S[k] = b;
     }
-    S.gone = gone;
+    S.gone = gone; if (Object.keys(cleared).length) S.cleared = cleared;
   }
   async function sync(manual) {
     if (!C.st.signedIn || C.busy) return false;
@@ -220,16 +230,20 @@
       const others = list.filter(f => /^dev-/.test(f.name) && f.appProperties?.dev !== dev && Number(f.appProperties?.at) > (at[f.appProperties?.dev] || 0));
       if (!others.length && stamp()) orig();
       if (others.length) {
-        stamp();
-        const before = slim();
+        // Download everything first, then merge in one go: something the student changes during the download is stamped too.
+        const data = [];
         for (const f of others) {
           const { key } = await keyFor(list, f.appProperties.kid);
-          merge(unslim(JSON.parse(await unpack((await call('GET', `${DRIVE}/${f.id}?alt=media`)).body, key))));
-          at[f.appProperties.dev] = Number(f.appProperties.at); got++;
+          data.push(unslim(JSON.parse(await unpack((await call('GET', `${DRIVE}/${f.id}?alt=media`)).body, key))));
         }
+        stamp();
+        const before = slim();
+        others.forEach((f, i) => { merge(data[i]); at[f.appProperties.dev] = Number(f.appProperties.at); got++; });
         remember();
         localStorage.setItem(AT, JSON.stringify(at));
-        if (slim() !== before) { C.busy = ''; save(); render(); toast('Synced: changes from your other device are here.'); }
+        // Don't redraw over something being typed: it shows the changes the next time the page is drawn.
+        const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+        if (slim() !== before) { C.busy = ''; save(); if (!typing) render(); toast('Synced: changes from your other device are here.'); }
       }
       C.synced = Date.now(); localStorage.setItem('fr-cloud-synced', String(C.synced));
       if (manual && !got) toast('Up to date.');

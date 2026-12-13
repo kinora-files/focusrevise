@@ -21,11 +21,21 @@
 <body>
   <header><span>🃏 FocusRevise</span><span id="n"></span></header>
   <nav><button id="tc" class="on">🃏 Cards</button><button id="tt">✅ Today and timer</button></nav>
+  <p id="w" hidden style="margin:0;padding:10px 16px;background:#F6D9B8">⚠️ Some answers have not reached your PC yet. Keep this page open and check that FocusRevise is open on the PC.</p>
   <main id="m"><p>Loading…</p></main>
   <script>
     const t = new URLSearchParams(location.search).get('t');
     const m = document.getElementById('m'), n = document.getElementById('n');
     let cards = [], i = 0, flipped = false;
+    // Answers that didn't reach the PC (Wi-Fi gap) are kept and sent again, in order.
+    const unsent = []; let sending = false;
+    async function sendAll() {
+      if (sending) return;
+      sending = true;
+      try { while (unsent.length) { const r = await fetch('/grade?t=' + encodeURIComponent(t), { method: 'POST', body: JSON.stringify(unsent[0]) }); if (!r.ok && r.status !== 400) throw 0; unsent.shift(); } } catch { /* tried again below */ }
+      sending = false; document.getElementById('w').hidden = !unsent.length;
+    }
+    setInterval(() => { if (unsent.length) sendAll(); }, 3000);
     const plain = s => String(s).replace(/\\\(|\\\)|\\\[|\\\]/g, '').replace(/\{\{(?:c\d+::)?(.*?)(?:::.*?)?\}\}/g, '$1');
     const gap = s => String(s).replace(/\{\{(?:c\d+::)?(.*?)(?:::(.*?))?\}\}/g, (_, a, h) => h ? '[' + h + ']' : '_____');
     function draw() {
@@ -43,7 +53,7 @@
       if (!flipped) { const b = document.createElement('button'); b.textContent = 'Show answer'; b.onclick = () => { flipped = true; draw(); }; row.append(b); }
       else [['again', "Didn't know", 'bad'], ['hard', 'Hard', 'warn'], ['good', 'Knew it', 'good']].forEach(([g, label, cls]) => {
         const b = document.createElement('button'); b.textContent = label; b.className = cls;
-        b.onclick = () => { fetch('/grade?t=' + encodeURIComponent(t), { method: 'POST', body: JSON.stringify({ id: c.id, grade: g }) }).catch(() => {}); if (g === 'again') cards.push(c); i++; flipped = false; draw(); };
+        b.onclick = () => { unsent.push({ id: c.id, grade: g }); sendAll(); if (g === 'again') cards.push(c); i++; flipped = false; draw(); };
         row.append(b);
       });
       m.append(row);

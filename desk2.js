@@ -6,7 +6,7 @@
 const { app, ipcMain, Notification, nativeImage, dialog } = require('electron');
 const { spawn } = require('child_process');
 const http = require('http');
-const os = require('os');
+const { lanIps } = require('./desk');
 const crypto = require('crypto');
 const fs = require('fs');
 
@@ -42,15 +42,17 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
     if (watcher || process.platform !== 'win32') return !!watcher;
     try {
       // -EncodedCommand: a script sent on stdin never starts (PowerShell waits on the here-string).
-      watcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(PS, 'utf16le').toString('base64')], { windowsHide: true });
+      const me = watcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(PS, 'utf16le').toString('base64')], { windowsHide: true });
       let rest = '';
       watcher.stdout.on('data', d => {
         const lines = (rest + d).split(/\r?\n/); rest = lines.pop();
         const last = lines.filter(Boolean).pop();
         if (last) { const i = last.indexOf('|'); send('focus:app', { app: last.slice(0, i), title: last.slice(i + 1).slice(0, 200) }); }
       });
-      watcher.on('exit', () => { watcher = null; });
-      watcher.on('error', e => { log('watch:', e.message); watcher = null; });
+      // An old one that was stopped must not clear the new one, which would then run for ever.
+      const gone = () => { if (watcher === me) watcher = null; };
+      watcher.on('exit', gone);
+      watcher.on('error', e => { log('watch:', e.message); gone(); });
     } catch (e) { log('watch:', e.message); watcher = null; }
     return !!watcher;
   }
@@ -58,13 +60,14 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
   app.on('will-quit', () => watch(false));
 
   // ---------- Notifications with buttons ----------
+  const shown = []; // kept so Windows can still report a click later (Electron drops notifications nothing points to)
   ipcMain.handle('focus:notify', (_e, title, body, buttons) => {
     if (!Notification.isSupported()) return false;
     const list = (Array.isArray(buttons) ? buttons : []).slice(0, 3).map(b => ({ type: 'button', text: String(b.text).slice(0, 40), id: String(b.id) }));
     const n = new Notification({ title: String(title).slice(0, 80), body: String(body || '').slice(0, 200), actions: list.map(({ type, text }) => ({ type, text })) });
     n.on('action', e => { const i = e?.actionIndex ?? e; send('focus:notifyAction', list[i]?.id || ''); });
     n.on('click', () => { const w = mainWindow(); if (w) { w.show(); w.focus(); } send('focus:notifyAction', 'open'); });
-    n.show();
+    n.show(); shown.push(n); if (shown.length > 10) shown.shift();
     return true;
   });
 
@@ -95,12 +98,11 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
   // ---------- Same-Wi-Fi sharing between two PCs ----------
   // Copy data: this PC serves one copy of the saved data, once, to whoever has the 6-digit code; then it stops.
   // Study together: both PCs show one shared timer and what each person is working on.
-  const lan = { server: null, code: '', kind: '', payload: null, peers: new Map() };
-  const lanIp = () => Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal && !/^169\.254/.test(i.address))?.address;
-  const stop = () => { lan.server?.close(); lan.server = null; lan.code = ''; lan.payload = null; lan.peers.clear(); };
+  const lan = { server: null, code: '', kind: '', payload: null, peers: new Map(), wrong: 0 };
+  const stop = () => { lan.server?.close(); lan.server?.closeAllConnections(); lan.server = null; lan.wrong = 0; lan.code = ''; lan.payload = null; lan.peers.clear(); };
   ipcMain.handle('lan:share', async (_e, kind, payload) => {
     stop();
-    const ip = lanIp();
+    const ip = lanIps()[0];
     if (!ip) return { ok: false, error: 'This PC is not on a Wi-Fi or wired network.' };
     lan.kind = kind === 'together' ? 'together' : 'copy';
     lan.code = String(crypto.randomInt(100000, 1000000));
@@ -108,21 +110,29 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
     lan.server = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://x');
       const head = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' };
-      if (u.searchParams.get('c') !== lan.code) { res.writeHead(403, head); res.end('{}'); return; }
+      if (u.searchParams.get('c') !== lan.code) {
+        res.writeHead(403, head); res.end('{}');
+        // 6 digits can be guessed by a program on the same Wi-Fi: 20 wrong tries and the sharing stops.
+        if (++lan.wrong >= 20) { log('lan: too many wrong codes'); send('lan:peer', { stopped: true }); setTimeout(stop, 200); }
+        return;
+      }
       if (lan.kind === 'copy' && u.pathname === '/data') {
+        const used = lan.code; lan.code = crypto.randomBytes(16).toString('hex'); // the code works once
+        res.on('finish', () => { send('lan:peer', { done: true }); setTimeout(stop, 2000); });
+        res.on('close', () => { if (!res.writableFinished) lan.code = used; }); // the Wi-Fi dropped half way: let them try again
         res.writeHead(200, head); res.end(JSON.stringify(lan.payload));
-        lan.code = crypto.randomBytes(16).toString('hex'); // the code works once
-        send('lan:peer', { done: true }); setTimeout(stop, 500); return;
+        return;
       }
       if (lan.kind === 'together' && u.pathname === '/room') {
         let body = '';
-        req.on('data', c => { body += c; if (body.length > 4000) req.destroy(); });
+        req.setEncoding('utf8').on('data', c => { body += c; if (body.length > 4000) req.destroy(); });
         req.on('end', () => {
           try {
             const me = JSON.parse(body || '{}');
+            lan.peers.forEach((p, k) => { if (Date.now() - p.t > 30000) lan.peers.delete(k); }); // gone home
             if (me.name) { lan.peers.set(String(me.name).slice(0, 30), { name: String(me.name).slice(0, 30), doing: String(me.doing || '').slice(0, 80), t: Date.now() }); send('lan:peer', { peers: [...lan.peers.values()] }); }
           } catch { /* ignore bad body */ }
-          res.writeHead(200, head); res.end(JSON.stringify({ host: lan.payload, peers: [...lan.peers.values()].filter(p => Date.now() - p.t < 30000) }));
+          res.writeHead(200, head); res.end(JSON.stringify({ host: lan.payload, peers: [...lan.peers.values()] }));
         });
         return;
       }
@@ -154,8 +164,7 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
   ipcMain.handle('file:save', async (_e, name, text) => {
     const r = await dialog.showSaveDialog(mainWindow(), { defaultPath: String(name || 'file.txt').replace(/[\\/:*?"<>|]/g, '-') });
     if (r.canceled || !r.filePath) return false;
-    fs.writeFileSync(r.filePath, String(text));
-    return true;
+    try { fs.writeFileSync(r.filePath, String(text)); return true; } catch (e) { log('file save:', e.message); dialog.showErrorBox('Could not save the file', 'It may be open in another app, or the folder is read-only. Try another place.'); return false; }
   });
 
   return { fromArgs };

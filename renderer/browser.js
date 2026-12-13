@@ -23,9 +23,9 @@
   const when = c => { if (c.susp) return 'suspended'; if (!c.due) return 'new'; const n = Math.round((c.due - Logic.today()) / Logic.DAY); return n <= 0 ? 'due' : `in ${n}d`; };
 
   views.cardbrowse = () => {
-    const list = shown(), tags = [...new Set(all().flatMap(x => x.c.tags || []))].sort();
-    B.sel.forEach(id => { if (!all().some(x => x.c.id === id)) B.sel.delete(id); });
-    const n = B.sel.size, allTicked = list.length && list.slice(0, B.limit).every(x => B.sel.has(x.c.id));
+    const every = all(), ids = new Set(every.map(x => x.c.id)), list = shown(), tags = [...new Set(every.flatMap(x => x.c.tags || []))].sort();
+    B.sel.forEach(id => { if (!ids.has(id)) B.sel.delete(id); });
+    const n = B.sel.size, hidden = n - list.slice(0, B.limit).filter(x => B.sel.has(x.c.id)).length, allTicked = list.length && list.slice(0, B.limit).every(x => B.sel.has(x.c.id));
     return `<h1>🔎 Browse and organise cards</h1>
       <p class="lead">Every card in every deck. Search, tick cards, then move, tag, suspend or delete them in one go.</p>
       <div class="row"><button class="btn ghost small" data-act="go" data-view="cards">← Back to decks</button></div>
@@ -34,7 +34,7 @@
         <p class="muted" style="margin:0">Filters: <button class="link" data-act="cb-add" data-t="is:due">is:due</button> · <button class="link" data-act="cb-add" data-t="is:new">is:new</button> ·
           <button class="link" data-act="cb-add" data-t="is:tricky">is:tricky</button> · <button class="link" data-act="cb-add" data-t="is:suspended">is:suspended</button>
           ${tags.length ? ` · Tags: ${tags.map(t => `<button class="link" data-act="cb-add" data-t="tag:${esc(t)}">#${esc(t)}</button>`).join(' ')}` : ''} · Put - in front for "not", e.g. -is:suspended</p></div>
-      ${n ? `<div class="card row good-box" style="position:sticky;top:0;z-index:5"><b>${n} ticked</b>
+      ${n ? `<div class="card row good-box" style="position:sticky;top:0;z-index:5"><b>${n} ticked${hidden ? ` <span class="bad-text">(${hidden} not shown below)</span>` : ''}</b>
         <select id="cb-to" style="width:auto" aria-label="Move to deck">${opts(S.decks.map(d => [d.id, (d.group ? d.group + ' › ' : '') + d.name]), S.decks[0]?.id)}</select><button class="btn small" data-act="cb-move">Move</button>
         <input id="cb-tag" placeholder="tag" style="width:110px" aria-label="Tag"><button class="btn ghost small" data-act="cb-tag" data-add="1">+ Tag</button><button class="btn ghost small" data-act="cb-tag">− Tag</button>
         <button class="btn ghost small" data-act="cb-susp" data-v="1">Suspend</button><button class="btn ghost small" data-act="cb-susp">Unsuspend</button>
@@ -47,7 +47,6 @@
             <button class="btn ghost small" data-act="card-edit" data-deck="${esc(d.id)}" data-id="${esc(c.id)}" aria-label="Edit">✎</button></div>`).join('') || '<p class="muted">No cards match.</p>'}
         ${list.length > B.limit ? `<button class="btn ghost" data-act="cb-more">Show more (${list.length - B.limit} hidden)</button>` : ''}</div>`;
   };
-  // The "Browse all cards" button sits in the Flashcards page summary card (app.js).
 
   const ticked = () => all().filter(x => B.sel.has(x.c.id));
   const done = msg => { save(); render(); toast(msg); };
@@ -68,7 +67,7 @@
     'cb-susp': el => { ticked().forEach(({ c }) => { if (el.dataset.v) c.susp = true; else delete c.susp; }); done(el.dataset.v ? 'Suspended: they won\'t come up until you unsuspend them.' : 'Unsuspended.'); },
     'cb-reset': () => {
       if (!confirm(`Forget ${B.sel.size} card(s)? Their review history is cleared and they come back as new cards.`)) return;
-      ticked().forEach(({ c }) => { ['due', 'lapses', 's', 'd', 'last'].forEach(k => delete c[k]); c.box = 1; });
+      ticked().forEach(({ c }) => { ['due', 'lapses', 's', 'd', 'last', 'fg', 'rn', 'hist', 'retries', 'lastSeen'].forEach(k => delete c[k]); c.box = 1; });
       done('They are new cards again.');
     },
     'cb-del': () => {

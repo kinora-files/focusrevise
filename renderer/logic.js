@@ -2,7 +2,50 @@
 (function (root) {
   const DAY = 86400000;
   const today = () => new Date(new Date().toDateString()).getTime();
-  const daysUntil = dateStr => Math.ceil((new Date(dateStr).getTime() - today()) / DAY);
+  // Noon local time: "2026-06-01" on its own is read as UTC, which is the wrong day for part of the year in British Summer Time.
+  const daysUntil = dateStr => Math.round((new Date(`${String(dateStr).slice(0, 10)}T12:00`).getTime() - today()) / DAY - 0.5);
+  const inDays = n => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
+  // A fair shuffle (sorting by a random number favours some orders).
+  function shuffle(list, rnd = Math.random) {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  // A backup the student chose to go back to: everything in it counts as changed now, and nothing as deleted.
+  // Otherwise the next sync would see newer copies on the other device and undo the restore.
+  function freshen(s, now = Date.now()) {
+    for (const v of Object.values(s)) if (Array.isArray(v)) v.forEach(o => { if (o && typeof o === 'object' && o.id) { o.u = now; if (Array.isArray(o.cards)) o.cards.forEach(c => { c.u = now; }); } });
+    s.gone = {};
+    return s;
+  }
+
+  // ---------- AI replies ----------
+  // AI replies often write LaTeX with single backslashes inside JSON strings. Some break JSON.parse (\( \sqrt \pi),
+  // others silently become control characters (\frac = form feed + "rac", \times = tab + "imes"). Double those backslashes.
+  // Real JSON escapes are kept: \" \\ \/ \u plus 4 hex digits, \n unless a TeX word follows, \t \f \b \r unless 2+ letters follow.
+  function fixTexEscapes(s) {
+    return s.replace(/\\(?:(\\|"|\/|u[0-9a-fA-F]{4}|n(?!(?:eq|eg|u|abla|ot|ewline)\b)|[tfbr](?![a-zA-Z]{2}))|([\s\S]))/g,
+      (m, ok, bad) => (ok !== undefined ? m : '\\\\' + bad));
+  }
+  // Pull the JSON object out of a model reply (handles ```json fences and chatter). Used on the PC (ai.js) and the phone (web-api.js).
+  function extractJson(text) {
+    if (typeof text !== 'string' || !text.trim()) throw new Error('The AI gave an empty answer. Try again.');
+    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    // A reply that is already JSON may hold ``` inside an answer: then the fence is not the wrapping.
+    const tries = !fenced ? [text] : /^\s*[{[]/.test(text) ? [text, fenced[1]] : [fenced[1], text];
+    let last;
+    for (const body of tries) {
+      try {
+        // Smaller models sometimes send the bare list of questions without the {"questions": ...} around it.
+        if (/^\s*\[\s*\{[\s\S]*"question"[\s\S]*\]\s*$/.test(body)) return { questions: JSON.parse(fixTexEscapes(body)) };
+        const start = body.indexOf('{'), end = body.lastIndexOf('}');
+        if (start === -1 || end <= start) throw new Error('The AI did not return the expected format. Try again.');
+        return JSON.parse(fixTexEscapes(body.slice(start, end + 1)));
+      } catch (e) { last ||= e; }
+    }
+    throw last;
+  }
 
   // Leitner spaced repetition: box 1..5, wait this many days before showing again.
   const INTERVALS = [0, 0, 1, 3, 7, 21];
@@ -48,7 +91,8 @@
     return { day: now, ids, done: [] };
   }
   // Suspended cards (card browser) never come up for review.
-  const isDue = (card, now = today()) => !card.susp && (!card.due || card.due <= now);
+  // 2 hours of slack: when the clocks go forward, "in 3 days" lands at 1am instead of midnight and the card came a day late.
+  const isDue = (card, now = today()) => !card.susp && (!card.due || card.due <= now + DAY / 12);
 
   const LEVEL_NAMES = { gcse: 'GCSE', alevel: 'A-level', igcse: 'IGCSE' };
 
@@ -198,23 +242,18 @@ Reply with ONLY JSON: {"steps": [string] (3-8 steps)}` },
       { role: 'system', content: 'You transcribe handwritten exam answers exactly, word for word. Never correct spelling, grammar or science. Never add or improve anything. Keep line breaks. Write [?] for any word you cannot read. Never guess or invent words: if the photo is too blurry, dark or small to read most of it, set "readable" to false and leave "transcription" empty.' },
       { role: 'user', content: 'Transcribe the student answer in the photo(s). Reply with ONLY JSON: {"readable": boolean, "transcription": string, "unclear": ["words or lines you could not read"]}' },
     ],
-    // Bulk marking: many numbered questions, answers and one mark scheme in one go; the AI matches them up by question number.
-    bulkMark: ({ subject, level, board, questions, answers, scheme, photos }) => {
-      const L = LEVEL_NAMES[level] || level;
-      return [
-        { role: 'system', content: `You are a strict, fair, senior ${board} ${L} ${subject} examiner marking a whole set of questions at once.
-1. Match each question, the student's answer and the mark scheme by question number (e.g. 1, 2a, 3(b)(i), Q4). Numbers may be written next to answers in any style. Mark every question the student answered or that is in the question list; an unanswered question scores 0.
-2. Find each question's marks from "[4 marks]", "(4)" or the mark scheme's "(1)"s. Each mark-scheme mark is one point. Alternatives the scheme also credits are not extra marks.
-3. Mark ONLY what is written. Never assume what the student meant. Apply the mark scheme strictly, including its examiner notes (e.g. "differences must be explicit": describing each side separately earns nothing for that mark). Contradicting the scheme earns nothing. When unsure, choose the LOWER mark. Length never earns marks on its own.
-4. Ignore spelling and grammar unless the meaning is unclear. Read handwriting in photos carefully.
-5. If a question has no mark scheme, mark to the usual ${board} standard and set "estimated": true. ${STYLE}` },
-        { role: 'user', content: `${photos ? `Photos are attached, each labelled as questions, answers or mark scheme.\n` : ''}Questions:\n"""${questions || '(see photos, or work them out from the mark scheme)'}"""\n\nStudent's answers:\n"""${answers || '(see photos)'}"""\n\nMark scheme:\n"""${scheme || '(see photos, or none supplied)'}"""
+    // Bulk marking, step 1: only sort the set into separate questions. Each one is then marked with the same `mark` prompt as a single answer.
+    bulkSplit: ({ questions, answers, scheme }) => [
+      { role: 'system', content: `You sort a student's set of exam questions, answers and mark scheme into separate questions. You do NOT mark, judge or comment.
+1. Match the question, the student's answer and the mark scheme entry by question number (e.g. 1, 2a, 3(b)(i), Q4). Numbers may be written in any style. Keep question parts that have their own marks separate.
+2. Copy word for word. Never correct, shorten, complete or improve the student's answer, not even spelling or science. Write [?] for a word you cannot read in a photo.
+3. Never use the mark scheme to fill in an answer. If the student did not answer a question, leave "answer" empty.
+4. Copy the whole mark scheme entry for each question: every "(1)", level descriptor, "allow"/"accept" line and examiner note.` },
+      { role: 'user', content: `Any photos attached are labelled as questions, answers or mark scheme.\nQuestions:\n"""${questions || '(see photos, or work them out from the mark scheme)'}"""\n\nStudent's answers:\n"""${answers || '(see photos)'}"""\n\nMark scheme:\n"""${scheme || '(see photos, or none supplied)'}"""
 
-Reply with ONLY JSON, questions in order:
-{"questions": [{"n": "question number", "question": "the question, shortened", "marks": number available, "awarded": number, "got": ["each mark earned, quoting the answer"], "missed": ["each mark missed or wrong, short and specific"], "estimated": boolean}],
- "feedback": "one short encouraging sentence about the whole set, plus the one thing to fix first"}` },
-      ];
-    },
+Reply with ONLY one JSON object (it starts with {"questions":), questions in order:
+{"questions": [{"n": "question number", "question": "the full question, without its number", "marks": number of marks available, from "[4 marks]", "(4)" or the mark scheme (0 if it is not shown anywhere), "case": "any case study, extract, data or figure this question needs (describe a figure in words), or empty", "scheme": "this question's mark scheme entry, or empty", "answer": "the student's answer, word for word, or empty", "drawn": true only if a photo shows a diagram, graph or working drawn for this answer}]}` },
+    ],
     mark: ({ subject, level, board, question, marks, type, bands, markScheme, caseStudy, hasCaseImages, hasSchemeImages, hasAnswerImages, hasDiagramImages, answer }) => {
       const L = LEVEL_NAMES[level] || level;
       const levelsTxt = bands.map((b, i) => `Level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ');
@@ -364,23 +403,23 @@ Reply with ONLY JSON:
   }
 
   // Work out the final mark from the AI's judgement. Point marks are summed; levels use the bands.
-  // Bulk marking reply: keep sane rows only; awarded is a whole number from 0 to the marks available.
-  function cleanBulk(r) {
-    const num = x => (Number.isFinite(Number(x)) ? Number(x) : 0), list = x => (Array.isArray(x) ? x.map(String).filter(Boolean).slice(0, 10) : []);
-    const qs = (Array.isArray(r?.questions) ? r.questions : []).filter(q => q && typeof q === 'object').slice(0, 60).map((q, i) => {
-      const marks = Math.max(0, Math.round(num(q.marks)));
-      return { n: String(q.n ?? i + 1).slice(0, 20), question: String(q.question || '').slice(0, 300), marks, awarded: Math.max(0, Math.min(marks, Math.round(num(q.awarded)))),
-        got: list(q.got), missed: list(q.missed), estimated: !!q.estimated };
-    });
-    return { questions: qs, awarded: qs.reduce((n, q) => n + q.awarded, 0), max: qs.reduce((n, q) => n + q.marks, 0), feedback: String(r?.feedback || '') };
+  // Bulk marking, step 1 reply: one tidy row per question.
+  function cleanSplit(r) {
+    const txt = x => (x == null || typeof x === 'object' ? '' : String(x).trim());
+    return (Array.isArray(r?.questions) ? r.questions : []).filter(q => q && typeof q === 'object').slice(0, 60).map((q, i) => ({
+      n: (txt(q.n) || String(i + 1)).replace(/^q(uestion)?\s*/i, '').slice(0, 20), question: txt(q.question), marks: Math.min(40, Math.max(0, Math.round(Number(q.marks) || 0))),
+      caseStudy: txt(q.case), scheme: txt(q.scheme), answer: txt(q.answer), drawn: yes(q.drawn) }));
   }
+  // Some models write true and false as text: "false" must not count as a mark.
+  const yes = v => v === true || /^(true|yes|1)$/i.test(String(v).trim());
   function cleanMark(r, max, bands) {
     const m = Number(max) || 0;
     let awarded;
-    if (r.type === 'levels' && bands) awarded = bandMark(bands, r.level, r.within);
-    else if (Array.isArray(r.points) && r.points.length) awarded = r.points.reduce((n, p) => n + (p.awarded ? Math.max(0, Number(p.marks) || 0) : 0), 0);
+    const points = Array.isArray(r.points) ? r.points.filter(p => p && typeof p === 'object').map(p => ({ ...p, awarded: yes(p.awarded) })) : r.points;
+    if (r.type === 'levels' && bands && r.level != null) awarded = bandMark(bands, r.level, r.within);
+    else if (Array.isArray(points) && points.length) awarded = points.reduce((n, p) => n + (p.awarded ? Math.max(0, Number(p.marks) || 0) : 0), 0);
     else awarded = Number(r.awarded) || 0;
-    return { ...r, awarded: Math.max(0, Math.min(awarded, m || Infinity)), max: m };
+    return { ...r, ...(points ? { points } : {}), awarded: Math.round(Math.max(0, Math.min(awarded, m || Infinity))), max: m };
   }
 
   // The 7 dates (YYYY-MM-DD, local time) of the Monday-to-Sunday week containing `date`, shifted by `offset` weeks.
@@ -512,7 +551,7 @@ Reply with ONLY JSON:
   // appear in the explanation. Replies that correct themselves mid-way ("Wait! ... let us fix") are dropped too.
   const numsIn = t => (String(t).replace(/\\[a-zA-Z]+/g, ' ').match(/\d[\d,]*(?:\.\d+)?/g) || []).map(n => Math.abs(Number(n.replace(/,/g, ''))));
   function workingAgrees(options, answer, why) {
-    if (/\b(wait|let us fix|let me (re-?)?check|let us re-?(check|verify))\b/i.test(why)) return false;
+    if (/\bwait\s*(?:[,!:…]|\.\.)|\b(let us fix|let me (re-?)?check|let us re-?(check|verify))\b/i.test(why)) return false;
     if (!why || !options.every(o => numsIn(o).length)) return true; // not a number question: nothing to check
     const w = numsIn(why);
     return numsIn(options[answer]).some(n => w.includes(n));
@@ -521,7 +560,8 @@ Reply with ONLY JSON:
     const txt = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
     return (Array.isArray(list) ? list : []).map(q => {
       const options = Array.isArray(q?.options) ? q.options.map(o => txt(String(o ?? ''), 200)) : [];
-      const answer = Number(q?.answer);
+      // 0-3, or a letter as some models answer. No answer at all must not count as 0 (= A).
+      const ans = String(q?.answer ?? '').trim(), answer = /^[a-d]$/i.test(ans) ? 'abcd'.indexOf(ans.toLowerCase()) : ans ? Number(ans) : NaN;
       if (!txt(q?.question, 600) || options.length !== 4 || options.some(o => !o) || new Set(options).size !== 4) return null;
       if (!Number.isInteger(answer) || answer < 0 || answer > 3) return null;
       if (!workingAgrees(options, answer, txt(q.explanation || q.why, 800))) return null;
@@ -535,7 +575,7 @@ Reply with ONLY JSON:
   }
   // Shuffle the options so the right answer is not always in the same place; keeps track of it.
   function shuffleOptions(q, rnd = Math.random) {
-    const order = [0, 1, 2, 3].sort(() => rnd() - 0.5);
+    const order = shuffle([0, 1, 2, 3], rnd);
     return { ...q, options: order.map(i => q.options[i]), answer: order.indexOf(q.answer) };
   }
 
@@ -550,7 +590,7 @@ Reply with ONLY JSON:
   // Questions the student hasn't seen yet come first (shuffled), then the seen ones.
   function unseenFirst(list, seen) {
     const s = new Set(seen || []);
-    return [...list].sort(() => Math.random() - 0.5).sort((a, b) => s.has(a.id) - s.has(b.id));
+    return shuffle(list).sort((a, b) => s.has(a.id) - s.has(b.id));
   }
 
   // ---------- Estimated grades ----------
@@ -560,7 +600,8 @@ Reply with ONLY JSON:
     alevel: [[80, 'A*'], [70, 'A'], [60, 'B'], [50, 'C'], [40, 'D'], [30, 'E']],
   };
   function grade(pct, level) {
-    const g = GRADES[level === 'alevel' ? 'alevel' : 'gcse'].find(([min]) => Number(pct) >= min);
+    // Rounded, as the percentage is shown: 79.6% is shown as 80%, so it gets the grade for 80%.
+    const g = GRADES[level === 'alevel' ? 'alevel' : 'gcse'].find(([min]) => Math.round(Number(pct)) >= min);
     return g ? g[1] : 'U';
   }
 
@@ -627,7 +668,7 @@ Reply with ONLY JSON:
     const plan = [
       ...weak.map(w => `Practise "${w.topic}" (${w.subject}, ${w.avg}%): explain it, then 3 questions`),
       ...red.filter(t => !weak.some(w => w.topic.toLowerCase() === t.topic.toLowerCase())).slice(0, Math.max(0, 3 - weak.length)).map(t => `Start on "${t.topic}" (${t.subject}): it is red in your checklist`),
-      exam ? `${exam.subject} exam in ${Math.round((new Date(exam.date + 'T12:00') - new Date(todayISO + 'T12:00')) / DAY)} days: do one timed mock exam` : '',
+      exam && exam.date > todayISO ? `${exam.subject} exam ${inDays(Math.round((new Date(exam.date + 'T12:00') - new Date(todayISO + 'T12:00')) / DAY))}: do one timed mock exam` : '',
       'Review your due flashcards on 4 different days',
     ].filter(Boolean);
     return {
@@ -658,7 +699,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, cleanBulk, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, cleanSplit, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

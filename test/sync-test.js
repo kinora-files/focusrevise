@@ -36,6 +36,7 @@ function device(name, mobile, data) {
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
     document: { addEventListener: () => {}, hidden: false, querySelector: () => null },
     location: { reload: () => {} },
+    Logic: require('../renderer/logic.js'), confirm: () => true,
     Logic2: { chunkPages: p => p.map(t => ({ t })) },
   };
   ctx.window = { api: { google: { status: async () => ({ ready: true, signedIn: true, email: 'test' }), signIn: async () => ({ ok: true }), signOut: async () => true, http } }, FR_MOBILE: mobile ? {} : undefined };
@@ -80,5 +81,31 @@ const cards = d => [...d.state.decks.flatMap(x => x.cards.map(c => `${x.name}/${
   assert.strictEqual(phone.state.decks[0].cards[0].back, phone.state.decks[0].cards[0].back);
   assert.strictEqual(pc.state.decks[0].name, 'Biology'); assert.strictEqual(phone.state.decks[0].name, 'Biology', 'rename travels');
   assert.strictEqual(pc.state.decks[0].cards.find(c => c.id === 'c1').back, phone.state.decks[0].cards.find(c => c.id === 'c1').back, 'conflict settles the same on both');
+
+  // Going back to an older daily copy stays: the next sync must not undo it, and the other device follows.
+  const all = async () => { for (const d of [pc, phone, pc, phone]) { await d.sync(); await tick(); } };
+  const snap = [...files.entries()].find(([, f]) => f.meta.name.startsWith('snap-') && f.meta.appProperties.name === 'Windows PC');
+  files.set('old', { ...snap[1], meta: { ...snap[1].meta, name: snap[1].meta.name.replace(/\d{4}-\d\d-\d\d/, '2020-01-01') } });
+  pc.state.decks[0].cards.find(c => c.id === 'c1').back = 'a mistake'; pc.state.decks[0].cards = pc.state.decks[0].cards.filter(c => c.id !== 'c3');
+  await tick(); await all();
+  assert.strictEqual(phone.state.decks[0].cards.length, 1);
+  pc.ctx.actions['cloud-list'](); await new Promise(r => setTimeout(r, 50));
+  pc.ctx.actions['cloud-restore']({ dataset: { id: 'old' } }); await new Promise(r => setTimeout(r, 200));
+  // The app reloads the page here: start the PC again from its saved state.
+  const pc2 = device('pc', false, JSON.parse(JSON.stringify(pc.state))); await tick();
+  for (const d of [pc2, phone, pc2, phone]) { await d.sync(); await tick(); }
+  for (const d of [pc2, phone]) {
+    assert.strictEqual(d.state.decks[0].cards.length, 2, `${d.name}: the deleted card is back`);
+    assert.notStrictEqual(d.state.decks[0].cards.find(c => c.id === 'c1').back, 'a mistake', `${d.name}: the old answer is back`);
+  }
+
+  // Cleared scores stay cleared on both; new ones still travel.
+  pc2.state.results.push({ date: '2026-01-01', subject: 'Bio', topic: 'Cells', pct: 10 });
+  for (const d of [pc2, phone]) { await d.sync(); await tick(); }
+  assert.strictEqual(phone.state.results.length, 1);
+  pc2.state.results = []; pc2.state.cleared = { results: '2026-01-02' };
+  phone.state.results.push({ date: '2026-01-03', subject: 'Bio', topic: 'DNA', pct: 90 });
+  for (const d of [pc2, phone, pc2, phone]) { await d.sync(); await tick(); }
+  for (const d of [pc2, phone]) assert.deepStrictEqual([...d.state.results.map(r => r.topic)], ['DNA'], `${d.name}: old scores stay cleared`);
   console.log('sync test passed');
 })().catch(e => { console.error(e); process.exit(1); });

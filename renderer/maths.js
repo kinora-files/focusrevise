@@ -9,7 +9,7 @@
   S.diagrams ||= [];
   const L3 = window.Logic3;
   const math = async (op, args) => { const r = await M(op, args); if (!r.ok) throw new Error(r.error || 'The maths checker failed.'); return r.data; };
-  const shuffle = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+
 
   const ui = { tab: 'practice', kind: 'quadratic', lvl: S.settings.level === 'alevel' ? 'alevel' : 'all', q: null, result: '', fn: 'x^2', a: 1, b: 1, c: 0, d: 0, gg: false, der: 0, order: [], pool: [], derDone: '' };
   // Topics by level; A-level ones are tagged with their Edexcel Pure chapter (Logic2.PURE has the titles).
@@ -87,7 +87,7 @@
   }
   function deriveView() {
     const D = window.DERIVATIONS, d = D[ui.der];
-    if (!ui.pool.length && !ui.order.length) ui.pool = shuffle(d[2].map((_, i) => i));
+    if (!ui.pool.length && !ui.order.length) ui.pool = Logic.shuffle(d[2].map((_, i) => i));
     const step = i => `<span class="math-step">${d[2][i]}</span>`;
     return `<div class="card stack"><div class="row"><label>Derivation <select data-act-change="ml" name="der" style="width:auto">${opts(D.map((x, i) => [i, `${x[0]}: ${x[1]}`]), ui.der)}</select></label>
         <button class="btn ghost small" data-act="ml-der-reset">Start again</button></div>
@@ -97,8 +97,7 @@
       <div>${ui.derDone}</div></div>`;
   }
 
-  async function checkAnswer(ans) {
-    const q = ui.q;
+  async function checkAnswer(q, ans) {
     let ok = L3.quickCheck(q, ans);
     if (ok === null) {
       const a = L3.toSympy(ans);
@@ -112,13 +111,18 @@
     e.preventDefault(); e.stopImmediatePropagation();
     const ans = new FormData(e.target).get('ans').trim(), out = $('#ml-result'), btn = e.target.querySelector('button');
     if (!ans) return;
+    const q = ui.q;
     btn.disabled = true; out.innerHTML = '<span class="spinner"></span>Checking… (the first check takes a few seconds)';
     try {
-      const { ok, note } = await checkAnswer(ans);
-      S.mathStats.tried++; if (ok) S.mathStats.right++; save();
+      const { ok, note } = await checkAnswer(q, ans);
+      if (ui.q !== q) return; // a new question was opened meanwhile
+      // Each question counts once, and not after the answer was shown.
+      if (!q.tried) { q.tried = true; S.mathStats.tried++; }
+      if (ok && !q.right && !q.seen) { q.right = true; S.mathStats.right++; }
+      save();
       ui.result = ok ? `<div class="good-box">✅ Correct! ${note || ''} <button class="btn small" data-act="ml-new">Next question</button></div>`
         : `<div class="warn-box">❌ Not quite. Try again, or <button class="link" data-act="ml-reveal">show the answer</button>.</div>`;
-    } catch (err) { ui.result = `<div class="warn-box">Couldn't read that answer (${esc(err.message)}). Check the brackets and use ^ for powers.</div>`; }
+    } catch (err) { if (ui.q !== q) return; ui.result = `<div class="warn-box">Couldn't read that answer (${esc(err.message)}). Check the brackets and use ^ for powers.</div>`; }
     btn.disabled = false; out.innerHTML = ui.result; renderMath(out);
     if (ui.result.includes('ml-new')) out.querySelector('[data-act=ml-new]')?.focus();
   }, true);
@@ -126,7 +130,7 @@
   Object.assign(actions, {
     'ml-tab': el => { ui.tab = el.dataset.k; render(); },
     'ml-new': () => { newQ(); render(); $('#ml-form input')?.focus(); },
-    'ml-reveal': () => { ui.result = `<div class="card">Answer: ${ui.q.show}</div>`; render(); },
+    'ml-reveal': () => { ui.q.seen = true; ui.result = `<div class="card">Answer: ${ui.q.show}</div>`; render(); },
     'ml-reset': () => { Object.assign(ui, { a: 1, b: 1, c: 0, d: 0 }); render(); },
     'ml-gg': () => { ui.gg = true; render(); },
     'ml-steps': async el => {
@@ -254,9 +258,9 @@
     }).join('');
     return `<div class="card stack"><div class="row"><b class="grow">🖼️ ${esc(d.name)}</b>
         <button class="btn ${dg.mode === 'edit' ? '' : 'ghost'} small" data-act="dg-mode" data-m="edit">Edit labels</button><button class="btn ${dg.mode === 'study' ? '' : 'ghost'} small" data-act="dg-mode" data-m="study">Test me</button>
-        <button class="btn ghost small" data-act="dg-close">Close</button></div>
+        ${dg.mode === 'edit' ? '<button class="btn ghost small" data-act="dg-del">Delete diagram</button>' : ''}<button class="btn ghost small" data-act="dg-close">Close</button></div>
       <p class="muted" style="margin:0">${dg.mode === 'edit' ? 'Click the picture where a label goes, then type its name. Click a label to delete it.' : dg.ask != null ? `What is <b>?</b> Type it below.` : 'Click a number to reveal it, or press Quiz me.'}</p>
-      <div class="dg-wrap" data-act="dg-add"><img src="${d.img}" alt="${esc(d.name)}" draggable="false">${dots}</div>
+      <div class="dg-wrap" data-act="dg-add"><img src="${esc(d.img)}" alt="${esc(d.name)}" draggable="false">${dots}</div>
       ${dg.mode === 'study' ? `<form id="dg-form" class="row"><div class="grow"><input name="a" autocomplete="off" placeholder="Name of the highlighted part" ${dg.ask == null ? 'disabled' : ''}></div><button class="btn" type="submit" ${dg.ask == null ? 'disabled' : ''}>Check</button><button class="btn ghost" type="button" data-act="dg-quiz">Quiz me</button></form>` : ''}</div>`;
   }
   slots.cards = [...(slots.cards || []), () => {
@@ -271,7 +275,7 @@
     e.preventDefault(); e.stopImmediatePropagation();
     const d = S.diagrams.find(x => x.id === dg.open), a = new FormData(e.target).get('a').trim().toLowerCase(), want = d.labels[dg.ask]?.text.toLowerCase();
     if (want == null) return;
-    const right = a && (a === want || (a.length > 3 && want.includes(a)));
+    const right = a && (a === want || L3.answerScore(a, want) >= 80); // "ventricle" alone is not "left ventricle"
     toast(right ? '✅ Right!' : `It was: ${d.labels[dg.ask].text}`);
     dg.shown.add(dg.ask); dg.ask = null; render(); $('#dg-form [data-act=dg-quiz]')?.focus();
   }, true);
@@ -289,6 +293,7 @@
     },
     'dg-open': el => { dg.open = el.dataset.id; dg.mode = 'study'; dg.shown = new Set(); dg.ask = null; render(); },
     'dg-close': () => { dg.open = null; render(); },
+    'dg-del': () => { if (confirm('Delete this diagram and all its labels?')) { S.diagrams = S.diagrams.filter(x => x.id !== dg.open); dg.open = null; save(); render(); } },
     'dg-mode': el => { dg.mode = el.dataset.m; dg.shown = new Set(); dg.ask = null; render(); },
     'dg-add': async (el, e) => {
       if (dg.mode !== 'edit' || e?.target.closest('.dg-dot')) return;
@@ -300,7 +305,6 @@
       const d = S.diagrams.find(x => x.id === dg.open), i = Number(el.dataset.i);
       if (dg.mode === 'edit') {
         if (confirm(`Delete the label "${d.labels[i].text}"?`)) { d.labels.splice(i, 1); save(); render(); }
-        else if (confirm('Delete the whole diagram instead?')) { S.diagrams = S.diagrams.filter(x => x !== d); dg.open = null; save(); render(); }
         return;
       }
       dg.shown.has(i) ? dg.shown.delete(i) : dg.shown.add(i); render();

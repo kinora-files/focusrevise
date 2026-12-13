@@ -1,6 +1,7 @@
 // Saves the student's data in a file instead of localStorage (which holds only ~5-10 MB).
 // Writes go to a temp file first, then replace the real file, so a crash mid-write never leaves half a file.
-// The first save of each day also keeps a copy in backups/ (last 14 days) and, if chosen, in a folder such as OneDrive.
+// The first save of each day also keeps a copy in backups/ (last 14 days). If the student chose another folder
+// (e.g. OneDrive), it gets a copy then and again when the app closes, so it can be picked up on another PC.
 const fs = require('fs');
 const path = require('path');
 
@@ -13,20 +14,31 @@ function setup(dir, log = () => {}) {
 
   function writeAtomic(target, text) {
     const tmp = `${target}.tmp`;
-    fs.writeFileSync(tmp, text);
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } // on the disk before it replaces the good file
     fs.renameSync(tmp, target);
   }
+  const copyName = () => `FocusRevise-backup-${day()}.json`;
+  const copies = folder => { try { return fs.readdirSync(folder).filter(f => /^FocusRevise-backup-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse(); } catch { return []; } };
   function keepCopies(folder, text, max) {
-    fs.mkdirSync(folder, { recursive: true });
-    const name = `FocusRevise-backup-${day()}.json`;
-    writeAtomic(path.join(folder, name), text);
-    const old = fs.readdirSync(folder).filter(f => /^FocusRevise-backup-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse().slice(max);
-    old.forEach(f => fs.rmSync(path.join(folder, f), { force: true }));
+    try {
+      fs.mkdirSync(folder, { recursive: true });
+      writeAtomic(path.join(folder, copyName()), text);
+      copies(folder).slice(max).forEach(f => fs.rmSync(path.join(folder, f), { force: true }));
+    } catch (e) { log('backup copy:', e.message); } // the work itself is saved: a failed copy is not a failed save
   }
-  let lastCopy = '';
+  let lastCopy = fs.existsSync(path.join(backups, copyName())) ? day() : ''; // restarting the app must not replace today's copy
 
+  const good = text => { try { const o = JSON.parse(text); return !!o && typeof o === 'object' && !Array.isArray(o); } catch { return false; } };
+  // A damaged file is put aside (never overwritten) and the newest daily copy is used instead.
   function load() {
-    try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') log('load:', e.message); return null; }
+    if (good(text)) return text;
+    log('load: saved data is damaged, using the newest daily copy');
+    try { fs.renameSync(file, path.join(dir, `data-damaged-${Date.now()}.json`)); } catch (e) { log('load:', e.message); }
+    for (const f of copies(backups)) { try { const t = fs.readFileSync(path.join(backups, f), 'utf8'); if (good(t)) { writeAtomic(file, t); return t; } } catch { /* try the one before */ } }
+    return null;
   }
   function save(text) {
     if (typeof text !== 'string' || !text.startsWith('{')) return false;
@@ -36,10 +48,16 @@ function setup(dir, log = () => {}) {
         lastCopy = day();
         keepCopies(backups, text, 14);
         const extra = config().folder;
-        if (extra) { try { keepCopies(extra, text, 30); } catch (e) { log('backup folder:', e.message); } }
+        if (extra) keepCopies(extra, text, 30);
       }
       return true;
     } catch (e) { log('save:', e.message); return false; }
+  }
+  // Called when the app closes.
+  function flush(text) {
+    const ok = save(text), extra = config().folder;
+    if (ok && extra) keepCopies(extra, text, 30);
+    return ok;
   }
   function setFolder(folder) {
     const c = config();
@@ -48,7 +66,7 @@ function setup(dir, log = () => {}) {
     lastCopy = ''; // copy to the new folder on the next save
     return c.folder || '';
   }
-  return { load, save, setFolder, folder: () => config().folder || '', backups };
+  return { load, save, flush, setFolder, folder: () => config().folder || '', backups };
 }
 
 module.exports = { setup };
