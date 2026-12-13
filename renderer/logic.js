@@ -198,6 +198,23 @@ Reply with ONLY JSON: {"steps": [string] (3-8 steps)}` },
       { role: 'system', content: 'You transcribe handwritten exam answers exactly, word for word. Never correct spelling, grammar or science. Never add or improve anything. Keep line breaks. Write [?] for any word you cannot read. Never guess or invent words: if the photo is too blurry, dark or small to read most of it, set "readable" to false and leave "transcription" empty.' },
       { role: 'user', content: 'Transcribe the student answer in the photo(s). Reply with ONLY JSON: {"readable": boolean, "transcription": string, "unclear": ["words or lines you could not read"]}' },
     ],
+    // Bulk marking: many numbered questions, answers and one mark scheme in one go; the AI matches them up by question number.
+    bulkMark: ({ subject, level, board, questions, answers, scheme, photos }) => {
+      const L = LEVEL_NAMES[level] || level;
+      return [
+        { role: 'system', content: `You are a strict, fair, senior ${board} ${L} ${subject} examiner marking a whole set of questions at once.
+1. Match each question, the student's answer and the mark scheme by question number (e.g. 1, 2a, 3(b)(i), Q4). Numbers may be written next to answers in any style. Mark every question the student answered or that is in the question list; an unanswered question scores 0.
+2. Find each question's marks from "[4 marks]", "(4)" or the mark scheme's "(1)"s. Each mark-scheme mark is one point. Alternatives the scheme also credits are not extra marks.
+3. Mark ONLY what is written. Never assume what the student meant. Apply the mark scheme strictly, including its examiner notes (e.g. "differences must be explicit": describing each side separately earns nothing for that mark). Contradicting the scheme earns nothing. When unsure, choose the LOWER mark. Length never earns marks on its own.
+4. Ignore spelling and grammar unless the meaning is unclear. Read handwriting in photos carefully.
+5. If a question has no mark scheme, mark to the usual ${board} standard and set "estimated": true. ${STYLE}` },
+        { role: 'user', content: `${photos ? `Photos are attached, each labelled as questions, answers or mark scheme.\n` : ''}Questions:\n"""${questions || '(see photos, or work them out from the mark scheme)'}"""\n\nStudent's answers:\n"""${answers || '(see photos)'}"""\n\nMark scheme:\n"""${scheme || '(see photos, or none supplied)'}"""
+
+Reply with ONLY JSON, questions in order:
+{"questions": [{"n": "question number", "question": "the question, shortened", "marks": number available, "awarded": number, "got": ["each mark earned, quoting the answer"], "missed": ["each mark missed or wrong, short and specific"], "estimated": boolean}],
+ "feedback": "one short encouraging sentence about the whole set, plus the one thing to fix first"}` },
+      ];
+    },
     mark: ({ subject, level, board, question, marks, type, bands, markScheme, caseStudy, hasCaseImages, hasSchemeImages, hasAnswerImages, hasDiagramImages, answer }) => {
       const L = LEVEL_NAMES[level] || level;
       const levelsTxt = bands.map((b, i) => `Level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ');
@@ -347,6 +364,16 @@ Reply with ONLY JSON:
   }
 
   // Work out the final mark from the AI's judgement. Point marks are summed; levels use the bands.
+  // Bulk marking reply: keep sane rows only; awarded is a whole number from 0 to the marks available.
+  function cleanBulk(r) {
+    const num = x => (Number.isFinite(Number(x)) ? Number(x) : 0), list = x => (Array.isArray(x) ? x.map(String).filter(Boolean).slice(0, 10) : []);
+    const qs = (Array.isArray(r?.questions) ? r.questions : []).filter(q => q && typeof q === 'object').slice(0, 60).map((q, i) => {
+      const marks = Math.max(0, Math.round(num(q.marks)));
+      return { n: String(q.n ?? i + 1).slice(0, 20), question: String(q.question || '').slice(0, 300), marks, awarded: Math.max(0, Math.min(marks, Math.round(num(q.awarded)))),
+        got: list(q.got), missed: list(q.missed), estimated: !!q.estimated };
+    });
+    return { questions: qs, awarded: qs.reduce((n, q) => n + q.awarded, 0), max: qs.reduce((n, q) => n + q.marks, 0), feedback: String(r?.feedback || '') };
+  }
   function cleanMark(r, max, bands) {
     const m = Number(max) || 0;
     let awarded;
@@ -631,7 +658,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, LEVEL_NAMES, cleanMark, cleanBulk, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

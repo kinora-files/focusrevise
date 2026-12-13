@@ -96,6 +96,9 @@ assert.deepStrictEqual(extractJson('Sure! Here it is: {"a":{"b":2}} hope that he
 assert.throws(() => extractJson('no json here'));
 
 // Marks: summed from points, clamped, never above max or below 0
+{ const b = L.cleanBulk({ questions: [{ n: '1a', marks: 4, awarded: 7 }, { n: 2, marks: '3', awarded: '1', got: ['x'] }, null, 'junk'] });
+  assert.deepStrictEqual([b.awarded, b.max, b.questions.length, b.questions[0].awarded, b.questions[1].n], [5, 7, 2, 4, '2']);
+  assert.strictEqual(L.cleanBulk({}).questions.length, 0); }
 assert.strictEqual(L.cleanMark({ points: [{ awarded: true, marks: 5 }, { awarded: true, marks: 4 }] }, 6).awarded, 6);
 assert.strictEqual(L.cleanMark({ points: [{ awarded: true, marks: 1 }, { awarded: false, marks: 1 }, { awarded: true, marks: '1' }] }, 3).awarded, 2);
 assert.strictEqual(L.cleanMark({ awarded: -2 }, 6).awarded, 0);

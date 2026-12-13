@@ -622,8 +622,23 @@ const views = {
         <button class="btn bad small" data-act="ph-del" data-key="${key}" data-i="${i}">✕</button></div>`).join('')}</div>
       <div class="row" style="margin-top:8px"><button class="btn ghost small" data-act="ph-file" data-key="${key}">📁 Choose photo</button>
       <button class="btn ghost small" data-act="ph-cam" data-key="${key}">📷 Use camera</button></div></div>`;
+    const tab = (on, label) => `<button class="btn ${d.bulk === on ? '' : 'ghost'}" role="tab" aria-selected="${d.bulk === on}" data-act="mk-mode" data-bulk="${on}">${label}</button>`;
+    const tabs = `<div class="row card-tabs" role="tablist">${tab(false, '📝 One question')}${tab(true, '📚 Bulk')}</div>`;
+    if (d.bulk) return `<h1>Mark my answer</h1>
+      <p class="lead">Mark a whole set at once. Put the question number next to each answer (1, 2a, 3(b)…) and the AI matches them up.</p>${tabs}
+      <form id="bulk-form" class="card stack">${ctxFields()}
+        <div><label>Questions (optional if they're in the mark scheme)</label><textarea name="bq" rows="5" placeholder="1. Identify the two components... [4 marks]&#10;2. Explain... [6 marks]">${esc(d.bq)}</textarea></div>
+        <div><label>Your answers, each with its question number</label><textarea name="ba" rows="8" placeholder="1. The somatic nervous system...&#10;2. ...">${esc(d.ba)}</textarea></div>
+        <div><label>Mark scheme (best: paste the official one)</label><textarea name="bs" rows="6" placeholder="1. Somatic (1) Autonomic (1)...">${esc(d.bs)}</textarea></div>
+      </form>
+      <div id="camera"></div>
+      ${photos('bqImg', '📄 Photos of the questions (optional)')}
+      ${photos('baImg', '📷 Photos of your answers')}
+      ${photos('bsImg', '✅ Photos of the mark scheme')}
+      <button class="btn big" data-act="bulk-go">Mark them all</button>
+      <div id="mark-out" style="margin-top:16px">${d.bhtml || ''}</div>`;
     return `<h1>Mark my answer</h1>
-      <p class="lead">Type the question, add your answer (photo or typed), and get marked like a strict real examiner.</p>${slot('marker')}
+      <p class="lead">Type the question, add your answer (photo or typed), and get marked like a strict real examiner.</p>${tabs}${slot('marker')}
       <div class="card warn-box"><b>Most accurate:</b> paste the official mark scheme, and check the level bands match it. Without a mark scheme, the mark is an estimate.</div>
       <form id="mark-form" class="card stack">${ctxFields()}
         <div><label>Topic (saves your score to My progress)</label><input name="topic" placeholder="e.g. Osmosis" value="${esc(d.topic)}"></div>
@@ -759,7 +774,8 @@ const views = {
 const cardsUI = { tab: 'decks', studying: null, queue: [], flipped: false, cram: false, history: [], typed: '', open: null, panels: {}, ai: null };
 const explainUI = { topic: '', html: '', data: null, ctx: null };
 const practiceUI = { topic: '', html: '', data: null, ctx: null };
-const markerUI = { topic: '', question: '', marks: '', qtype: 'auto', bands: '', caseText: '', scheme: '', typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', camKey: null, stream: null };
+const markerUI = { topic: '', question: '', marks: '', qtype: 'auto', bands: '', caseText: '', scheme: '', typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', camKey: null, stream: null,
+  bulk: false, bq: '', ba: '', bs: '', bqImg: [], baImg: [], bsImg: [], bhtml: '' };
 // Which marking type and level bands apply, from the form (or what the student chose).
 function markSetup(d = markerUI) {
   const type = d.qtype === 'auto' ? Logic.markType(d.question, d.marks, state.settings.subject) : d.qtype;
@@ -970,6 +986,8 @@ function render() {
   hooks.render.forEach(f => f());
 }
 function syncMarkerForm() {
+  const b = $('#bulk-form');
+  if (b) { const d = new FormData(b); Object.assign(markerUI, { bq: d.get('bq'), ba: d.get('ba'), bs: d.get('bs') }); return; }
   const f = $('#mark-form');
   if (!f) return;
   const d = new FormData(f);
@@ -978,6 +996,18 @@ function syncMarkerForm() {
 }
 
 // ---------- AI result renderers ----------
+function renderBulk(r) {
+  const pct = n => (n.marks ? Math.round((n.awarded / n.marks) * 100) : 0), cls = p => (p >= 80 ? 'good' : p >= 40 ? 'warn' : 'bad');
+  const li = (items, icon) => items.map(x => `<li>${icon} ${esc(x)}</li>`).join('');
+  const total = { awarded: r.awarded, marks: r.max };
+  return `<div class="card"><h2 style="margin-top:0">Total: ${r.awarded} / ${r.max} (${pct(total)}%)</h2>
+    <span class="bar"><span style="width:${pct(total)}%" class="${cls(pct(total))}"></span></span>
+    ${r.feedback ? `<p>${esc(r.feedback)}</p>` : ''}</div>
+    ${r.questions.map(q => `<details class="card"><summary><b>Q${esc(q.n)}</b> · ${q.awarded} / ${q.marks} ${pct(q) >= 80 ? '✅' : pct(q) >= 40 ? '🟡' : '❌'}${q.estimated ? ' <span class="tag">estimate: no mark scheme</span>' : ''}
+      <span class="muted">${esc(q.question)}</span></summary>
+      ${q.got.length ? `<p style="margin:8px 0 2px"><b>Marks earned</b></p><ul style="margin:0">${li(q.got, '✅')}</ul>` : ''}
+      ${q.missed.length ? `<p style="margin:8px 0 2px"><b>Marks missed</b></p><ul style="margin:0">${li(q.missed, '❌')}</ul>` : ''}</details>`).join('')}`;
+}
 // Free video lessons: searches open in the student's browser (no account needed).
 function videoLinks(c) {
   if (!c?.topic) return '';
@@ -1612,6 +1642,28 @@ const actions = {
       if (box) { box.value = markerUI.typed; box.focus(); }
       toast(r.unclear?.length ? 'Some words were unclear: they show as [?]. Fix them, then press Mark it.' : 'Check the text matches what you wrote, then press Mark it.');
     } catch (e) { toast(e.message); }
+  },
+  'mk-mode': el => { syncMarkerForm(); stopCamera(); markerUI.bulk = el.dataset.bulk === 'true'; render(); },
+  'bulk-go': async el => {
+    const d = readForm($('#bulk-form')); syncMarkerForm();
+    const M = markerUI, has = (t, imgs) => t.trim() || imgs.length;
+    if (!has(d.ba, M.baImg)) { toast('Add your answers: type them or add photos.'); return; }
+    if (!has(d.bq, M.bqImg) && !has(d.bs, M.bsImg)) { toast('Add the questions or the mark scheme, so the AI knows what was asked.'); return; }
+    const msgs = Logic.PROMPTS.bulkMark({ subject: d.subject, level: d.level, board: d.board, questions: d.bq.trim(), answers: d.ba.trim(), scheme: d.bs.trim(),
+      photos: M.bqImg.length + M.baImg.length + M.bsImg.length > 0 });
+    const tagged = (list, label) => list.flatMap(url => [{ type: 'text', text: label }, { type: 'image_url', image_url: { url } }]);
+    const imgs = [...tagged(M.bqImg, 'Questions photo:'), ...tagged(M.baImg, "Photo of the student's answers:"), ...tagged(M.bsImg, 'Mark scheme photo:')];
+    if (imgs.length) msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...imgs];
+    $('#mark-out').innerHTML = '<div class="card"><span class="spinner"></span>Marking every question… this can take a minute.</div>';
+    try {
+      const r = Logic.cleanBulk(await askAI(msgs, { btn: el }));
+      if (!r.questions.length) throw new Error("The AI couldn't match any questions. Put a question number next to each answer and try again.");
+      M.bhtml = renderBulk(r);
+      state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: '', question: `Bulk marking: ${r.questions.length} questions (${r.questions.map(q => q.n).join(', ')})`.slice(0, 400),
+        awarded: r.awarded, max: r.max, html: M.bhtml }, ...state.marked].slice(0, 30);
+      try { save(); } catch { state.marked = state.marked.slice(0, 5); save(); }
+    } catch (e) { M.bhtml = aiError(e); }
+    if (current === 'marker' && M.bulk) $('#mark-out').innerHTML = M.bhtml;
   },
   'mark-go': async el => {
     const f = $('#mark-form'); const d = readForm(f); syncMarkerForm();

@@ -112,6 +112,8 @@
       '📁 Every new folder gets its own daily cards straight away.'],
     '1.13.1': ['🎯 Exam-question flashcards are now marked like the examiner: one mark per point in the mark scheme, and differences must be compared directly.',
       '📷 Use camera now works in the phone app (Android asks once to allow it).'],
+    '1.14.0': ['📚 Bulk marking (Mark my answer → Bulk): send many questions, your numbered answers and the mark scheme, and get them all marked at once.',
+      '📷 Type each part or add photos of it.'],
   };
   function showNews(v) {
     const items = NEWS[v] || Object.values(NEWS).pop();
