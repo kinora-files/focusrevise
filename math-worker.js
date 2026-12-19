@@ -6,36 +6,77 @@ const path = require('path');
 const wheels = process.argv[2] || path.join(__dirname, 'pywheels');
 let ready = null;
 
-const PY = `
+const PY = String.raw`
 from sympy import *
+import re
 from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor
+from sympy.printing.str import StrPrinter
 T = standard_transformations + (implicit_multiplication_application, convert_xor)
-x, y, z, t, n, k, a, b, c = symbols('x y z t n k a b c')
-NS = {'x': x, 'y': y, 'z': z, 't': t, 'n': n, 'k': k, 'a': a, 'b': b, 'c': c, 'e': E, 'pi': pi, 'ln': log, 'log': log,
-      'sqrt': sqrt, 'sin': sin, 'cos': cos, 'tan': tan, 'sec': sec, 'cosec': csc, 'csc': csc, 'cot': cot, 'abs': Abs}
+x = Symbol('x')
+# Every letter is a letter (S, N and E are not SymPy's own), except e and the function names f, g, h. log is base 10, as at school.
+NS = {v: Symbol(v) for v in 'abcdijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'}
+NS.update({v: Symbol(v) for v in 'alpha beta gamma delta theta phi lamda mu sigma omega'.split()})
+NS.update({'e': E, 'pi': pi, 'ln': log, 'log': lambda v, base=10: log(v, base), 'sqrt': sqrt, 'exp': exp, 'abs': Abs,
+      'sin': sin, 'cos': cos, 'tan': tan, 'sec': sec, 'cosec': csc, 'csc': csc, 'cot': cot,
+      'asin': asin, 'acos': acos, 'atan': atan, 'arcsin': asin, 'arccos': acos, 'arctan': atan, 'sinh': sinh, 'cosh': cosh, 'tanh': tanh})
+# The only names the parser's own code may use: what a student types can never run as a program.
+SAFE = {'__builtins__': {}, 'Symbol': Symbol, 'Integer': Integer, 'Float': Float, 'Rational': Rational, 'Function': Function, 'factorial': factorial, 'factorial2': factorial2}
 
 def P(s):
-    return parse_expr(s, local_dict=NS, transformations=T, evaluate=True)
+    s = s.replace('[', '(').replace(']', ')')
+    if len(s) > 1000 or '__' in s or not re.fullmatch(r"[\w\s.,+\-*/^()!<>]+", s) or re.search(r"\.\s*[^\W\d]", s):
+        raise ValueError('Could not read this')
+    return parse_expr(s, local_dict=dict(NS), global_dict=dict(SAFE), transformations=T, evaluate=True)
+
+class Show(StrPrinter):
+    def _print_log(self, e): return 'ln(%s)' % self._print(e.args[0])
+    def _print_Exp1(self, e): return 'e'
+def text(e): return Show().doprint(e)
 
 def side(s):
-    # "y = 2x + 1" -> the expression on the right when the left is just y; "2x+3 = 7" -> Eq
+    # "y = 2x + 1" -> the expression on the right when the left is just y; "2x+3 = 7" -> Eq; "= 5" (carrying on) -> 5
+    s = s.strip()
+    if s.startswith('='):
+        s = s[1:]
     if s.count('=') == 1:
         l, r = s.split('=')
-        return Eq(P(l), P(r))
+        return Eq(P(l), P(r), evaluate=False)
     return P(s)
 
-def same(u, v):
+def zero(d):
+    if simplify(d) == 0:
+        return True
+    return d.has(log) and simplify(expand_log(posify(d)[0], force=True)) == 0
+
+def same(u, v, step=False):
     if isinstance(u, Equality) and isinstance(v, Equality):
-        fs = sorted((u.free_symbols | v.free_symbols), key=str)
-        if len(fs) == 1:
-            s = fs[0]
-            try:
-                return set(solveset(u, s, S.Complexes)) == set(solveset(v, s, S.Complexes))
-            except Exception:
-                pass
         d1, d2 = u.lhs - u.rhs, v.lhs - v.rhs
-        r = simplify(d1 / d2) if d2 != 0 else None
-        return r is not None and r.is_number and r != 0
+        z1, z2 = zero(d1), zero(d2)
+        if z1 or z2:
+            return z1 and z2
+        fs = u.free_symbols | v.free_symbols
+        if len(fs) == 1:
+            s = list(fs)[0]
+            # Real answers first (x^3 = 8 gives x = 2); the complex ones only when neither has a real answer.
+            for dom in (S.Reals, S.Complexes):
+                try:
+                    A, B = solveset(u, s, dom), solveset(v, s, dom)
+                except Exception:
+                    break
+                if A is S.EmptySet and B is S.EmptySet:
+                    continue
+                if A == B:
+                    return True
+                done = lambda w: w is S.EmptySet or isinstance(w, FiniteSet)
+                if done(A) and done(B):
+                    A, B = list(A), list(B)
+                    return len(A) == len(B) and all(any(zero(p - q) for q in B) for p in A)
+                # sin x = 1/2 then x = pi/6: one answer picked out of the endless list.
+                if step and isinstance(B, FiniteSet) and not done(A) and B.is_subset(A):
+                    return True
+                break
+        r = simplify(d1 / d2)
+        return bool(r.is_number and r != 0)
     if isinstance(u, Equality) or isinstance(v, Equality):
         # "x = 2" against "2": compare the value
         u2 = u.rhs if isinstance(u, Equality) and u.lhs.is_Symbol else u
@@ -44,15 +85,15 @@ def same(u, v):
             return False
         u, v = u2, v2
     d = simplify(u - v)
-    if d == 0:
+    if zero(d):
         return True
     if d.is_number:
-        return abs(N(d)) < 1e-9 * max(1, abs(N(u)))
+        return bool(abs(N(d)) < 1e-9 * (max(1, abs(N(u))) if u.is_number else 1))
     return False
 
 def check(a, b):
     u, v = side(a), side(b)
-    return {'equal': bool(same(u, v)), 'a': str(u), 'b': str(v)}
+    return {'equal': bool(same(u, v)), 'a': text(u), 'b': text(v)}
 
 def steps(lines):
     out = []
@@ -60,8 +101,11 @@ def steps(lines):
     for s in lines:
         try:
             cur = side(s)
-            out.append({'line': s, 'ok': True if prev is None else bool(same(prev, cur)), 'read': str(cur)})
-            prev = cur
+            # "6 = 6" is a check, not a step: the next line still follows from the line before it. "6 = 7" is wrong.
+            check = isinstance(cur, Equality) and not cur.free_symbols
+            out.append({'line': s, 'ok': zero(cur.lhs - cur.rhs) if check else True if prev is None else bool(same(prev, cur, True)), 'read': text(cur)})
+            if not check:
+                prev = cur
         except Exception as e:
             out.append({'line': s, 'ok': None, 'error': 'Could not read this line'})
     return out
@@ -70,32 +114,32 @@ def work(op, expr, var='x'):
     s = NS.get(var, Symbol(var))
     e = side(expr)
     if op == 'diff':
-        return str(simplify(diff(e, s)))
+        return text(simplify(diff(e, s)))
     if op == 'integrate':
-        return str(integrate(e, s))
+        return text(integrate(e, s))
     if op == 'solve':
         if not isinstance(e, Equality):
             e = Eq(e, 0)
-        return [str(r) for r in solve(e, s)]
+        return [text(r) for r in solve(e, s)]
     if op == 'factor':
-        return str(factor(e))
+        return text(factor(e))
     if op == 'expand':
-        return str(expand(e))
+        return text(expand(e))
     if op == 'simplify':
-        return str(simplify(e))
+        return text(simplify(e))
     if op == 'value':
-        return str(N(e, 6))
+        return text(N(e, 6))
     raise ValueError('unknown')
 
 def antideriv(student, integrand, var='x'):
     # An integral is right if differentiating it gives the integrand (any constant is fine; "+ c" is expected).
     s = NS.get(var, Symbol(var))
     e = P(student)
-    ok = simplify(diff(e, s) - P(integrand)) == 0
-    return {'equal': bool(ok), 'hasC': 'c' in [str(f) for f in e.free_symbols], 'a': str(e)}
+    ok = zero(diff(e, s) - P(integrand))
+    return {'equal': bool(ok), 'hasC': bool({'c', 'C'} & {str(f) for f in e.free_symbols}), 'a': text(e)}
 
 def latex_of(expr):
-    return latex(side(expr))
+    return latex(side(expr), ln_notation=True)
 `;
 
 async function load() {

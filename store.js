@@ -34,13 +34,30 @@ function setup(dir, log = () => {}) {
 
   const good = text => { try { const o = JSON.parse(text); return !!o && typeof o === 'object' && !Array.isArray(o); } catch { return false; } };
   // A damaged file is put aside (never overwritten) and the newest daily copy is used instead.
+  let restored = ''; // the day of the copy that had to be used
   function load() {
-    let text;
-    try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') log('load:', e.message); return null; }
+    let text = '', gone = false;
+    // Antivirus or OneDrive can hold the file for a moment: wait, or the app would start empty and save over it.
+    for (let i = 0; ; i++) {
+      try { text = fs.readFileSync(file, 'utf8'); break; } catch (e) {
+        if (e.code === 'ENOENT') { gone = true; break; }
+        log('load:', e.message);
+        if (i >= 5) break;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      }
+    }
     if (good(text)) return text;
-    log('load: saved data is damaged, using the newest daily copy');
-    try { fs.renameSync(file, path.join(dir, `data-damaged-${Date.now()}.json`)); } catch (e) { log('load:', e.message); }
-    for (const f of copies(backups)) { try { const t = fs.readFileSync(path.join(backups, f), 'utf8'); if (good(t)) { writeAtomic(file, t); return t; } } catch { /* try the one before */ } }
+    const days = copies(backups);
+    if (gone && !days.length) return null; // a new student
+    log('load: saved data is missing or damaged, using the newest daily copy');
+    if (!gone) try { fs.renameSync(file, path.join(dir, `data-damaged-${Date.now()}.json`)); } catch (e) { log('load:', e.message); }
+    for (const f of days) {
+      try { text = fs.readFileSync(path.join(backups, f), 'utf8'); } catch { continue; }
+      if (!good(text)) continue; // try the one before
+      restored = f.slice(19, 29);
+      try { writeAtomic(file, text); } catch (e) { log('load:', e.message); }
+      return text;
+    }
     return null;
   }
   function save(text) {
@@ -69,7 +86,7 @@ function setup(dir, log = () => {}) {
     lastCopy = ''; // copy to the new folder on the next save
     return c.folder || '';
   }
-  return { load, save, flush, setFolder, folder: () => config().folder || '', backups };
+  return { load, save, flush, setFolder, folder: () => config().folder || '', restored: () => restored, backups };
 }
 
 module.exports = { setup };

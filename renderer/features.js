@@ -145,11 +145,12 @@ Object.assign(actions, {
   'mockx-ai': el => {
     const i = Number(el.closest('[data-src]').dataset.i), typed = mockUI.answers[i] || '';
     actions['q-mark'](el);
-    markerUI.typed = typed; render();
+    const box = $('#mark-form [name=typed]'); if (box) { box.value = typed; markerUI.typed = typed; } // into the box: a redraw reads the form back
   },
 });
 view.addEventListener('input', e => {
   if (e.target.classList.contains('mockx-ans')) mockUI.answers[e.target.dataset.i] = e.target.value;
+  if (e.target.classList.contains('essay-box')) essayUI.boxes[e.target.name] = e.target.value;
   if (e.target.classList.contains('warm-ans')) warmUI.answer = e.target.value;
 });
 
@@ -262,8 +263,8 @@ views.checklist = () => {
       ${list.length ? '<button class="link" data-act="ck-clear">Remove all topics</button>' : ''}</div>`;
 };
 Object.assign(actions, {
-  'ck-rag': el => { const t = state.checklist[ckKey()][el.dataset.i]; t.rag = t.rag === el.dataset.c ? '' : el.dataset.c; save(); render(); },
-  'ck-del': el => { state.checklist[ckKey()].splice(Number(el.dataset.i), 1); save(); render(); },
+  'ck-rag': el => { const t = state.checklist[ckKey()]?.[el.dataset.i]; if (!t) { render(); return; } t.rag = t.rag === el.dataset.c ? '' : el.dataset.c; save(); render(); },
+  'ck-del': el => { state.checklist[ckKey()]?.splice(Number(el.dataset.i), 1); save(); render(); },
   'ck-clear': () => { if (confirm('Remove every topic from this checklist?')) { delete state.checklist[ckKey()]; save(); render(); } },
   'ck-bank': () => { const s = state.settings, n = addTopics(ckKey(), bankTopics(s.subject, s.level)); render(); toast(n ? `Added ${n} topics.` : 'No new topics for this subject.'); },
   'ck-ai': async el => {
@@ -350,7 +351,7 @@ function savePdf(title, body, file) {
 }
 
 // ---------- Essay planner (PEEL) ----------
-const essayUI = { question: '', marks: '', caseText: '', plan: null, shown: false };
+const essayUI = { question: '', marks: '', caseText: '', plan: null, shown: false, boxes: {} }; // boxes: what the student typed
 const JUDGE = /\b(evaluate|assess|discuss|to what extent|justify|recommend|how far|consider whether|examine)\b/i;
 const EVAL_TIPS = ['It depends on… (how big, how long, who is affected)', 'In the short run… but in the long run…', 'However, this assumes…', 'The most important factor is… because…', 'This is more likely if…'];
 views.essay = () => `<h1>Essay planner</h1>
@@ -366,7 +367,7 @@ function essayFrame() {
   const n = marks <= 9 ? 2 : marks <= 16 ? 3 : 4;
   const paras = Array.isArray(p.paragraphs) && p.paragraphs.length ? p.paragraphs.slice(0, 5) : Array.from({ length: n }, () => ({}));
   const judge = JUDGE.test(q) || paras.some(x => str(x.evaluate));
-  const box = (name, label, val, ph) => `<div><label>${label}</label><textarea class="essay-box" name="${name}" rows="2" placeholder="${esc(ph)}">${esc(str(val) || (typeof val === 'string' ? val : ''))}</textarea></div>`;
+  const box = (name, label, val, ph) => `<div><label>${label}</label><textarea class="essay-box" name="${name}" rows="2" placeholder="${esc(ph)}">${esc(essayUI.boxes[name] ?? str(val))}</textarea></div>`;
   return `<div class="card stack" id="essay-frame">
     ${cmdTip(q)}${p.command ? `<p><b>What the question wants:</b> ${esc(str(p.command))}</p>` : ''}
     <p class="muted">⏱️ ${esc(str(p.timing) || `About ${Logic.mockMinutes(marks, state.settings.level)} minutes: spend the first few planning.`)}</p>
@@ -383,7 +384,7 @@ function essayFrame() {
     <p class="muted">Write full sentences in the boxes, then press the button. Or use the plan to write the essay on paper.${essayUI.plan ? ' The AI plan is a starting point: change anything you disagree with.' : ''}</p></div>`;
 }
 Object.assign(actions, {
-  'essay-blank': () => { const f = $('#essay-form'), d = readForm(f); Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText, plan: null, shown: true }); render(); $('#essay-out')?.scrollIntoView({ behavior: 'smooth' }); },
+  'essay-blank': () => { const f = $('#essay-form'), d = readForm(f); Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText, plan: null, shown: true, boxes: {} }); render(); $('#essay-out')?.scrollIntoView({ behavior: 'smooth' }); },
   'essay-mark': () => {
     const v = name => ($(`#essay-frame [name="${name}"]`)?.value || '').trim();
     const n = $$('#essay-frame .step').length;
@@ -586,6 +587,13 @@ hooks.key.push(e => {
 
 // ---------- Voice typing (Groq's free speech-to-text) ----------
 const mic = { rec: null, target: null };
+// Not every phone records webm. Switches the microphone off again if it can't record at all.
+function recorder(stream) {
+  try {
+    const mimeType = ['audio/webm', 'audio/mp4', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported(t));
+    return new MediaRecorder(stream, mimeType ? { mimeType } : {});
+  } catch { stream.getTracks().forEach(t => t.stop()); toast('This device can\'t record sound here.'); return null; }
+}
 let lastField = null;
 document.addEventListener('focusin', e => { if (e.target.matches('textarea, input:not([type]), input[type=text], input[type=search]') && e.target.id !== 'search') lastField = e.target; });
 function micUI(on) { const b = $('#mic-btn'); if (b) { b.setAttribute('aria-pressed', String(on)); b.classList.toggle('recording', on); } $$('[data-act="dictate"]').forEach(x => x.classList.toggle('recording', on)); }
@@ -595,12 +603,12 @@ async function dictate(target) {
   if (!target || !document.contains(target)) { toast('Click in a text box first, then press 🎤.'); return; }
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked.'); return; }
-  const chunks = [], rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+  const chunks = [], rec = recorder(stream); if (!rec) return;
   Object.assign(mic, { rec, target });
   rec.ondataavailable = e => chunks.push(e.data);
   rec.onstop = async () => {
     stream.getTracks().forEach(t => t.stop()); mic.rec = null; micUI(false);
-    const blob = new Blob(chunks, { type: 'audio/webm' });
+    const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
     if (blob.size < 1500) { toast("I didn't hear anything. Try again, a bit closer to the microphone."); return; }
     toast('Turning your speech into text…');
     const r = await window.speechToText(blob); // voice.js: Groq online, or the on-device model
@@ -677,7 +685,7 @@ view.addEventListener('submit', async e => {
     $('#ck-form [name=t]')?.focus();
   } else if (f.id === 'essay-form') {
     const d = readForm(f);
-    Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText.trim(), plan: null, shown: false });
+    Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText.trim(), plan: null, shown: false, boxes: {} });
     $('#essay-out').innerHTML = '<div class="card"><span class="spinner"></span>Planning…</div>';
     try {
       essayUI.plan = await askAI(Logic.PROMPTS.essay({ subject: d.subject, level: d.level, board: d.board, question: essayUI.question, marks: d.marks, caseStudy: essayUI.caseText }), { btn, cache: true });

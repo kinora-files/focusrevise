@@ -19,7 +19,7 @@
 
   // ---------- Just start ----------
   function justStart() {
-    const task = S.tasks.find(t => !t.done && t.day === todayStr()) || S.tasks.find(t => !t.done);
+    const task = S.tasks.find(t => !t.done && t.day === todayStr()) || S.tasks.filter(t => !t.done).sort((a, b) => a.day.localeCompare(b.day))[0];
     timer.running = false; clearInterval(timer.id); timerReset('work');
     timer.total = timer.left = 5 * 60;
     timer.intention = dueCount() ? 'Flashcards that are due' : task ? task.text : 'Anything small for 5 minutes';
@@ -85,7 +85,8 @@
 
   // ---------- Study together (same Wi-Fi) ----------
   const room = { host: null, join: null, peers: [], hostInfo: null, err: '' };
-  const me = () => ({ name: (S.settings.roomName || 'Me').slice(0, 30), doing: timer.running ? `${timer.phase === 'work' ? '🎯 Focusing' : '☕ On a break'} · ${fmt(Math.max(0, timer.left))} left${timer.intention ? ` · ${timer.intention}` : ''}` : '⏸ Not started' });
+  const friend = `Friend ${Math.floor(10 + Math.random() * 90)}`; // two people who typed no name must not look like one
+  const me = () => ({ name: (S.settings.roomName || friend).slice(0, 30), doing: timer.running ? `${timer.phase === 'work' ? '🎯 Focusing' : '☕ On a break'} · ${fmt(Math.max(0, timer.left))} left${timer.intention ? ` · ${timer.intention}` : ''}` : '⏸ Not started' });
   const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName); // a redraw would close or empty it
   LAN?.onPeer(p => {
     if (p.stopped && room.host) { clearInterval(roomTimer); Object.assign(room, { host: null, peers: [] }); toast('The room was closed: too many wrong codes were tried. Start it again for a new code.'); if (current === 'focus') render(); }

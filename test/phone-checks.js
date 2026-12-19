@@ -113,6 +113,28 @@
     ok(`biggest text, ${v} is wider than the screen: ${wide}`, !wide);
   }
 
+  // ---------- v1.17 audit: work that used to get lost or counted wrongly ----------
+  {
+  const type = (sel, v) => { const e = document.querySelector(sel); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
+  const send = (sel, vals) => { const f = document.querySelector(sel); for (const [k, v] of Object.entries(vals)) f.elements[k].value = v; f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); };
+  Object.assign(essayUI, { question: 'Evaluate tax', marks: 12, shown: true, boxes: {} }); go('essay'); type('.essay-box[name=p0]', 'my point'); go('home'); go('essay');
+  ok('essay plan is lost when the page is left', document.querySelector('.essay-box[name=p0]').value === 'my point');
+  window.api.chat = async () => ({ ok: true, data: { type: 'points', awarded: 1, max: 1, points: [{ point: 'a', marks: 1, awarded: true, evidence: 'respiration' }], missing: [], confidence: 'high' } });
+  Object.assign(mockUI, { phase: 'done', saved: false, mcqs: [], picks: [], written: [{ id: 'm1', question: 'State one use of glucose.', marks: 1, type: 'points', topic: 'T', subject: 'Biology', level: 'gcse', mark_scheme: ['respiration (1)'] }], answers: ['it is used in respiration'], ctx: { subject: 'Biology', level: 'gcse', topic: '' } });
+  go('mock'); document.querySelector('[data-act=mockx-ai]').click();
+  ok('mock answer does not reach the marker', document.querySelector('#mark-form [name=typed]').value === 'it is used in respiration');
+  await actions['mark-go'](document.querySelector('[data-act=mark-go]'));
+  ok('an AI-marked answer does not count in the mock exam', mockUI.saved && mockUI.written[0].got === 1);
+  const scores = state.results.length; markerUI.counted = new Set(); await actions['mark-go'](document.querySelector('[data-act=mark-go]'));
+  ok('the same answer is counted twice after a restart', state.results.length === scores);
+  mockUI.phase = 'setup';
+  actions.study({ dataset: { id: 'deleted' } }); actions['card-edit']({ dataset: { deck: 'deleted', id: 'x' } });
+  go('planner'); const had = state.exams.length; send('#exam-form', { date: '2020-01-01' }); ok('an exam in the past is accepted', state.exams.length === had);
+  go('english'); document.querySelector('[data-act=en-tab][data-k=essay]').click(); window.api.chat = async () => ({ ok: true, data: { aos: [{ ao: 'AO1', score: 30, max: 15 }, { ao: 'AO2', score: 5, max: 15 }], total: 99, max: 30 } });
+  send('#ao-form', { marks: 30, text: 'word '.repeat(50) }); await new Promise(r => setTimeout(r, 500));
+  ok('an essay can score more than its marks', document.querySelector('#ao-out h3')?.innerText === '20/30');
+  }
+
   // Put everything back for the checks that follow.
   window.api.chat = real; const back0 = JSON.parse(keepState); Object.keys(state).forEach(k => delete state[k]); Object.assign(state, back0); applySettings(); save(); go('home');
   return out;

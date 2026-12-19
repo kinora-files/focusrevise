@@ -159,7 +159,7 @@
   actions['mcq-finish'] = el => {
     const m = mcqUI, wasTest = m.phase === 'test';
     baseFinish(el);
-    if (!wasTest || m.phase !== 'done') return;
+    if (!wasTest || m.phase !== 'done' || m.again) return; // the second time round the answers are known
     const rated = m.qs.map((q, i) => ({ sure: conf.sure[i], right: m.picks[i] === q.answer })).filter(x => x.sure !== undefined);
     if (rated.length) { S.confidence = [...S.confidence, ...rated.map(x => ({ ...x, date: todayStr() }))].slice(-400); save(); render(); }
   };
@@ -206,7 +206,7 @@
   slots.progress = [...(slots.progress || []), () => {
     const subjects = [...new Set([...S.results.map(r => r.subject), ...S.mocks.map(m => m.subject), ...S.pastPapers.map(p => p.subject)])].filter(Boolean);
     const preds = subjects.map(sub => {
-      const papers = S.pastPapers.filter(p => p.subject === sub).map(p => ({ pct: p.pct }));
+      const papers = S.pastPapers.filter(p => p.subject === sub).map(p => ({ pct: p.pct, date: p.date }));
       const pct = Logic2.predicted({ mocks: [...papers, ...S.mocks.filter(m => m.subject === sub)], results: S.results.filter(r => r.subject === sub), rag: ragFor(sub) });
       const lv = S.pastPapers.find(p => p.subject === sub)?.level || S.mocks.find(m => m.subject === sub)?.level || S.settings.level;
       return pct === null ? '' : `<div class="task"><span class="grow"><b>${esc(sub)}</b></span>${pctTag(pct)} ${gradeTag(pct, lv)}</div>`;
@@ -242,6 +242,7 @@
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target)), got = Number(d.got), max = Number(d.max);
     if (got > max) { toast('The score is more than the total.'); return; }
+    if (d.date > todayStr()) { toast('That date is in the future. Check the year.'); return; }
     const pct = Math.round((got / max) * 100);
     S.pastPapers.unshift({ id: uid(), name: d.name.trim(), subject: d.subject, level: d.level, got, max, pct, date: d.date || todayStr() });
     record(d.subject, 'Past paper', pct, 'paper'); toast(`Saved: ${pct}%`); render();

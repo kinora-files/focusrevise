@@ -30,8 +30,10 @@
     const inner = `(${num(b)}*(x+(${num(c)})))`;
     const g = `${num(a)}*(${fn.replace(/(?<![a-z])x(?![a-z])/g, inner)})+(${num(d)})`;
     const words = [];
-    if (a !== 1) words.push(a < 0 ? `Reflect in the x-axis${Math.abs(a) !== 1 ? ` and stretch vertically by scale factor ${num(Math.abs(a))}` : ''} (y = <b>a</b>f(x) multiplies every y by ${num(a)}).` : `Stretch vertically by scale factor ${num(a)} (every y is multiplied by ${num(a)}).`);
-    if (b !== 1) words.push(b < 0 ? `Reflect in the y-axis${Math.abs(b) !== 1 ? ` and stretch horizontally by scale factor ${num(1 / Math.abs(b))}` : ''} (f(<b>b</b>x) does the opposite of what you expect to x).` : `Stretch horizontally by scale factor 1/${num(b)} = ${num(1 / b)} (f(<b>b</b>x) divides every x by ${num(b)}).`);
+    if (a === 0) words.push('With <b>a</b> = 0 every y becomes 0, so the graph is squashed flat into a straight line.');
+    else if (b === 0) words.push('With <b>b</b> = 0 the x no longer matters, so the graph is a flat line (or nothing at all).');
+    if (a !== 1 && a) words.push(a < 0 ? `Reflect in the x-axis${Math.abs(a) !== 1 ? ` and stretch vertically by scale factor ${num(Math.abs(a))}` : ''} (y = <b>a</b>f(x) multiplies every y by ${num(a)}).` : `Stretch vertically by scale factor ${num(a)} (every y is multiplied by ${num(a)}).`);
+    if (b !== 1 && b && a) words.push(b < 0 ? `Reflect in the y-axis${Math.abs(b) !== 1 ? ` and stretch horizontally by scale factor ${num(1 / Math.abs(b))}` : ''} (f(<b>b</b>x) does the opposite of what you expect to x).` : `Stretch horizontally by scale factor 1/${num(b)} = ${num(1 / b)} (f(<b>b</b>x) divides every x by ${num(b)}).`);
     if (c || d) words.push(`Translate by the vector (${num(-c)}, ${num(d)}): f(x <b>${c >= 0 ? '+' : '−'} ${num(Math.abs(c))}</b>) moves it ${c > 0 ? 'left' : c < 0 ? 'right' : 'nowhere sideways'}${c ? ` by ${num(Math.abs(c))}` : ''}, and + ${num(d)} outside moves it ${d > 0 ? 'up' : d < 0 ? 'down' : 'nowhere up or down'}${d ? ` by ${num(Math.abs(d))}` : ''}.`);
     if (!words.length) words.push('Move the sliders to transform the graph.');
     return { g: { title: 'Transformations', x_label: 'x', y_label: 'y', x: [-6, 6], y: [-6, 6], numbers: true, lines: [{ label: 'y = f(x)', fn, dashed: true }, { label: 'new', fn: g }] }, words };
@@ -139,9 +141,9 @@
       el.disabled = true; out.innerHTML = '<span class="spinner"></span>Checking…';
       try {
         const r = await math('steps', { lines: lines.map(L3.toSympy) });
-        const bad = r.findIndex(x => x.ok === false);
+        const bad = r.findIndex(x => x.ok === false), unread = r.filter(x => x.ok === null).length;
         out.innerHTML = `<ol>${r.map((x, i) => `<li>${x.ok === null ? '❓' : x.ok ? '✅' : '❌'} ${esc(lines[i])}${x.ok === false ? ' <b>: this line doesn\'t follow from the line before.</b>' : x.ok === null ? ` <span class="muted">(${esc(x.error)})</span>` : ''}</li>`).join('')}</ol>
-          <p>${bad < 0 ? 'Every line follows from the one before. 🎉' : `The first mistake is on line ${bad + 1}. Look at what you did between line ${bad} and line ${bad + 1}.`}</p>`;
+          <p>${bad < 0 && unread ? `No mistake found, but ${unread} line${unread === 1 ? '' : 's'} (❓) could not be checked. Write ${unread === 1 ? 'it' : 'them'} a simpler way and check again.` : bad < 0 ? 'Every line follows from the one before. 🎉' : `The first mistake is on line ${bad + 1}. Look at what you did between line ${bad} and line ${bad + 1}.`}</p>`;
       } catch (err) { out.textContent = err.message; }
       el.disabled = false;
     },
@@ -242,15 +244,6 @@
 
   // ---------- Diagram label cards (image occlusion) ----------
   const dg = { open: null, mode: 'edit', shown: new Set(), ask: null };
-  const shrink = file => new Promise((ok, bad) => {
-    const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => {
-      const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.82));
-    };
-    img.onerror = () => bad(new Error('Could not open that picture.')); img.src = url;
-  });
   function diagramView(d) {
     const dots = d.labels.map((l, i) => {
       const show = dg.mode === 'edit' || dg.shown.has(i), asked = dg.ask === i;
@@ -285,7 +278,7 @@
       inp.onchange = async () => {
         const f = inp.files[0]; if (!f) return;
         try {
-          const img = await shrink(f), name = (await askText('Name this diagram (e.g. The heart):', f.name.replace(/\.\w+$/, '')) || 'Diagram').slice(0, 60);
+          const url = URL.createObjectURL(f), img = await shrink(url, 900).finally(() => URL.revokeObjectURL(url)), name = (await askText('Name this diagram (e.g. The heart):', f.name.replace(/\.\w+$/, '')) || 'Diagram').slice(0, 60);
           const d = { id: uid(), name, img, labels: [] }; S.diagrams.push(d); save(); dg.open = d.id; dg.mode = 'edit'; render();
         } catch (e) { toast(e.message); }
       };

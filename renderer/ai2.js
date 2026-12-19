@@ -1,4 +1,4 @@
-/* global state, save, render, toast, esc, actions, slots, current, markerUI, speak, $, view, str, renderMath, renderMark */
+/* global Logic, state, save, render, toast, esc, actions, slots, current, markerUI, speak, $, view, str, renderMath, renderMark */
 'use strict';
 // v1.6 AI that lasts: the offline tutor (a small language model on this PC), a second AI opinion on marking,
 // and reading photos on this PC (no internet) for the marker and "read my writing aloud".
@@ -37,10 +37,9 @@
     const box = document.createElement('div');
     box.className = 'card second-op'; box.innerHTML = '<span class="spinner"></span>Getting a second opinion from a different AI…';
     $('#mark-out')?.append(box);
-    const q = first;
     try {
       const r = await window.api.chat({ provider: S.settings.provider, model: '' }, [...msgs], { json: true, alt: true, schema: msgs.schema, effort: msgs.effort });
-      if (markerUI.last?.r !== q) { box.remove(); return; } // a newer answer was marked meanwhile
+      if (markerUI.last?.r !== first) { box.remove(); return; } // a newer answer was marked meanwhile
       if (!r.ok) { box.remove(); return; }
       const a1 = Number(first.awarded) || 0, a2 = Logic.cleanMark({ ...r.data, type }, marks, bands).awarded;
       const gap = Math.abs(a1 - a2), big = gap >= Math.max(2, Math.ceil((Number(marks) || 0) * 0.25));
@@ -48,7 +47,10 @@
       box.innerHTML = big
         ? `<b>⚠️ The AIs disagree.</b> A second AI gave <b>${a2}/${marks}</b> (first: ${a1}/${marks}). Marking this answer is hard: check it against the mark scheme or ask your teacher.${r.data?.feedback || r.data?.summary ? `<p class="muted">Second AI: ${esc(str(r.data.feedback || r.data.summary)).slice(0, 400)}</p>` : ''}`
         : `✅ A second AI agrees: <b>${a2}/${marks}</b>.`;
-      markerUI.html = ($('#mark-out')?.innerHTML) || markerUI.html;
+      // The student may have opened another page or the bulk tab meanwhile: keep the result with the single mark.
+      const out = current === 'marker' && !markerUI.bulk && $('#mark-out');
+      if (out && !out.contains(box)) out.append(box);
+      markerUI.html = out ? out.innerHTML : markerUI.html + box.outerHTML;
     } catch { box.remove(); }
   };
 

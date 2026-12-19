@@ -388,8 +388,10 @@
   function toSympy(s) {
     let t = String(s || '').replace(/\\\(|\\\)|\$/g, '').replace(/\\left|\\right/g, '').replace(/[−–]/g, '-').replace(/×|\\times|\\cdot/g, '*').replace(/÷/g, '/');
     for (let i = 0; i < 5; i++) t = t.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '(($1)/($2))').replace(/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)');
-    t = t.replace(/√\s*(\d+|[a-z]|\([^()]*\))/gi, 'sqrt($1)').replace(/°/g, '').replace(/²/g, '^2').replace(/³/g, '^3').replace(/\\pi|π/g, 'pi').replace(/\\ln/g, 'ln').replace(/\\(sin|cos|tan|log)/g, '$1')
+    t = t.replace(/√\s*(\d+|[a-z]|\([^()]*\))/gi, 'sqrt($1)').replace(/²/g, '^2').replace(/³/g, '^3').replace(/\\pi|π/g, 'pi').replace(/\\ln/g, 'ln').replace(/\\(sin|cos|tan|sec|cosec|cot|arcsin|arccos|arctan|log|alpha|beta|gamma|delta|theta|phi|mu|sigma|omega)(?![a-z])/g, '$1').replace(/\\lambda|λ/g, 'lamda').replace(/θ/g, 'theta').replace(/α/g, 'alpha').replace(/β/g, 'beta')
       .replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\,|\\ |\\;/g, ' ').replace(/^\s*(dy\/dx|f'\(x\)|y'|y)\s*=\s*/i, '').replace(/\+\s*c\s*$/i, '+ c');
+    // Degrees count inside sin, cos and tan ("sin 30°"); in "x = 30°" the sign is only a unit.
+    t = t.replace(/(?<![a-z])(cosec|sin|cos|tan|sec|cot)([\s^²\d]*?\s*)(\([^()]*\)|\d+(?:\.\d+)?\s*°)/gi, (m, f, p, a) => f + p + a.replace(/(\d+(?:\.\d+)?)\s*°/g, '($1*pi/180)')).replace(/°/g, '');
     return t.trim();
   }
 

@@ -40,7 +40,7 @@ Reply with the same JSON. In "examiner_comment", answer their point directly and
       box.outerHTML = `<div class="card ${d ? 'warn-box' : ''}"><h3 style="margin-top:0">Second check: ${d ? `${c.r.awarded} → ${r.awarded} out of ${r.max}` : `still ${r.awarded} out of ${r.max}`}</h3><p>${esc(r.examiner_comment)}</p>
         <details><summary>See the new marking</summary>${renderMark(r, c.bands)}</details></div>`;
       if (d && c.topic) { // My progress keeps the corrected mark
-        const last = S.results.findLast(x => x.kind === 'mark' && x.topic === c.topic && x.subject === c.subject);
+        const last = S.results.findLast(x => x.kind === 'mark' && x.topic === c.topic && x.subject === c.subject && x.pct === Math.round(c.r.awarded / c.r.max * 100)); // that answer's score, not a later one's
         if (last) last.pct = Math.round(r.awarded / r.max * 100);
       }
       if (d) { const m = c.question && S.marked.find(x => x.question === c.question.slice(0, 400) && x.awarded === c.r.awarded); if (m) Object.assign(m, { awarded: r.awarded, html: renderMark(r, c.bands) }); save(); }

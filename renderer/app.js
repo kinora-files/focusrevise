@@ -49,6 +49,9 @@ function flushSave() { if (window.api?.store && save.t) { clearTimeout(save.t); 
 window.addEventListener('beforeunload', flushSave);
 window.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); }); // phones close apps without warning
 window.addEventListener('fr-store-full', () => toast('Storage is full: the last change was NOT saved. Free some space on this device.'));
+if (window.FR_NO_DB) setTimeout(() => toast('Your saved work could not be opened just now. It is not lost: close the app fully and open it again.', 15000), 1500);
+window.api?.store?.onProblem?.((kind, day) => (kind === 'restored' ? toast(`Your saved work could not be opened, so the copy from ${day} is used. The last few changes may be missing.`, 12000)
+  : toast('The last change was NOT saved. Check that the disk is not full, then change something to try again.', 8000)));
 // First run of this version: move the data out of localStorage into the file.
 if (window.api?.store && !window.api.store.load() && localStorage.getItem(KEY)) window.api.store.flush(localStorage.getItem(KEY));
 
@@ -64,9 +67,9 @@ const str = x => (typeof x === 'string' ? x : typeof x === 'number' ? String(x) 
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time, not UTC
 const speakBtn = '<button class="btn ghost small" data-act="speak" title="Read aloud">🔊 Read aloud</button><button class="btn ghost small" data-act="focus-read" title="Show one sentence at a time">📖 One at a time</button>';
 
-function toast(msg) {
+function toast(msg, ms = 3500) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500);
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 // ---------- Maths and graphs ----------
@@ -111,13 +114,15 @@ new MutationObserver(ms => {
   for (const m of ms) for (const n of m.addedNodes) renderMath(n.nodeType === 1 ? n : n.parentElement);
 }).observe(document.body, { childList: true, subtree: true });
 
+const DEVICE = window.api?.phone ? 'phone' : window.api?.web ? 'browser' : 'PC';
 // Text-to-speech uses the free voices built into Windows.
 function speak(text, onEnd) {
   speechSynthesis.cancel();
   if (!text) { onEnd?.(); return; }
   const u = new SpeechSynthesisUtterance(Logic.speakable(text).replace(/_{3,}/g, " blank "));
   u.rate = state.settings.voiceRate;
-  if (onEnd) u.onend = onEnd;
+  // A voice that fails must not leave the tutor or the hands-free cards waiting (stopping it on purpose is not a failure).
+  if (onEnd) { u.onend = onEnd; u.onerror = e => { if (!['canceled', 'interrupted'].includes(e.error)) onEnd(); }; }
   const v = speechSynthesis.getVoices().find(v => v.lang === 'en-GB');
   if (v) u.voice = v;
   speechSynthesis.speak(u);
@@ -378,7 +383,7 @@ function checkReminder() {
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   if (!s.remindAt || hhmm < s.remindAt || s.lastRemind === todayStr()) return;
   s.lastRemind = todayStr(); save();
-  const due = state.decks.reduce((n, d) => n + d.cards.filter(c => Logic.isDue(c)).length, 0);
+  const due = dueCount();
   const todays = state.tasks.filter(t => !t.done && t.day === todayStr()).length;
   const exam = state.exams.filter(e => Logic.daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
   notify('Time to revise 📚', [todays && `${todays} task(s) planned today.`, due && `${due} flashcards due.`,
@@ -445,7 +450,8 @@ const views = {
     const due = dueCount();
     const streak = streakDays(), goal = Number(state.settings.goal) || 4;
     const lastB = state.settings.lastBackup, hasData = state.decks.reduce((n, d) => n + d.cards.length, 0) >= 10 || state.results.length >= 5;
-    const needBackup = hasData && (!lastB || Logic.daysUntil(lastB) < -14);
+    const inCloud = Date.now() - (Number(localStorage.getItem('fr-cloud-last')) || 0) < 14 * 864e5; // backed up to Google Drive
+    const needBackup = hasData && !inCloud && (!lastB || Logic.daysUntil(lastB) < -14);
     const exams = state.exams.filter(e => Logic.daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
     const blocks = state.focusLog[todayStr()] || 0;
     const weak = Logic.weakTopics(state.results).find(r => r.avg < 70);
@@ -481,7 +487,7 @@ const views = {
     const tasks = state.tasks.filter(t => has(t.text, t.subject)).map(t =>
       `<div class="task"><span>✅ ${esc(t.text)} <span class="muted">· ${esc(t.subject)}</span></span><button class="btn small" data-act="go" data-view="planner">Planner</button></div>`);
     const cards = state.decks.flatMap(d => d.cards.filter(c => has(c.front, c.back, d.name)).map(c =>
-      `<div class="task"><span>🃏 <b>${esc(c.front)}</b> — ${esc(c.back)} <span class="muted">· ${esc(d.name)}</span></span><button class="btn small" data-act="go" data-view="cards">Flashcards</button></div>`));
+      `<div class="task"><span>🃏 <b>${esc(c.front)}</b> — ${esc(c.back)} <span class="muted">· ${esc(d.name)}</span></span><button class="btn small" data-act="card-find" data-id="${esc(d.id)}">Open deck</button></div>`));
     const papers = state.papers.filter(p => has(p.original, p.subject, p.board)).map(p =>
       `<div class="task" data-file="${esc(p.file)}"><span>📚 ${esc(p.original)} <span class="muted">· ${esc(p.subject)} ${esc(p.board)}</span></span><button class="btn small" data-act="lib-open">Open</button></div>`);
     const topics = Logic.weakTopics(state.results).filter(r => has(r.topic, r.subject)).map(r =>
@@ -539,7 +545,7 @@ const views = {
         <label><input type="checkbox" data-act-change="set" name="flow" ${state.settings.flow ? 'checked' : ''}> Keep going when the timer ends (no forced break: take one when you're ready)</label>
         <label>Daily goal <select data-act-change="set" name="goal" style="width:auto">${opts([2, 3, 4, 6, 8, 10].map(n => [n, n + ' blocks']), Number(state.settings.goal))}</select></label>
         <label><input type="checkbox" data-act-change="set" name="buddy" ${state.settings.buddy ? 'checked' : ''}> 👥 Study buddy: a calm buddy who works alongside you</label>
-        <label>Gentle nudge if I stop using the computer for <select data-act-change="set" name="idleNudge" style="width:auto">${opts([[0, 'Off'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes']], Number(state.settings.idleNudge))}</select></label>
+        <label>Gentle nudge if I stop using the ${DEVICE === 'phone' ? 'phone' : 'computer'} for <select data-act-change="set" name="idleNudge" style="width:auto">${opts([[0, 'Off'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes']], Number(state.settings.idleNudge))}</select></label>
         <p class="muted">Space bar starts and pauses. ${state.focusLog[todayStr()] || 0} blocks done today.</p>
       </div>
       ${buddyCard()}${slot('focus')}
@@ -707,7 +713,7 @@ const views = {
         <label>Marks <select data-act-change="bank-filter" name="maxMarks">${opts([[3, '1-3'], [6, 'Up to 6'], [9, 'Up to 9'], [40, 'Any']], b.maxMarks)}</select></label>
         <div class="grow"><label>Topic</label><input data-act-change="bank-filter" name="q" placeholder="e.g. bonding" value="${esc(b.q)}"></div></div>
       ${renderQuestions(b.list, 'bank')}
-      <details class="card"><summary><b>➕ Add your own question</b> (e.g. from a past paper you downloaded: it stays private on this PC)</summary>
+      <details class="card"><summary><b>➕ Add your own question</b> (e.g. from a past paper you downloaded: it stays private on this ${DEVICE})</summary>
         <form id="bank-add-form" class="stack" style="margin-top:10px">${ctxFields({ ...s, subject, level })}
           <div class="row"><div class="grow"><label>Topic</label><input name="topic" required></div>
           <div style="width:110px"><label>Marks</label><input name="marks" type="number" min="1" max="40" required></div>
@@ -751,7 +757,7 @@ const views = {
           <div class="row"><div class="grow"><input id="key" type="password" placeholder="${p.hasKey ? 'Saved. Paste a new key to replace it.' : 'Paste your free key'}"></div>
           <button class="btn" data-act="key-save">Save key</button>${p.ownKey ? '<button class="btn ghost" data-act="key-remove">Remove my key</button>' : ''}</div>
           <p class="muted">Get a free key: <button class="link" data-act="ext" data-url="${esc(p.keyUrl)}">${esc(p.keyUrl)}</button>.
-          Your key is stored encrypted on this PC only.</p></div>`
+          Your key is stored on this ${DEVICE} only${DEVICE === 'PC' ? ', encrypted' : ''}.</p></div>`
         : `<p class="muted">No key needed. Install Ollama from <button class="link" data-act="ext" data-url="${esc(p.keyUrl)}">ollama.com</button>,
            then in a terminal run <code>ollama pull gemma3</code>. Needs a strong PC.</p>`}
         <div><label>Model</label><div class="row"><div class="grow">
@@ -760,7 +766,7 @@ const views = {
           <button class="btn ghost" data-act="ai-test">Test</button></div>
           ${models.length ? `<p class="muted">${models.length} models available.</p>` : ''}</div>
         ${s.provider === 'gemini' ? '<p class="muted">Gemini\'s free plan has daily limits. Google may use free-plan requests to improve its products, so don\'t send personal details. Google\'s terms may require you to be 18+: ask a parent to create the key if needed.</p>' : ''}
-        ${s.provider === 'groq' ? '<p class="muted">Groq cannot read photos. Use it for explanations and questions only.</p>' : ''}
+        ${s.provider === 'groq' ? '<p class="muted">Groq reads up to 3 photos at a time. For more, choose Gemini.</p>' : ''}
         <p class="muted">🎤 Voice typing sends your recording to Groq's free AI to turn it into text. It is not kept by this app. Offline, press Windows + H instead.</p>
       </div>
       <div class="card stack" id="timings"><h2 style="margin-top:0">Flashcard timings</h2>
@@ -786,12 +792,12 @@ const views = {
         <label><input type="checkbox" data-act-change="set" name="reduceMotion" ${s.reduceMotion ? 'checked' : ''}>Reduce animations</label>
         <p>Preview: The quick brown fox jumps over the lazy dog. ${speakBtn}</p></div>
       <div class="card stack"><h2 style="margin-top:0">Daily reminder</h2>
-        <p>Get a Windows notification at this time each day with what to revise. It works while FocusRevise is open (it can be minimised).</p>
+        <p>Get a notification at this time each day with what to revise.${DEVICE === 'phone' ? '' : ` It works while FocusRevise is open${DEVICE === 'PC' ? ' (it can be minimised)' : ''}.`}</p>
         <div class="row"><label>Remind me at <input type="time" data-act-change="set" name="remindAt" value="${esc(s.remindAt)}" style="width:auto"></label>
         ${s.remindAt ? '<button class="btn ghost small" data-act="remind-off">Turn off</button>' : ''}</div></div>
       <div class="card stack" id="updates"><h2 style="margin-top:0">App updates</h2>${updateInfo()}</div>
       <div class="card stack"><h2 style="margin-top:0">Your data</h2>
-        <p>Everything is saved on this PC only. Make a backup now and then.</p>
+        <p>Everything is saved on this ${DEVICE}${Number(localStorage.getItem('fr-cloud-last')) ? ' and backed up to your Google Drive' : ' only. Make a backup now and then'}.</p>
         <div class="row"><button class="btn ghost" data-act="export">Save backup file</button>
         <button class="btn ghost" data-act="import">Load backup file</button></div>
         <button class="link" data-act="tour-again">Show the welcome tour again</button>
@@ -1177,7 +1183,8 @@ function shrink(src, max = 1600, check = false) {
       const k = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement('canvas');
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); // see-through pictures would turn black as JPEG
+      g.drawImage(img, 0, 0, c.width, c.height);
       if (check) { const w = photoProblem(c); if (w) toast(w); }
       let out;
       for (const q of [0.85, 0.75, 0.65, 0.55]) { out = c.toDataURL('image/jpeg', q); if (out.length < 950000) break; }
@@ -1282,7 +1289,7 @@ function aiPractice(list, d, max) {
   const parts = Logic.topicParts(d.topic);
   const lines = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split('\n') : []).map(x => (str(x) || String(x ?? '')).trim()).filter(Boolean);
   const made = list.filter(q => str(q?.question) && Number(q.marks) > 0).map(q => ({
-    id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), topics: (Array.isArray(q.topics) ? q.topics : []).map(str).filter(Boolean).slice(0, 5), marks: Math.min(Number(q.marks), max),
+    id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), topics: (Array.isArray(q.topics) ? q.topics : []).map(str).filter(Boolean).slice(0, 5), marks: Math.max(1, Math.min(Math.round(Number(q.marks)), max)),
     type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
     question: Logic.fixBreaks(str(q.question)), case_study: Logic.fixBreaks(str(q.case_study)), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
     answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: lines(q.mark_scheme).map(Logic.fixBreaks),
@@ -1341,6 +1348,8 @@ function addCards(name, subject, cards) {
 
 // ---------- Multiple choice ----------
 const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
+// About a minute a question, plus the student's own extra time (more.js).
+const mcqEnd = (n, level) => Date.now() + Math.ceil(n * (level === 'gcse' ? 1 : 1.25) * (1 + (Number(state.settings.accessExtra) || 0) / 100)) * 60000;
 const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...state.mcqBank];
 const LETTERS = ['A', 'B', 'C', 'D'];
 function mcqTestView() {
@@ -1410,7 +1419,7 @@ async function mcqStart(ctx, btn) {
   if (qs.length && qs.length < ctx.count) toast(`${qs.length} of ${ctx.count} questions ready (some the AI wrote failed the accuracy checks).`);
   if (!qs.length) { toast('No questions found. Try another topic or leave the topic empty.'); return; }
   Object.assign(mcqUI, { phase: 'test', again: false, qs: qs.map(q => Logic.shuffleOptions(q)), i: 0, picks: [], ctx,
-    ends: Date.now() + Math.ceil(qs.length * (ctx.level === 'gcse' ? 1 : 1.25)) * 60000 });
+    ends: mcqEnd(qs.length, ctx.level) });
   render();
 }
 
@@ -1434,7 +1443,7 @@ const actions = {
     m.phase = 'done'; render(); view.scrollTop = 0;
   },
   'mcq-new': () => { mcqUI.phase = 'setup'; render(); },
-  'mcq-again': () => { Object.assign(mcqUI, { phase: 'test', again: true, i: 0, picks: [], qs: mcqUI.qs.map(q => Logic.shuffleOptions(q)), ends: Date.now() + Math.ceil(mcqUI.qs.length * (mcqUI.ctx.level === 'gcse' ? 1 : 1.25)) * 60000 }); render(); },
+  'mcq-again': () => { Object.assign(mcqUI, { phase: 'test', again: true, i: 0, picks: [], qs: mcqUI.qs.map(q => Logic.shuffleOptions(q)), ends: mcqEnd(mcqUI.qs.length, mcqUI.ctx.level) }); render(); },
   'mcq-cards': () => {
     const m = mcqUI;
     addCards(`Multiple choice mistakes: ${m.ctx.subject}`, m.ctx.subject, m.qs.filter((q, i) => m.picks[i] !== q.answer)
@@ -1489,7 +1498,7 @@ const actions = {
 
   // flashcards
   study: el => {
-    const d = state.decks.find(x => x.id === el.dataset.id), cram = el.dataset.cram;
+    const d = deckFor(el.dataset.id), cram = el.dataset.cram; if (!d) return;
     Object.assign(cardsUI, { studying: d.id, title: d.name, flipped: false, cram: !!cram, history: [], typed: '', peeked: false, ai: null, hardSeen: new Set(), graded: new Set() });
     const pick = cram === 'tricky' ? c => !c.susp && (c.lapses || 0) >= Logic.TRICKY : cram ? c => !c.susp : c => Logic.isDue(c);
     cardsUI.queue = Logic.shuffle(d.cards.filter(pick));
@@ -1506,7 +1515,7 @@ const actions = {
     const id = cardsUI.queue[0]?.id, deck = id && deckOf(id);
     if (!deck) { cardsUI.queue.shift(); cardsUI.flipped = false; render(); return; } // deleted while studying (e.g. by sync)
     const card = deck.cards.find(c => c.id === id), g = el.dataset.g; // the deck's copy: the queue's may be older
-    const before = { queue: [...cardsUI.queue], card, daily: [], first: !cardsUI.graded?.has(id) };
+    const before = { queue: [...cardsUI.queue], card, daily: [], first: !cardsUI.graded?.has(id), hard: !!cardsUI.hardSeen?.has(id) };
     cardsUI.queue.shift();
     // Remember how it went (for Daily cards): the score, extra goes in this session, and when.
     const typed = cardsUI.typed.trim(), aiPct = cardsUI.ai?.id === card.id && Number.isFinite(cardsUI.ai.score) ? cardsUI.ai.score : null;
@@ -1543,14 +1552,16 @@ const actions = {
     if (deck) deck.cards = deck.cards.map(c => (c.id === h.card.id ? h.card : c));
     h.daily.forEach(r => { r.done = r.done.filter(x => x !== h.card.id); });
     if (h.first) cardsUI.graded.delete(h.card.id);
+    if (!h.hard) cardsUI.hardSeen?.delete(h.card.id);
     Object.assign(cardsUI, { queue: h.queue, flipped: true, peeked: true, typed: '', ai: null }); save(); render(); toast('Undone: answer that card again');
   },
   'deck-export': el => {
-    const d = state.decks.find(x => x.id === el.dataset.id);
-    download(`${d.name}.txt`, Logic.ankiText(d.cards)).then(ok => ok && toast('Saved. In Anki: File → Import, and pick this file.'));
+    const d = deckFor(el.dataset.id); if (!d) return;
+    // Fill-the-gap cards go as question and answer, or the front would show the answer.
+    download(`${d.name}.txt`, Logic.ankiText(d.cards.map(c => { if (!Logic.isCloze(c.front)) return c; const [front, back] = Logic.clozeSides(c.front, c.back); return { front, back }; }))).then(ok => ok && toast('Saved. In Anki: File → Import, and pick this file.'));
   },
   'card-edit': el => {
-    const c = state.decks.find(x => x.id === el.dataset.deck).cards.find(x => x.id === el.dataset.id);
+    const c = deckFor(el.dataset.deck)?.cards.find(x => x.id === el.dataset.id); if (!c) return;
     el.closest('.task').outerHTML = `<form class="row edit-card task" data-deck="${esc(el.dataset.deck)}" data-id="${esc(c.id)}">
       <div class="grow"><input name="front" required value="${esc(c.front)}" aria-label="Front"></div>
       <div class="grow"><input name="back" ${Logic.isCloze(c.front) ? '' : 'required'} value="${esc(c.back)}" aria-label="Back"></div>
@@ -1561,7 +1572,7 @@ const actions = {
   },
   'notes-cards': el => chooseImages(async imgs => {
     if (!imgs.length) return;
-    const deck = state.decks.find(x => x.id === el.dataset.id);
+    const deck = deckFor(el.dataset.id); if (!deck) return;
     const msgs = Logic.PROMPTS.notesCards(deck.subject, state.settings.level, 15);
     msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...imgs.map(url => ({ type: 'image_url', image_url: { url } }))];
     toast('Reading your notes… this can take 20-60 seconds.');
@@ -1576,28 +1587,33 @@ const actions = {
     const r = await window.api.cardsImport();
     el.disabled = false;
     if (!r.ok) { toast(r.error); return; }
-    let n = 0, pics = 0; const added = [];
+    let n = 0, pics = 0, had = 0; const added = []; // the cards that came in now
     if (r.data.some(d => d.cards.some(c => c.img))) toast('Importing pictures…');
     for (const d of r.data) {
+      const parts = String(d.name).split('::').map(folderName).filter(Boolean), full = parts.join('::');
+      const isParent = r.data.some(o => String(o.name).startsWith(d.name + '::'));
+      const name = parts[parts.length - 1] || d.name, group = isParent ? full : parts.slice(0, -1).join('::');
+      // The same file again (or a newer copy of it) only adds the cards that are new.
+      const old = state.decks.find(x => x.name === name && (x.group || '') === group), known = new Set((old?.cards || []).map(c => `${c.front}\n${c.back}`));
       const cards = [];
       for (const c of d.cards) {
+        if (known.has(`${c.front}\n${c.back}`)) { had++; continue; }
         const card = { id: uid(), front: c.front, back: c.back, box: 1 };
         // Pictures are shrunk to keep within the app's storage.
         if (c.img) { try { card.img = await shrink(c.img, 700); pics++; } catch { /* skip unreadable picture */ } }
         cards.push(card);
       }
-      const parts = String(d.name).split('::').map(folderName).filter(Boolean), full = parts.join('::');
-      const isParent = r.data.some(o => String(o.name).startsWith(d.name + '::'));
-      const deck = { id: uid(), name: parts[parts.length - 1] || d.name, group: isParent ? full : parts.slice(0, -1).join('::'), subject: state.settings.subject, cards };
-      state.decks.push(deck); added.push(deck);
+      if (old) old.cards.push(...cards); else state.decks.push({ id: uid(), name, group, subject: state.settings.subject, cards });
+      added.push(...cards);
       n += cards.length;
     }
-    if (!r.data.length) return;
+    const bad = r.failed?.length ? ` Could not read: ${r.failed.map(f => f.name || f).join(', ')}.` : '';
+    if (!r.data.length) { if (bad) toast(bad.trim(), 8000); return; }
     if (save() === false) {
-      added.forEach(d => d.cards.forEach(c => delete c.img));
+      added.forEach(c => delete c.img);
       save(); toast('Storage full: cards imported without their pictures.'); render(); return;
     }
-    state.folders = folderPaths(); render(); toast(`Imported ${n} cards in ${r.data.length} deck(s)${pics ? ` with ${pics} pictures` : ''}, in Anki's folders.`);
+    state.folders = folderPaths(); render(); toast(`Imported ${n} cards in ${r.data.length} deck(s)${pics ? ` with ${pics} pictures` : ''}, in Anki's folders.${had ? ` ${had} you already had.` : ''}${bad}`, bad ? 8000 : undefined);
   },
   'timing-reset': () => { state.timing = structuredClone(DEFAULTS.timing); save(); render(); toast('Timings reset'); },
   'say-card': () => { const c = cardsUI.queue[0]; if (!c) return; const [q, a] = cardSides(c); speak(cardsUI.flipped ? `${q}. ${a}` : q); },
@@ -1615,6 +1631,7 @@ const actions = {
     render();
   },
   'deck-open': el => { cardsUI.open = el.dataset.id; cardsUI.panels = { add: !state.decks.find(d => d.id === el.dataset.id)?.cards.length }; render(); view.scrollTop = 0; window.scrollTo(0, 0); },
+  'card-find': el => { go('cards'); actions['deck-open'](el); },
   'deck-back': () => { cardsUI.open = null; render(); },
   // Like Anki: one name box; "Biology::Cells" makes the deck Cells inside the folder Biology.
   'deck-new': async el => {
@@ -1639,6 +1656,7 @@ const actions = {
     const from = el.dataset.path, name = folderName(await askText('Rename folder to:', from.split('::').pop()));
     if (!name) return;
     const to = (parentOf(from) ? parentOf(from) + '::' : '') + name;
+    if (to !== from && folderPaths().includes(to) && !confirm(`There is already a folder called "${name}". Put both together?`)) return;
     moveFolder(from, to); if (cardsUI.open === 'folder:' + from) cardsUI.open = 'folder:' + to; save(); render();
   },
   'folder-del': el => {
@@ -1655,7 +1673,7 @@ const actions = {
   },
   'study-exit': () => { Object.assign(cardsUI, { studying: null, ai: null }); save(); render(); },
   'deck-del': el => { if (confirm('Delete this deck and all its cards?')) { state.decks = state.decks.filter(d => d.id !== el.dataset.id); cardsUI.open = null; save(); render(); } },
-  'card-del': el => { const d = state.decks.find(x => x.id === el.dataset.deck); d.cards = d.cards.filter(c => c.id !== el.dataset.id); save(); render(); },
+  'card-del': el => { const d = deckFor(el.dataset.deck); if (!d) return; d.cards = d.cards.filter(c => c.id !== el.dataset.id); save(); render(); },
 
   // explain
   breakdown: async el => {
@@ -1727,8 +1745,7 @@ const actions = {
   },
   'bank-export': () => {
     if (!state.bank.length) { toast('Your bank is empty. Add or practise questions first.'); return; }
-    download(`focusrevise-questions-${todayStr()}.json`, JSON.stringify({ focusreviseQuestions: 1, questions: state.bank }, null, 2), 'application/json');
-    toast('Saved. Send the file to a friend: they press "Import questions".');
+    download(`focusrevise-questions-${todayStr()}.json`, JSON.stringify({ focusreviseQuestions: 1, questions: state.bank }, null, 2), 'application/json').then(ok => ok && toast('Saved. Send the file to a friend: they press "Import questions".'));
   },
   'bank-import': () => {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json';
@@ -1745,7 +1762,8 @@ const actions = {
   },
   'bank-del': el => {
     if (!confirm('Remove this question from your bank?')) return;
-    state.bank = state.bank.filter(q => q.id !== el.dataset.id); save(); render();
+    const gone = state.bank.find(q => q.id === el.dataset.id);
+    state.bank = state.bank.filter(q => q !== gone); state.redo = state.redo.filter(q => q.question !== gone?.question); save(); render();
   },
 
   // marker
@@ -1826,12 +1844,12 @@ const actions = {
     if (!(d.marks >= 1 && d.marks <= 40)) { toast('Enter how many marks the question is worth (1 to 40).'); return; }
     if (!d.typed.trim()) {
       if (markerUI.answer.length) { await actions['mk-read']($('[data-act="mk-read"]') || el); return; }
-      toast('Type your answer, or add a photo of it.'); return;
+      if (!markerUI.diagramImg.length) { toast('Type your answer, or add a photo of it.'); return; }
     }
     const { type, bands } = markSetup();
     const msgs = Logic.PROMPTS.mark({ subject: d.subject, level: d.level, board: d.board, question: d.question.trim(), marks: d.marks, type, bands,
       markScheme: d.scheme.trim(), caseStudy: d.caseText.trim(), hasCaseImages: markerUI.caseImg.length > 0, hasSchemeImages: markerUI.schemeImg.length > 0,
-      hasAnswerImages: markerUI.answer.length > 0, hasDiagramImages: markerUI.diagramImg.length > 0, answer: d.typed.trim() });
+      hasAnswerImages: markerUI.answer.length > 0, hasDiagramImages: markerUI.diagramImg.length > 0, answer: d.typed.trim() || '(see the diagram)' });
     const img = url => ({ type: 'image_url', image_url: { url } });
     // The answer photos go too: reading handwriting into text loses any diagram, graph or working drawn on the page.
     const tagged = (list, label) => list.flatMap(u => [{ type: 'text', text: label }, img(u)]);
@@ -1849,12 +1867,16 @@ const actions = {
       markerUI.html = renderMark(r, bands) + window.disagreeBtn(ctx) + (state.settings.autoFix ? '' : '<div class="row"><button class="btn ghost" data-act="missed-cards">🃏 Turn what I missed into flashcards</button></div>');
       const pct = r.max ? (r.awarded / r.max) * 100 : 0;
       // The very same answer marked again gives the same mark: don't count it twice in My progress.
-      const k = cacheKey(msgs), again = (markerUI.counted ||= new Set()).has(k); markerUI.counted.add(k);
+      const k = cacheKey(msgs), again = (markerUI.counted ||= new Set()).has(k) || state.marked.some(m => m.k === k); markerUI.counted.add(k);
       if (r.max && !again) { record(d.subject, d.topic, pct, 'mark'); window.logMistakes(r, about); }
-      if (markerUI.fromQ?.question === d.question.trim()) trackRedo(markerUI.fromQ, pct);
+      if (markerUI.fromQ?.question === d.question.trim()) {
+        trackRedo(markerUI.fromQ, pct);
+        // A mock exam's answer: its mark goes into the mock's total.
+        if (r.max && mockUI.phase === 'done' && !mockUI.saved && mockUI.written.includes(markerUI.fromQ)) { markerUI.fromQ.got = Math.round(r.awarded / r.max * Number(markerUI.fromQ.marks)); mockScored(); }
+      }
       // Keep the last 30 marked answers to look back at (My progress page).
       const html = renderMark(r, bands);
-      state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: d.topic.trim(), question: d.question.trim().slice(0, 400), awarded: r.awarded, max: r.max, html }, ...state.marked.filter(m => m.html !== html)].slice(0, 30);
+      state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: d.topic.trim(), question: d.question.trim().slice(0, 400), awarded: r.awarded, max: r.max, html, k }, ...state.marked.filter(m => m.html !== html)].slice(0, 30);
       if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
       if (!d.topic.trim()) markerUI.html += '<p class="muted">Tip: type the topic next time to track your weak spots in My progress.</p>';
     } catch (e) { markerUI.html = aiError(e) + window.queueMark(e, { msgs, marks: d.marks, type, bands, answer: d.typed.trim(), ...about }); }
@@ -1865,16 +1887,17 @@ const actions = {
 
   // library
   'lib-import': async () => {
-    const files = await window.api.libraryImport();
+    const got = await window.api.libraryImport(), files = got.filter(f => !f.error), bad = got.filter(f => f.error);
     const s = state.settings;
-    files.forEach(f => state.papers.push({ ...f, subject: s.subject, board: s.board, kind: /mark|ms/i.test(f.original) ? 'scheme' : 'paper' }));
-    save(); render(); if (files.length) toast(`Added ${files.length} paper(s). Set subject and board next to each one.`);
+    files.forEach(f => state.papers.push({ ...f, subject: s.subject, board: s.board, kind: /mark.?scheme|(^|[^a-z])r?ms(?![a-z])/i.test(f.original) ? 'scheme' : 'paper' }));
+    if (files.length) { save(); render(); }
+    if (got.length) toast(`${files.length ? `Added ${files.length} paper(s). Set subject and board next to each one.` : ''}${bad.length ? ` Could not add: ${bad.map(f => f.original).join(', ')}.` : ''}`.trim(), bad.length ? 8000 : undefined);
   },
   'lib-open': async el => { const r = await window.api.libraryOpen(el.closest('[data-file]').dataset.file); if (r) toast(r); },
   'lib-del': async el => {
     const file = el.closest('[data-file]').dataset.file;
     if (!confirm('Remove this paper from the app?')) return;
-    await window.api.libraryRemove(file);
+    if (await window.api.libraryRemove(file) === false) { toast('That paper is open in another program. Close it there first, then remove it.'); return; }
     state.papers = state.papers.filter(p => p.file !== file); save(); render();
   },
 
@@ -2126,6 +2149,12 @@ function putCards(deckId, cards) {
   deck.cards.push(...cards.map(c => ({ id: uid(), ...c, box: 1 }))); save();
   if (current === 'cards' && !cardsUI.studying) render();
 }
+// A deck can go while its page is open (deleted on another device and synced): say so instead of failing.
+function deckFor(id) {
+  const d = state.decks.find(x => x.id === id);
+  if (!d) { toast('That deck is gone: it was deleted here or on another device.'); render(); }
+  return d;
+}
 const deckOf = cardId => state.decks.find(d => d.cards.some(c => c.id === cardId));
 function moveCard(fromId, cardId, toId, beforeId) {
   const from = state.decks.find(d => d.id === fromId), to = state.decks.find(d => d.id === toId);
@@ -2183,7 +2212,10 @@ view.addEventListener('submit', async e => {
     const d = readForm(f); if (!d.text.trim()) return;
     plannerUI.day = d.day; state.tasks.push({ id: uid(), subject: d.subject, text: d.text.trim(), day: d.day, done: false }); save(); render();
   } else if (f.id === 'exam-form') {
-    const d = Object.fromEntries(new FormData(f)); state.exams.push({ id: uid(), ...d }); save(); render();
+    const d = Object.fromEntries(new FormData(f));
+    if (d.date < todayStr()) { toast('That date has already passed. Check the year.'); return; }
+    if (state.exams.some(x => x.subject === d.subject && x.date === d.date && (x.paper || '').trim().toLowerCase() === d.paper.trim().toLowerCase())) { toast('That exam is already on your list.'); return; }
+    state.exams.push({ id: uid(), ...d, paper: d.paper.trim() }); save(); render();
   } else if (f.id === 'bank-add-form') {
     const d = readForm(f);
     const scheme = d.scheme.split('\n').map(x => x.trim()).filter(Boolean);
@@ -2203,11 +2235,11 @@ view.addEventListener('submit', async e => {
     state.timing = { again: num(d.again, 3), hard: num(d.hard, 30), boxes: [0, 1, 2, 3].map(i => num(d['b' + i], 365)), againAfter: num(d.againAfter, 50), hardAfter: num(d.hardAfter, 50) };
     save(); render(); toast('Timings saved');
   } else if (f.classList.contains('deck-edit')) {
-    const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.id);
+    const d = Object.fromEntries(new FormData(f)), deck = deckFor(f.dataset.id); if (!deck) return;
     deck.name = d.name.trim() || deck.name; deck.subject = d.subject; deck.group = (d.group || '').split('::').map(folderName).filter(Boolean).join('::').slice(0, 160);
     save(); render(); toast('Deck saved');
   } else if (f.classList.contains('edit-card')) {
-    const d = Object.fromEntries(new FormData(f)), deck = state.decks.find(x => x.id === f.dataset.deck);
+    const d = Object.fromEntries(new FormData(f)), deck = deckFor(f.dataset.deck); if (!deck) return;
     if (!d.front.trim()) { toast('The front of the card is empty.'); return; }
     deck.cards = deck.cards.map(c => {
       if (c.id !== f.dataset.id) return c;
@@ -2230,12 +2262,13 @@ view.addEventListener('submit', async e => {
       try { card.img = await shrink(url, 700); } catch (err) { toast(err.message); }
       URL.revokeObjectURL(url);
     }
-    state.decks.find(x => x.id === f.dataset.id).cards.push(card); cardsUI.open = f.dataset.id;
+    const into = deckFor(f.dataset.id); if (!into) return;
+    into.cards.push(card); cardsUI.open = f.dataset.id;
     const full = save() === false;
     if (full) { delete card.img; save(); }
     render(); toast(full ? 'Storage full: card saved without its picture.' : 'Card added');
   } else if (f.classList.contains('ai-cards')) {
-    const deck = state.decks.find(x => x.id === f.dataset.id);
+    const deck = deckFor(f.dataset.id); if (!deck) return;
     const d = Object.fromEntries(new FormData(f));
     try {
       const cloze = d.kind === 'cloze';

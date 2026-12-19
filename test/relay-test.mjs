@@ -27,4 +27,7 @@ answer = o => new Response('{}', { status: /K1/.test(o.headers['x-goog-api-key']
 for (let i = 0; i < 8; i++) { r = await call('/gemini-native/models/gemini-flash-latest:generateContent', { headers: { 'x-goog-api-key': 'secret-token' } }); assert.strictEqual(r.status, 200); }
 answer = () => new Response('busy', { status: 429, headers: { 'retry-after': '9' } });
 r = await call('/groq/chat/completions'); assert.strictEqual(r.status, 429); assert.strictEqual(r.headers.get('retry-after'), '9'); assert.strictEqual(sent.length, 1);
+// The AI service does not answer at all: a clear message, not a crash.
+answer = () => { throw new TypeError('fetch failed'); };
+r = await call('/gemini/chat/completions'); assert.strictEqual(r.status, 502); assert.strictEqual(sent.length, 2, 'every key was tried');
 console.log('relay test passed');

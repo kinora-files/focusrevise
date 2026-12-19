@@ -9,7 +9,7 @@ const code = fs.readFileSync(path.join(__dirname, '..', 'web', 'web-api.js'), 'u
 async function phone(version, release) {
   const installs = [];
   const ctx = {
-    console, URL, TextDecoder, setTimeout, navigator: { onLine: true },
+    console, URL, TextDecoder, AbortSignal, setTimeout, navigator: { onLine: true },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     fetch: async () => ({ ok: true, json: async () => release }),
   };

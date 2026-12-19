@@ -43,7 +43,7 @@
     const seen = new Map();
     names.map(n => String(n || '').trim()).filter(n => n && n.length < 60).forEach(n => { if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n); });
     const list = [...seen.values()].sort((a, b) => a.localeCompare(b));
-    return { chapters: [], list };
+    return list;
   }
   hooks.render.push(() => {
     view.querySelectorAll('form').forEach(f => {
@@ -57,13 +57,12 @@
   const clean = t => t.replace(/\s+and\s+/gi, ' ');
   function drawBox(f) {
     const box = f.querySelector('.tp-box'), inp = f.querySelector('input[name=topic]');
-    const { chapters, list } = topicsFor(f.querySelector('[name=subject]').value, f.querySelector('[name=level]')?.value || S.settings.level);
+    const list = topicsFor(f.querySelector('[name=subject]').value, f.querySelector('[name=level]')?.value || S.settings.level);
     const have = chosen(inp), filter = (box.dataset.q || '').toLowerCase();
     const item = (label, value) => `<label class="tp-item"><input type="checkbox" value="${esc(value)}" ${have.has(value.toLowerCase()) ? 'checked' : ''}> ${esc(label)}</label>`;
     const shown = list.filter(t => !filter || t.toLowerCase().includes(filter));
     box.innerHTML = `<div class="row"><div class="grow"><input class="tp-q" placeholder="Filter the list…" value="${esc(box.dataset.q || '')}" aria-label="Filter topics"></div>
       <button type="button" class="btn ghost small tp-clear">Clear</button><button type="button" class="btn small tp-done">Done</button></div>
-      ${chapters.length ? `<h4 style="margin:8px 0 4px">📘 Edexcel Pure Maths chapters</h4><div class="tp-grid">${chapters.filter(c => !filter || c.t.toLowerCase().includes(filter)).map(c => item(`Y${c.y} Ch ${c.c}: ${c.t}`, clean(c.t))).join('')}</div>` : ''}
       <p class="muted" style="margin:6px 0">${list.length} topics. Type in the filter box to find one fast.</p>
       ${shown.length ? `<div class="tp-grid">${shown.map(t => item(t, clean(t))).join('')}</div>` : '<p class="muted">No topics saved for this subject yet. Type one in the box, or add some on the Topic checklist page.</p>'}
       <p class="muted" style="margin:6px 0 0">Tick as many as you like: they go into the topic box, separated by commas.</p>`;

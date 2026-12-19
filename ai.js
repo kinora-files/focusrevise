@@ -72,8 +72,10 @@ const retry = { ms: 2000, timeout: 60000, total: 150000, second: 1000, patience:
 const noShape = new Set(); // models that don't take a fixed reply shape
 const cancelled = () => Object.assign(new Error('Cancelled.'), { cancelled: true });
 const sleep = (ms, signal) => new Promise((ok, no) => {
-  const t = setTimeout(ok, ms);
-  signal?.addEventListener('abort', () => { clearTimeout(t); no(cancelled()); });
+  if (signal?.aborted) { no(cancelled()); return; }
+  const stop = () => { clearTimeout(t); no(cancelled()); };
+  const t = setTimeout(() => { signal?.removeEventListener('abort', stop); ok(); }, ms);
+  signal?.addEventListener('abort', stop, { once: true });
 });
 const hasPhoto = messages => messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'image_url'));
 
@@ -101,19 +103,24 @@ async function post(url, key, body, { signal, onToken } = {}) {
       return { ok: res.ok, status: res.status, text, wait: waitFor(res, text) };
     }
     const reader = res.body.getReader(), dec = new TextDecoder();
-    let rest = '', all = '';
+    let rest = '', all = '', bad = null;
+    const line = l => {
+      if (!l.startsWith('data:') || l.includes('[DONE]')) return;
+      let d; try { d = JSON.parse(l.slice(5)); } catch { return; }
+      if (d.error) bad ||= { ok: false, status: Number(d.error.code) || 503, text: JSON.stringify(d), wait: 0 }; // it broke off half way
+      const t = d.choices?.[0]?.delta?.content;
+      if (t) { all += t; onToken(all); }
+    };
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       alive();
       rest += dec.decode(value, { stream: true });
       const lines = rest.split(/\r?\n/); rest = lines.pop();
-      for (const l of lines) {
-        if (!l.startsWith('data:') || l.includes('[DONE]')) continue;
-        let d; try { d = JSON.parse(l.slice(5)).choices?.[0]?.delta?.content; } catch { continue; }
-        if (d) { all += d; onToken(all); }
-      }
+      lines.forEach(line);
     }
+    line(rest); // the last line may have no line break
+    if (bad) return bad;
     return { ok: true, status: 200, text: JSON.stringify({ choices: [{ message: { content: all } }] }), wait: 0 };
   } catch (e) {
     if (signal?.aborted) throw cancelled();
@@ -302,7 +309,7 @@ async function transcribe(keys, audio, mime = 'audio/webm', base = PROVIDERS.gro
   let last;
   for (const key of keys) {
     const form = new FormData();
-    form.append('file', new Blob([audio], { type: mime }), 'speech.webm');
+    form.append('file', new Blob([audio], { type: mime }), `speech.${mime.match(/webm|ogg|wav|mp4/)?.[0] || 'mp4'}`);
     form.append('model', 'whisper-large-v3-turbo');
     form.append('language', 'en');
     form.append('response_format', 'json');

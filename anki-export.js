@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const { mathSegments, isCloze, clozeSides } = require('./renderer/logic');
 
 const SCHEMA = `
 CREATE TABLE col (id integer primary key, crt integer not null, mod integer not null, scm integer not null, ver integer not null, dty integer not null, usn integer not null, ls integer not null, conf text not null, models text not null, decks text not null, dconf text not null, tags text not null);
@@ -14,6 +15,13 @@ CREATE TABLE revlog (id integer primary key, cid integer not null, usn integer n
 CREATE TABLE graves (usn integer not null, oid integer not null, type integer not null);`;
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+
+// Anki shows maths only between \( \) or \[ \]: $x^2$ would stay as typed. "$5" is money and stays.
+function ankiMaths(t) {
+  const s = String(t ?? ''); if (!s.includes('$')) return s;
+  const parts = mathSegments(s);
+  return parts.some(p => p.tex !== undefined) ? parts.map(p => (p.tex === undefined ? p.text : p.display ? `\\[${p.tex}\\]` : `\\(${p.tex}\\)`)).join('') : s;
+}
 
 function zip(entries) {
   const parts = [], dir = [];
@@ -60,10 +68,12 @@ function buildApkg(decks) {
       const did = now + 1000 + i;
       deckJson[did] = deckObj(did, `FocusRevise::${String(d.name || 'Deck').replace(/::/g, ' ')}`);
       for (const c of d.cards || []) {
-        let back = esc(c.back);
+        // A fill-the-gap card goes as question and answer: "{{glucose}}" on the front would give it away.
+        const [f, b] = isCloze(c.front) ? clozeSides(c.front, c.back) : [c.front, c.back];
+        let back = esc(ankiMaths(b));
         const m = /^data:image\/(png|jpe?g|gif|webp);base64,(.+)$/.exec(c.img || '');
         if (m) { const f = `focusrevise-${n}.${m[1].replace('jpeg', 'jpg')}`; media[files.length] = f; files.push([String(files.length), Buffer.from(m[2], 'base64')]); back += `<br><img src="${f}">`; }
-        const front = esc(c.front), nid = ++id, cid = ++id;
+        const front = esc(ankiMaths(f)), nid = ++id, cid = ++id;
         const csum = parseInt(crypto.createHash('sha1').update(String(c.front ?? '')).digest('hex').slice(0, 8), 16);
         insNote.run(nid, crypto.randomBytes(8).toString('base64').slice(0, 10), mid, sec, '', `${front}\x1f${back}`, front, csum);
         insCard.run(cid, nid, did, sec, ++due);

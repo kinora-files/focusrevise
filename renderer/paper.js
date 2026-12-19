@@ -69,8 +69,17 @@
     'paper-done': () => {
       const r = run(), t = total(r); if (!t.max) return;
       const pct = Math.round(t.got / t.max * 100);
-      S.pastPapers.unshift({ id: uid(), name: r.title, subject: r.subject, level: r.level, got: t.got, max: t.max, pct, date: todayStr() });
-      r.saved = true; record(r.subject, 'Past paper', pct, 'paper'); save(); render(); toast(`Saved: ${pct}%. See My progress.`);
+      // Saved before, then more questions marked: the same paper, so its score is put right, not counted twice.
+      const old = S.pastPapers.find(p => p.id === r.ppId);
+      if (old) {
+        const score = S.results.findLast(x => x.kind === 'paper' && x.subject === r.subject && x.pct === old.pct); if (score) score.pct = pct;
+        Object.assign(old, { got: t.got, max: t.max, pct, date: todayStr() });
+      } else {
+        r.ppId = uid();
+        S.pastPapers.unshift({ id: r.ppId, name: r.title, subject: r.subject, level: r.level, got: t.got, max: t.max, pct, date: todayStr() });
+        record(r.subject, 'Past paper', pct, 'paper');
+      }
+      r.saved = true; save(); render(); toast(`Saved: ${pct}%. See My progress.`);
     },
   });
 

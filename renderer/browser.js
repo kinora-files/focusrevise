@@ -18,7 +18,8 @@
       return not ? !ok : ok;
     });
   }
-  const SORTS = { deck: () => 0, front: (a, b) => a.c.front.localeCompare(b.c.front), due: (a, b) => (a.c.due || 0) - (b.c.due || 0), lapses: (a, b) => (b.c.lapses || 0) - (a.c.lapses || 0) };
+  const dueAt = c => (c.susp ? Number.MAX_VALUE : c.due || Number.MAX_SAFE_INTEGER); // new cards after the due ones, suspended last
+  const SORTS = { deck: () => 0, front: (a, b) => a.c.front.localeCompare(b.c.front), due: (a, b) => dueAt(a.c) - dueAt(b.c), lapses: (a, b) => (b.c.lapses || 0) - (a.c.lapses || 0) };
   const shown = () => all().filter(x => matches(x, B.q)).sort(SORTS[B.sort]);
   const when = c => { if (c.susp) return 'suspended'; if (!c.due) return 'new'; const n = Math.round((c.due - Logic.today()) / Logic.DAY); return n <= 0 ? 'due' : `in ${n}d`; };
 

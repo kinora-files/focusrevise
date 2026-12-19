@@ -52,8 +52,13 @@
 
   // ---------- Saved work: the browser's database (IndexedDB), which has room for far more than localStorage's 5 MB ----------
   // Same shape as the Windows app's api.store. boot.js waits for FR_READY before starting the app, so load() can answer at once.
-  const OLD = 'focusrevise-v1', good = t => { try { return !!JSON.parse(t); } catch { return false; } };
+  const OLD = 'focusrevise-v1', ASIDE = 'fr-no-db', good = t => { try { return !!JSON.parse(t); } catch { return false; } };
   const day = () => new Date().toLocaleDateString('en-CA');
+  function addNew(text, aside) {
+    const all = JSON.parse(text), key = x => x?.id || JSON.stringify(x);
+    for (const [k, v] of Object.entries(JSON.parse(aside))) if (Array.isArray(v) && Array.isArray(all[k] ?? [])) { const have = new Set((all[k] || []).map(key)); all[k] = [...(all[k] || []), ...v.filter(x => !have.has(key(x)))]; }
+    return JSON.stringify(all);
+  }
   async function openStore() {
     const db = await new Promise((ok, no) => {
       const r = indexedDB.open('focusrevise', 1);
@@ -67,7 +72,10 @@
       note('store: damaged data'); await run('readwrite', k => k.put(text, 'damaged')); text = null;
       for (const c of await copies()) { const t = await run('readonly', k => k.get(c)); if (good(t)) { text = t; break; } }
     }
-    if (text) { try { localStorage.removeItem(OLD); } catch { /* not allowed */ } } // moved here at an earlier start
+    // Work done while the database would not open (see FR_READY below): put what is new in it back with the rest.
+    const aside = localStorage.getItem(ASIDE) && localStorage.getItem(OLD);
+    if (text && aside && good(aside)) { text = addNew(text, aside); await run('readwrite', k => k.put(text, 'data')); }
+    if (text) { try { localStorage.removeItem(OLD); localStorage.removeItem(ASIDE); localStorage.setItem('fr-db', '1'); } catch { /* not allowed */ } } // moved here at an earlier start
     navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear it when space is short
     const write = async t => {
       const before = text; text = t;
@@ -106,7 +114,9 @@
     transcribe: async (audio, mime) => {
       const relay = !stored().groq && builtin().relay, k = relay ? [relay.token] : keysOf('groq');
       if (!k.length) return { ok: false, error: 'Voice typing needs a free Groq key (Settings → Free AI helper), or use your keyboard\'s microphone button.' };
-      try { return { ok: true, text: await AI.transcribe(k, audio, mime, relay ? `${relay.url}/groq` : undefined) }; } catch (e) { return { ok: false, error: e.message }; }
+      const own = !!stored().groq;
+      if (!own && usage().light >= CAP.light) return { ok: false, limit: true, error: `You've used the free AI ${CAP.light} times today for quick jobs like voice typing. It resets tomorrow.` };
+      try { const text = await AI.transcribe(k, audio, mime, relay ? `${relay.url}/groq` : undefined); if (!own) usage('light'); return { ok: true, text }; } catch (e) { return { ok: false, error: e.message }; }
     },
     // Opens the page in a new tab and prints it (choose "Save as PDF"). On the phone: Android's print screen.
     savePdf: async (html, name) => {
@@ -140,7 +150,7 @@
       inp.onchange = async () => {
         const out = [];
         for (const f of [...inp.files].slice(0, 10)) {
-          try { out.push({ name: f.name, pages: /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? await pdfPages(f) : (await f.text()).split(/\f|\n{3,}/).slice(0, 400) }); }
+          try { out.push({ name: f.name, pages: /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? await pdfPages(f) : window.Logic.decodeText(await f.arrayBuffer()).split(/\f|(?:\r?\n){3,}/).slice(0, 400) }); }
           catch (e) { note('notes:', e.message); out.push({ name: f.name, error: 'Could not read this file. If it is a scanned PDF, it has no text to read.' }); }
         }
         done({ ok: true, data: out });
@@ -250,11 +260,11 @@
       if (upd.state === 'downloading') return upd; // don't lose the progress bar
       set({ state: 'checking' });
       try {
-        const r = await fetch('https://api.github.com/repos/kinora-files/focusrevise/releases/latest');
+        const r = await fetch('https://api.github.com/repos/kinora-files/focusrevise/releases/latest', { signal: AbortSignal.timeout(20000) });
         if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
         const j = await r.json(), v = String(j.tag_name || '').replace(/^v/, ''), apk = (j.assets || []).find(a => /\.apk$/i.test(a.name));
         return set(apk && newer(v, current) ? { state: 'ready', version: v, page: j.html_url, apk: apk.browser_download_url } : { state: 'none', checked: Date.now() });
-      } catch (e) { return set({ state: 'error', error: navigator.onLine ? String(e.message || e) : 'No internet connection.' }); }
+      } catch (e) { return set({ state: 'error', error: navigator.onLine ? (e.name === 'TimeoutError' ? 'The update server took too long. Try again.' : String(e.message || e)) : 'No internet connection.' }); }
     };
     Object.assign(window.api, {
       updateStatus: () => (first ||= check()),
@@ -272,5 +282,5 @@
   }
 
   // Without the database (a private window, or a browser that blocks it) the app uses localStorage, as before.
-  window.FR_READY = typeof indexedDB === 'undefined' ? Promise.resolve() : openStore().catch(e => note('store: no database', e?.message));
+  window.FR_READY = typeof indexedDB === 'undefined' ? Promise.resolve() : openStore().catch(() => new Promise(ok => setTimeout(ok, 500)).then(openStore)).catch(e => { note('store: no database', e?.message); window.FR_NO_DB = !!localStorage.getItem('fr-db'); try { localStorage.setItem(ASIDE, '1'); } catch { /* not allowed */ } });
 })();

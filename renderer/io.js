@@ -18,13 +18,13 @@
   // Tab (Quizlet, spreadsheets), then " - ", then comma or semicolon (CSV with quotes).
   function parseCards(text) {
     const lines = String(text).replace(/\r/g, '').split('\n').filter(l => l.trim());
-    const csv = (l, sep) => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
+    const csv = (l, sep) => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q && ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
     return lines.map(l => {
       // Each line picks its own separator, so a mixed paste still works.
       const sep = l.includes('\t') ? '\t' : / - /.test(l) ? ' - ' : l.includes(';') && !l.includes(',') ? ';' : ',';
       const p = sep === ',' || sep === ';' ? csv(l, sep) : (() => { const i = l.indexOf(sep); return [l.slice(0, i), l.slice(i + sep.length)]; })();
       return [String(p[0] || '').trim(), p.slice(1).join(sep === ',' ? ', ' : ' ').trim()];
-    }).filter(([f, b]) => f && b);
+    }).filter(([f, b], i) => f && b && !(i === 0 && /^(front|term|question|word)$/i.test(f) && /^(back|definition|answer|meaning)$/i.test(b)));
   }
   view.addEventListener('input', e => { if (e.target.form?.id === 'paste-form' && e.target.name === 'text') { const n = parseCards(e.target.value).length; $('#paste-n').textContent = n ? `${n} cards found` : ''; } });
 
@@ -67,8 +67,7 @@
     e.preventDefault(); e.stopImmediatePropagation();
     const d = Object.fromEntries(new FormData(e.target)), cards = parseCards(d.text);
     if (!cards.length) { toast('No cards found. Put the front and back on one line, separated by a tab or a comma.'); return; }
-    S.decks.push({ id: uid(), name: d.name.trim().slice(0, 60), subject: S.settings.subject, cards: cards.map(([front, back]) => ({ id: uid(), front, back, box: 1 })) });
-    ui.paste = false; save(); render(); toast(`🃏 ${cards.length} cards added.`);
+    ui.paste = false; addCards(d.name.trim().slice(0, 60) || 'Pasted cards', S.settings.subject, cards.map(([front, back]) => ({ front, back }))); render();
   }, true);
   Object.assign(actions, {
     'paste-open': () => { ui.paste = !ui.paste; render(); },
@@ -97,7 +96,6 @@
       if (A.saveFile) { if (await A.saveFile('focusrevise.ics', text)) toast('📅 Saved. Open the file to add it to your calendar.'); }
       else download('focusrevise.ics', text, 'text/calendar');
     },
-
     'copy-send': async () => {
       flushSave();
       const r = await A.lan.share('copy', JSON.parse(JSON.stringify(S)));
@@ -110,7 +108,7 @@
       el.disabled = true; const r = await A.lan.pull(address, ['/data', { code }]); el.disabled = false;
       if (!r.ok) { toast(r.error); return; }
       const data = r.data;
-      if (!data?.settings || !Array.isArray(data.tasks)) { toast("That didn't look like FocusRevise work."); return; }
+      try { Logic2.checkBackup(JSON.stringify(data)); } catch { toast("That didn't look like FocusRevise work."); return; }
       const n = data.decks?.reduce((a, d) => a + d.cards.length, 0) || 0;
       if (!confirm(`Replace everything on this PC with the other PC's work (${data.decks?.length || 0} decks, ${n} cards, ${data.tasks.length} tasks)? Save a backup first if this PC has work you want to keep.`)) return;
       state = fromSaved(data); save(); flushSave(); localStorage.removeItem('fr-sync-seen'); // or sync would count this PC's old items as deleted

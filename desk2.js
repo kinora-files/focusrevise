@@ -107,19 +107,20 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
     lan.kind = kind === 'together' ? 'together' : 'copy';
     lan.code = String(crypto.randomInt(100000, 1000000));
     lan.payload = payload;
-    lan.server = http.createServer((req, res) => {
+    const stopMe = () => { if (lan.server === me) stop(); }; // a new share may have started meanwhile
+    const me = lan.server = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://x');
       const head = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' };
       if (u.searchParams.get('c') !== lan.code) {
         res.writeHead(403, head); res.end('{}');
         // 6 digits can be guessed by a program on the same Wi-Fi: 20 wrong tries and the sharing stops.
-        if (++lan.wrong >= 20) { log('lan: too many wrong codes'); send('lan:peer', { stopped: true }); setTimeout(stop, 200); }
+        if (++lan.wrong >= 20) { log('lan: too many wrong codes'); send('lan:peer', { stopped: true }); setTimeout(stopMe, 200); }
         return;
       }
       if (lan.kind === 'copy' && u.pathname === '/data') {
         const used = lan.code; lan.code = crypto.randomBytes(16).toString('hex'); // the code works once
-        res.on('finish', () => { send('lan:peer', { done: true }); setTimeout(stop, 2000); });
-        res.on('close', () => { if (!res.writableFinished) lan.code = used; }); // the Wi-Fi dropped half way: let them try again
+        res.on('finish', () => { send('lan:peer', { done: true }); setTimeout(stopMe, 2000); });
+        res.on('close', () => { if (!res.writableFinished && lan.server === me) lan.code = used; }); // the Wi-Fi dropped half way: let them try again
         res.writeHead(200, head); res.end(JSON.stringify(lan.payload));
         return;
       }

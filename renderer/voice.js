@@ -29,7 +29,7 @@
   window.speechToText = async blob => {
     const useLocal = S.settings.stt === 'local' || !navigator.onLine;
     if (!useLocal) {
-      const r = await window.api.transcribe(await blob.arrayBuffer(), 'audio/webm');
+      const r = await window.api.transcribe(await blob.arrayBuffer(), (blob.type || 'audio/webm').split(';')[0]);
       if (r.ok || !L) return r;
     }
     if (!L) return { ok: false, error: 'Voice typing needs the internet. Offline, press Windows + H.' };
@@ -141,7 +141,7 @@
     let stream; tutor.opening = true;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked. Use "Type instead".'); return; } finally { tutor.opening = false; }
     if (!tutor.msgs.length || current !== 'tutor') { stream.getTracks().forEach(t => t.stop()); return; }
-    const chunks = [], rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+    const chunks = [], rec = recorder(stream); if (!rec) return;
     Object.assign(tutor, { rec, stream, state: 'listening' }); render();
     // Stop by itself after 1.8 s of quiet (once you have started talking).
     const ac = new AudioContext(), an = ac.createAnalyser(); ac.createMediaStreamSource(stream).connect(an);
@@ -156,7 +156,7 @@
     rec.onstop = async () => {
       clearInterval(watch); ac.close(); stream.getTracks().forEach(t => t.stop()); tutor.rec = null;
       if (rec.drop) { tutor.state = 'idle'; return; }
-      const blob = new Blob(chunks, { type: 'audio/webm' });
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
       if (!spoke || blob.size < 1500) { tutor.state = 'idle'; render(); toast("I didn't hear anything. Press Talk and try again."); return; }
       tutor.state = 'thinking'; render();
       const r = await window.speechToText(blob);
@@ -517,12 +517,13 @@ BRAIN DUMP:
       tutor.msgs = [{ role: 'system', content: `You are a warm, patient UK tutor talking OUT LOUD with a ${lvl(d.level)} ${d.subject} student (${d.board}) about "${tutor.topic}". ${STYLE}
 Rules: reply in 1-3 short spoken sentences (no lists, no markdown, no LaTeX: say maths in words). Ask ONE question at a time. Start with an easy question about what they already know.
 Use the Socratic method: don't lecture; give a hint if they're stuck; praise what's right, gently fix what's wrong with the correct fact. Every few turns, ask an exam-style question.` }];
-      tutor.log = []; tutor.state = 'thinking'; render();
+      tutor.log = []; tutor.state = 'thinking'; render(); const msgs = tutor.msgs;
       try {
         const first = String(await askAI([...tutor.msgs, { role: 'user', content: 'Start the session.' }], { json: false })).replace(/\\\(|\\\)/g, '');
+        if (tutor.msgs !== msgs) return; // ended before the tutor answered
         tutor.msgs.push({ role: 'user', content: 'Start the session.' }, { role: 'assistant', content: first });
         await tutorSay(first);
-      } catch (err) { tutor.msgs = []; tutor.state = 'idle'; render(); toast(err.message); }
+      } catch (err) { if (tutor.msgs !== msgs) return; tutor.msgs = []; tutor.state = 'idle'; render(); toast(err.message); }
     } else if (f.id === 'dump-form') {
       await startDump(readForm(f));
     } else if (f.id === 'yt-form') {
@@ -623,8 +624,8 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
   const ytView = () => `<h3>${esc(yt.data.title || 'Video notes')}</h3><h4>Key points</h4><ul>${(yt.data.points || []).map(p => `<li>${esc(str(p))}</li>`).join('')}</ul>
     ${(yt.data.cards || []).length ? `<button class="btn ghost small" data-act="yt-cards">🃏 Add ${yt.data.cards.length} flashcards</button>` : ''}`;
   async function ytLearn(url, btn) {
-    url = String(url).trim();
-    if (!/^https:\/\/(www\.)?(youtube\.com\/(watch\?v=|shorts\/)|youtu\.be\/)[\w-]{6,}/.test(url)) { toast('Paste a YouTube link like https://www.youtube.com/watch?v=…'); return; }
+    url = Logic.youtubeLink(url);
+    if (!url) { toast('Paste a YouTube link like https://www.youtube.com/watch?v=…'); return; }
     yt.url = url; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Watching…';
     const res = await window.api.gemini([{ text: `Make revision notes from this video for a ${lvl(S.settings.level)} ${S.settings.subject} student. ${STYLE} Reply ONLY as JSON: {"title": string, "points": [8-12 short key points], "cards": [{"front": question, "back": short answer}] (6-10 cards)}` }, { file_data: { file_uri: url } }]);
     btn.disabled = false; btn.textContent = 'Make notes';

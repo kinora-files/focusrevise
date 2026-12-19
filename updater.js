@@ -42,7 +42,7 @@ function setup({ app, send }) {
     if (!afterError) set({ state: 'checking', error: '' });
     try {
       // Beta testers get test versions (GitHub pre-releases) too.
-      const r = await fetch(`https://api.github.com/repos/${REPO}/releases${beta ? '?per_page=10' : '/latest'}`, { headers: { Accept: 'application/vnd.github+json' } });
+      const r = await fetch(`https://api.github.com/repos/${REPO}/releases${beta ? '?per_page=10' : '/latest'}`, { signal: AbortSignal.timeout(20000), headers: { Accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error(`GitHub replied ${r.status}`);
       const j = await r.json(), rel = beta ? (Array.isArray(j) ? j.find(x => !x.draft) : null) : j;
       const v = String(rel?.tag_name || '').replace(/^v/, '');

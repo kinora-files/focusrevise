@@ -36,7 +36,7 @@ async function drive(method, url, headers, body) {
 function device(name, mobile, data) {
   const store = {};
   const ctx = {
-    console, crypto, TextEncoder, TextDecoder, Blob, Response, CompressionStream, DecompressionStream, URLSearchParams, btoa, atob, Uint8Array, Date, Math, JSON,
+    console, crypto, navigator: { onLine: true }, TextEncoder, TextDecoder, Blob, Response, CompressionStream, DecompressionStream, URLSearchParams, btoa, atob, Uint8Array, Date, Math, JSON,
     setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0,
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
     document: { addEventListener: () => {}, hidden: false, querySelector: () => null },
@@ -44,7 +44,7 @@ function device(name, mobile, data) {
     Logic: require('../renderer/logic.js'), confirm: () => true,
     Logic2: { chunkPages: p => p.map(t => ({ t })) },
   };
-  ctx.window = { api: { google: { status: async () => ({ ready: true, signedIn: true, email: 'test' }), signIn: async () => ({ ok: true }), signOut: async () => true, http } }, FR_MOBILE: mobile ? {} : undefined };
+  ctx.window = { addEventListener() {}, api: { google: { status: async () => ({ ready: true, signedIn: true, email: 'test' }), signIn: async () => ({ ok: true }), signOut: async () => true, http } }, FR_MOBILE: mobile ? {} : undefined };
   vm.createContext(ctx);
   vm.runInContext(`var state = ${JSON.stringify(data)}; var current = 'home', views = {}, actions = {};
     function save() { return true; } function flushSave() {} function render() {} function toast() {} function esc(s) { return s; }

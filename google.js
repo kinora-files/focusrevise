@@ -21,20 +21,23 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
     const c = client();
     if (!c.id) throw new Error('Google sign-in is not set up in this copy of the app.');
     const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', signal: AbortSignal.timeout(30000), headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: c.id, client_secret: c.secret || '', ...params }) });
+      body: new URLSearchParams({ client_id: c.id, client_secret: c.secret || '', ...params }) }).catch(() => { throw new Error('No internet connection.'); });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(j.error_description || j.error || `Google said ${r.status}`); e.code = j.error; throw e; }
     if (j.access_token) access = { token: j.access_token, until: Date.now() + ((j.expires_in || 3600) - 120) * 1000 };
     return j;
   }
 
+  let waiting = null; // a sign-in still open in the browser
   function signIn() {
     const c = client();
     if (!c.id) return Promise.resolve({ ok: false, error: 'Google sign-in is not set up in this copy of the app.' });
+    waiting?.(); // pressed again: the first one gives way
     const verifier = b64url(crypto.randomBytes(48)), stateTag = b64url(crypto.randomBytes(16));
     return new Promise(done => {
-      let finished = false;
-      const end = (res, out) => { if (finished) return; finished = true; clearTimeout(timer); server.close(); done(out); };
+      let finished = false, used = false;
+      const end = (res, out) => { if (finished) return; finished = true; clearTimeout(timer); server.close(); setTimeout(() => server.closeAllConnections(), 2000).unref(); waiting = null; done(out); };
+      waiting = () => end(null, { ok: false, replaced: true, error: 'Sign-in was started again.' });
       const server = http.createServer(async (req, res) => {
         const u = new URL(req.url, 'http://127.0.0.1');
         if (u.pathname !== '/') { res.writeHead(404).end(); return; }
@@ -42,6 +45,8 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
         if (u.searchParams.get('state') !== stateTag) { page('Something went wrong. Try again from the app.'); return; }
         const code = u.searchParams.get('code');
         if (!code) { page('Sign-in was cancelled.'); end(res, { ok: false, error: 'Sign-in was cancelled.' }); return; }
+        if (used) { page('Finishing the sign-in…'); return; } // the browser asked twice: a code works only once
+        used = true;
         try {
           const j = await tokenCall({ code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: `http://127.0.0.1:${server.address().port}` });
           if (!j.refresh_token) throw new Error('Google did not allow staying signed in. Try again.');

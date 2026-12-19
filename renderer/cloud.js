@@ -30,6 +30,11 @@
     }
     return r;
   }
+  // Electron adds "Error invoking remote method ..." in front of what went wrong.
+  const plain = e => String(e?.message || e).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '');
+  const offline = e => !navigator.onLine || /fetch failed|failed to fetch|no internet|network|timeout|timed out|aborted/i.test(plain(e));
+  // No internet is not a problem to fix: it says so quietly and tries again later.
+  const failed = e => { C.off = offline(e); C.err = C.off ? '' : plain(e); };
   const json = r => (r.body.length ? JSON.parse(dec.decode(r.body)) : {});
   async function files() {
     const out = []; let page = '';
@@ -94,7 +99,7 @@
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return `${s.length}:${h >>> 0}`; };
   async function backup(force) {
     if (!C.st.signedIn || C.busy) return false;
-    if (stamp()) orig();
+    if (stamp()) writeSave();
     const text = slim(), h = hash(text);
     if (!force && h === lastSent) { dirty = false; return true; }
     C.busy = 'Backing up…'; C.err = ''; paint();
@@ -114,9 +119,9 @@
       await call('POST', `${DRIVE}/${id}/copy?fields=id`, JSON.stringify({ name: snap, parents: ['appDataFolder'], appProperties: meta.appProperties }), { 'Content-Type': 'application/json' });
       if (today) await call('DELETE', `${DRIVE}/${today.id}`); // only once the new copy is safely there
       for (const f of snaps.filter(f => f.name !== snap).sort((a, b) => b.name.localeCompare(a.name)).slice(29)) await call('DELETE', `${DRIVE}/${f.id}`);
-      lastSent = h; dirty = false; C.last = Date.now(); C.list = null; localStorage.setItem('fr-cloud-last', String(C.last));
+      lastSent = h; dirty = false; C.last = Date.now(); C.list = null; localStorage.setItem('fr-cloud-last', String(C.last)); C.off = false;
       return true;
-    } catch (e) { C.err = e.message || String(e); return false; } finally { C.busy = ''; paint(); }
+    } catch (e) { failed(e); return false; } finally { C.busy = ''; paint(); }
   }
   async function loadList() {
     C.busy = 'Looking for backups…'; paint();
@@ -124,7 +129,7 @@
       const list = await files();
       C.list = list.filter(f => /^(dev|snap)-/.test(f.name)).map(f => ({ id: f.id, snap: f.name.startsWith('snap'), mine: f.appProperties?.dev === dev, name: f.appProperties?.name || 'Device', at: Number(f.appProperties?.at) || Date.parse(f.modifiedTime), size: Number(f.size) || 0, kid: f.appProperties?.kid, all: list }))
         .sort((a, b) => a.snap - b.snap || b.at - a.at);
-    } catch (e) { C.err = e.message; } finally { C.busy = ''; paint(); }
+    } catch (e) { failed(e); if (C.off) toast('No internet connection.'); } finally { C.busy = ''; paint(); }
   }
   async function restore(id) {
     const f = C.list?.find(x => x.id === id); if (!f) return;
@@ -143,7 +148,7 @@
       if (save() === false) throw new Error('This device ran out of space for the backup.');
       await flushSave(); lastSent = ''; localStorage.removeItem(SEEN);
       toast('Restored. Reloading…'); setTimeout(() => location.reload(), 600);
-    } catch (e) { C.err = e.message; C.busy = ''; paint(); }
+    } catch (e) { C.err = offline(e) ? 'No internet connection. Nothing was changed.' : plain(e); C.busy = ''; paint(); }
   }
 
   // ---------- Sync between devices ----------
@@ -222,6 +227,9 @@
         // Scores in date order: "your last 3 tries" must be the last 3, whichever device they were on.
         if (all.every(x => typeof x?.date === 'string')) all.sort((x, y) => x.date.localeCompare(y.date));
         S[k] = all.slice(-5000);
+      } else if (['activity', 'focusLog'].includes(k) && a && b && typeof b === 'object') {
+        // Work per day: the busier device counts, so the streak is the same on both.
+        for (const [d, n] of Object.entries(b)) if (Number(n) > (Number(a[d]) || 0)) a[d] = Number(n);
       } else if (a == null) S[k] = b;
     }
     S.gone = gone; if (Object.keys(cleared).length) S.cleared = cleared;
@@ -233,35 +241,39 @@
     try {
       const list = await files(), at = readLS(AT);
       const others = list.filter(f => /^dev-/.test(f.name) && f.appProperties?.dev !== dev && Number(f.appProperties?.at) > (at[f.appProperties?.dev] || 0));
-      if (!others.length && stamp()) orig();
+      if (!others.length && stamp()) writeSave();
       if (others.length) {
         // Download everything first, then merge in one go: something the student changes during the download is stamped too.
         const data = [];
         for (const f of others) {
-          const { key } = await keyFor(list, f.appProperties.kid);
-          data.push(unslim(JSON.parse(await unpack((await call('GET', `${DRIVE}/${f.id}?alt=media`)).body, key))));
+          // One backup that won't open must not stop the sync with the other devices.
+          try {
+            const { key } = await keyFor(list, f.appProperties.kid);
+            data.push(unslim(JSON.parse(await unpack((await call('GET', `${DRIVE}/${f.id}?alt=media`)).body, key))));
+          } catch (e) { if (offline(e)) throw e; data.push(null); C.err = `The backup of "${f.appProperties.name || 'a device'}" could not be opened. Open FocusRevise on it to make a new one.`; }
         }
         stamp();
         const before = slim();
-        others.forEach((f, i) => { merge(data[i]); at[f.appProperties.dev] = Number(f.appProperties.at); got++; });
+        others.forEach((f, i) => { if (!data[i]) return; merge(data[i]); at[f.appProperties.dev] = Number(f.appProperties.at); got++; });
         remember();
         localStorage.setItem(AT, JSON.stringify(at));
         // Don't redraw over something being typed: it shows the changes the next time the page is drawn.
         const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
         if (slim() !== before) { C.busy = ''; save(); if (!typing) render(); toast('Synced: changes from your other device are here.'); }
       }
-      C.synced = Date.now(); localStorage.setItem('fr-cloud-synced', String(C.synced));
-      if (manual && !got) toast('Up to date.');
+      C.off = false; C.synced = Date.now(); localStorage.setItem('fr-cloud-synced', String(C.synced));
+      if (manual && !got && !C.err) toast('Up to date.');
       return true;
-    } catch (e) { C.err = e.message || String(e); return false; } finally { C.busy = ''; paint(); }
+    } catch (e) { failed(e); if (manual && C.off) toast('No internet connection. It will sync by itself later.'); return false; } finally { C.busy = ''; paint(); }
   }
   C.synced = Number(localStorage.getItem('fr-cloud-synced')) || 0;
 
   // Back up a minute and a half after the last change, and straight away when the app is hidden or closed.
-  const orig = save;
+  const writeSave = save; // the plain save, without planning another backup
   // eslint-disable-next-line no-global-assign
-  save = function (...a) { const r = orig.apply(this, a); if (C.st.signedIn) { dirty = true; clearTimeout(timer); timer = setTimeout(() => backup(), 90000); } return r; };
+  save = function (...a) { const r = writeSave.apply(this, a); if (C.st.signedIn) { dirty = true; clearTimeout(timer); timer = setTimeout(() => backup(), 90000); } return r; };
   document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) backup(); else if (!document.hidden) sync(); });
+  window.addEventListener('online', () => { if (C.off) sync().then(ok => ok && backup()); });
   setInterval(() => { if (dirty) backup(); }, 15 * 60000);
   setInterval(() => { if (!document.hidden) sync(); }, 5 * 60000);
 
@@ -273,7 +285,7 @@
     if (!C.st.ready) return;
     let b = document.querySelector('.nav[data-view=cloud]');
     if (!b) { document.querySelector('.nav[data-view=home]')?.insertAdjacentHTML('afterend', '<button class="nav" data-view="cloud">☁️ <span></span></button>'); b = document.querySelector('.nav[data-view=cloud]'); }
-    if (b) b.querySelector('span').textContent = !C.st.signedIn ? 'Sign in with Google' : C.err ? 'Sync: problem' : C.busy ? C.busy : 'Synced ✓';
+    if (b) b.querySelector('span').textContent = !C.st.signedIn ? 'Sign in with Google' : C.err ? 'Sync: problem' : C.busy ? C.busy : C.off ? 'Offline: syncs later' : C.synced ? 'Synced ✓' : 'Signed in';
   }
   function paint() { navButton(); if (current === 'cloud') render(); }
   views.cloud = () => `<h1>☁️ Backup and sign-in</h1>${card() || '<p>Google sign-in is not set up in this copy of the app.</p>'}`;
@@ -283,11 +295,11 @@
     if (!st.signedIn) return `<div class="card stack" id="cloud-card"><h3>☁️ Never lose your work</h3>
       <p>Sign in with Google and everything (cards, notes, plans, progress) is backed up to your own Google Drive, encrypted, by itself. On a new PC or phone, sign in and it all comes back.</p>
       <p class="muted" style="margin:0">Free. FocusRevise only gets a private app folder in your Drive: it can't see your other files, and nobody but you can read the backup.</p>
-      <div class="row"><button class="btn" data-act="cloud-in" ${C.busy ? 'disabled' : ''}>${C.busy || 'Sign in with Google'}</button></div>${C.err ? `<p class="bad-text">${esc(C.err)}</p>` : ''}</div>`;
+      <div class="row"><button class="btn" data-act="cloud-in">${C.busy ? 'Waiting for Google… press to open it again' : 'Sign in with Google'}</button></div>${C.err ? `<p class="bad-text">${esc(C.err)}</p>` : ''}</div>`;
     const L = C.list, devs = L?.filter(f => !f.snap) || [], snaps = L?.filter(f => f.snap) || [];
     const row = f => `<div class="task"><span class="grow">${f.mine ? '<b>This device</b>' : esc(f.name)} · ${new Date(f.at).toLocaleString()} <span class="muted">(${kb(f.size)})</span></span><button class="btn ghost small" data-act="cloud-restore" data-id="${esc(f.id)}" ${C.busy ? 'disabled' : ''}>Restore</button></div>`;
     return `<div class="card stack" id="cloud-card"><h3>☁️ Cloud backup</h3>
-      <p style="margin:0">Signed in as <b>${esc(st.email || 'your Google account')}</b>. Backed up: <b>${C.busy || ago(C.last)}</b>${C.err ? ` · <span class="bad-text">${esc(C.err)}</span>` : ''}</p>
+      <p style="margin:0">Signed in as <b>${esc(st.email || 'your Google account')}</b>. Backed up: <b>${C.busy || ago(C.last)}</b>${C.off ? ' · No internet: it will try again by itself.' : ''}${C.err ? ` · <span class="bad-text">${esc(C.err)}</span>` : ''}</p>
       <p style="margin:0">📱💻 <b>Sync:</b> sign in with this same Google account on your phone and PC, and cards, decks, folders, notes and plans stay the same on both, anywhere (no shared Wi-Fi needed). Last synced: <b>${ago(C.synced)}</b>.</p>
       <p class="muted" style="margin:0">Syncs when you open the app and every 5 minutes; backs up a minute and a half after changes. If the same card was changed on both, the newest change wins. Encrypted (AES-256) and compressed before it leaves this device. One copy a day is kept for 30 days.</p>
       <div class="row"><button class="btn" data-act="cloud-now" ${C.busy ? 'disabled' : ''}>Sync now</button><button class="btn ghost" data-act="cloud-list" ${C.busy ? 'disabled' : ''}>Restore a backup…</button><button class="link" data-act="cloud-out">Sign out</button></div>
@@ -298,7 +310,8 @@
   Object.assign(actions, {
     'cloud-in': async () => {
       C.busy = 'Opening Google…'; C.err = ''; paint();
-      const r = await A.signIn();
+      const my = C.try = (C.try || 0) + 1, r = await A.signIn();
+      if (my !== C.try) return; // the student pressed it again: that one is in charge
       C.busy = '';
       if (!r.ok) { C.err = r.error; paint(); return; }
       C.st = await A.status(); paint(); toast(`Signed in as ${r.email || 'Google'}.`);

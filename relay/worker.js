@@ -37,10 +37,13 @@ export default {
     const from = Math.floor(Math.random() * keys.length); let last;
     for (let i = 0; i < keys.length; i++) { // a key that is used up for today: the next one
       const key = keys[(from + i) % keys.length];
-      last = await fetch(service.url + path, { method: 'POST', body, headers: { 'Content-Type': request.headers.get('content-type') || 'application/json', ...(service.header ? { [service.header]: key } : { Authorization: `Bearer ${key}` }) } });
+      try {
+        last = await fetch(service.url + path, { method: 'POST', body, headers: { 'Content-Type': request.headers.get('content-type') || 'application/json', ...(service.header ? { [service.header]: key } : { Authorization: `Bearer ${key}` }) } });
+      } catch { last = null; continue; } // no answer from the AI service: try once more with the next key
       if (![401, 403, 429].includes(last.status)) break;
       if (i < keys.length - 1) await last.body?.cancel();
     }
+    if (!last) return say(502, 'The AI service did not answer. Try again in a minute.');
     const headers = new Headers(CORS);
     for (const h of ['content-type', 'retry-after']) if (last.headers.get(h)) headers.set(h, last.headers.get(h));
     return new Response(last.body, { status: last.status, headers });

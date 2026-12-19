@@ -4,6 +4,7 @@ const fs = require('fs');
 const ai = require('./ai');
 const anki = require('./anki');
 const ankiExport = require('./anki-export');
+const { decodeText } = require('./renderer/logic');
 const keybox = require('./keybox');
 const updates = require('./updater');
 const storeLib = require('./store');
@@ -180,7 +181,8 @@ app.whenReady().then(() => {
   ipcMain.handle('ai:transcribe', async (_e, audio, mime) => {
     const mine = ownKey('groq'), relay = !mine && builtinKeys().relay, keys = mine ? [mine] : relay ? [relay.token] : builtinList('groq');
     if (!keys.length) return { ok: false, error: 'Voice typing needs a free Groq key (Settings). You can also press Windows + H to speak.' };
-    try { return { ok: true, text: await ai.transcribe(keys, Buffer.from(audio), String(mime || 'audio/webm'), relay ? `${relay.url}/groq` : undefined) }; }
+    if (!mine && builtinUse(0, 'light') >= LIGHT_CAP) return { ok: false, limit: true, error: `You've used the free AI ${LIGHT_CAP} times today for quick jobs like voice typing. It resets tomorrow. Windows + H still works.` };
+    try { const text = await ai.transcribe(keys, Buffer.from(audio), String(mime || 'audio/webm'), relay ? `${relay.url}/groq` : undefined); if (!mine) builtinUse(1, 'light'); return { ok: true, text }; }
     catch (err) { log('transcribe:', err.status || '', err.message); return { ok: false, error: err.message }; }
   });
   // Save a page (report, formula sheet) as a PDF. JavaScript is off in the hidden window: it only lays out the HTML.
@@ -206,7 +208,7 @@ app.whenReady().then(() => {
     const own = ownKey('gemini'), relay = !own && builtinKeys().relay, keys = own ? [own] : relay ? [relay.token] : builtinList('gemini');
     if (!keys.length) return { ok: false, error: 'This needs the free Gemini AI.' };
     if (!own && builtinUse() >= DAILY_CAP) return { ok: false, limit: true, error: `You've used the free AI ${DAILY_CAP} times today. It resets tomorrow.` };
-    const clean = (Array.isArray(parts) ? parts : []).slice(0, 4).map(p => (p?.file_data?.file_uri && /^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(p.file_data.file_uri)
+    const clean = (Array.isArray(parts) ? parts : []).slice(0, 4).map(p => (p?.file_data?.file_uri && /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\//.test(p.file_data.file_uri)
       ? { file_data: { file_uri: String(p.file_data.file_uri) } } : { text: String(p?.text || '').slice(0, 20000) }));
     try {
       const data = await ai.gemini(keys, clean, relay ? `${relay.url}/gemini-native` : undefined);
@@ -241,7 +243,7 @@ app.whenReady().then(() => {
           const pages = [];
           for (let i = 1; i <= Math.min(doc.numPages, 400); i++) pages.push((await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' '));
           out.push({ name: path.basename(f), pages });
-        } else out.push({ name: path.basename(f), pages: fs.readFileSync(f, 'utf8').split(/\f|\n{3,}/).slice(0, 400) });
+        } else out.push({ name: path.basename(f), pages: decodeText(fs.readFileSync(f)).split(/\f|(?:\r?\n){3,}/).slice(0, 400) });
       } catch (e) { log('notes:', e.message); out.push({ name: path.basename(f), error: 'Could not read this file. If it is a scanned PDF, it has no text to read.' }); }
     }
     return { ok: true, data: out };
@@ -266,7 +268,7 @@ app.whenReady().then(() => {
   // Saved data lives in a file (see store.js). load/flush are synchronous so the page has its data before it draws.
   const store = storeLib.setup(dataDir(), log);
   ipcMain.on('store:load', e => { e.returnValue = store.load(); });
-  ipcMain.on('store:save', (_e, text) => store.save(text));
+  ipcMain.on('store:save', (e, text) => { if (!store.save(text) && !e.sender.isDestroyed()) e.sender.send('store:problem', 'full'); });
   ipcMain.on('store:flush', (e, text) => { e.returnValue = store.flush(text); });
   ipcMain.handle('store:folder', () => store.folder());
   ipcMain.handle('store:pickFolder', async () => {
@@ -292,17 +294,19 @@ app.whenReady().then(() => {
   ipcMain.handle('library:import', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Papers', extensions: ['pdf'] }] });
     if (r.canceled) return [];
-    return r.filePaths.map(src => {
+    return r.filePaths.map(src => { try {
       const name = `${Date.now()}-${path.basename(src).replace(/[^\w.\- ]/g, '_')}`;
       fs.copyFileSync(src, path.join(libraryDir(), name));
       return { file: name, original: path.basename(src) };
-    });
+    } catch (e) { log('paper:', e.message); return { error: true, original: path.basename(src) }; } });
   });
   ipcMain.handle('cards:import', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Anki decks or text', extensions: ['apkg', 'colpkg', 'txt', 'tsv', 'csv'] }] });
     if (r.canceled) return { ok: true, data: [] };
-    try { return { ok: true, data: r.filePaths.flatMap(f => anki.importFile(f)) }; }
-    catch (err) { return { ok: false, error: err.message }; }
+    // One bad file must not lose the good ones.
+    const data = [], failed = [];
+    for (const f of r.filePaths) { try { data.push(...anki.importFile(f)); } catch (err) { log('anki:', err.message); failed.push(`${path.basename(f)}: ${err.message}`); } }
+    return data.length || !failed.length ? { ok: true, data, failed } : { ok: false, error: failed[0] };
   });
   ipcMain.handle('cards:export', async (_e, decks, name) => {
     try {
@@ -320,15 +324,14 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('library:remove', (_e, file) => {
     const full = path.join(libraryDir(), path.basename(String(file)));
-    if (fs.existsSync(full)) fs.unlinkSync(full);
-    return true;
+    try { fs.rmSync(full, { force: true }); return true; } catch (e) { log('paper:', e.message); return false; } // open in a PDF reader
   });
 
   createWindow();
   desk.setup({ mainWindow: () => mainWin, log });
   deskMore = desk2.setup({ mainWindow: () => mainWin, log });
   require('./sync').setup({ mainWindow: () => mainWin, log });
-  mainWin.webContents.once('did-finish-load', () => deskMore.fromArgs(process.argv));
+  mainWin.webContents.once('did-finish-load', () => { deskMore.fromArgs(process.argv); if (store.restored()) mainWin.webContents.send('store:problem', 'restored', store.restored()); });
   localAi.setup({ send: (ch, d) => mainWin?.webContents.send(ch, d), log });
   updater.start();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

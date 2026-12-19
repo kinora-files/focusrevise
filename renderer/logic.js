@@ -730,8 +730,15 @@ Reply with ONLY JSON:
   }
 
   // Cards -> Anki text export (tab-separated). Fields with a tab, newline or quote are quoted, as Anki does.
+  // Any YouTube address (phone app, live, shorts, with a time or playlist) as a plain video link, or ''.
+  function youtubeLink(text) {
+    let u; try { u = new URL(/^https?:\/\//i.test(String(text).trim()) ? String(text).trim() : `https://${String(text).trim()}`); } catch { return ''; }
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    const id = host === 'youtu.be' ? u.pathname.slice(1) : host === 'youtube.com' ? u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1] : '';
+    return /^[\w-]{6,20}$/.test(id || '') ? `https://www.youtube.com/watch?v=${id}` : '';
+  }
   function ankiText(cards) {
-    const f = s => (/[\t\n"]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : String(s));
+    const f = s => (/[\t\n"]|^#/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : String(s));
     return ['#separator:tab', '#html:false', ...cards.map(c => `${f(c.front)}\t${f(c.back)}`)].join('\n') + '\n';
   }
 
@@ -759,6 +766,14 @@ Reply with ONLY JSON:
     if (r?.readable === false || !text) return true;
     const words = text.split(/\s+/);
     return words.filter(w => w.includes('[?]')).length / words.length > 1 / 3;
+  }
+
+  // Text files come in three kinds here: UTF-8, Notepad's "Unicode" (UTF-16) and old Windows ones (£ and é as one byte).
+  function decodeText(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+    if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
   }
 
   // ---------- Maths in text ----------
@@ -948,7 +963,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { offCourse, muddled, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { youtubeLink, offCourse, muddled, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

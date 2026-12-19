@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('api', {
     pickFolder: () => ipcRenderer.invoke('store:pickFolder'),
     clearFolder: () => ipcRenderer.invoke('store:clearFolder'),
     openBackups: () => ipcRenderer.invoke('store:openBackups'),
+    onProblem: fn => ipcRenderer.on('store:problem', (_e, kind, day) => fn(kind, day)),
   },
   desk: {
     status: s => ipcRenderer.send('desk:status', s),

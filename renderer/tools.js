@@ -195,7 +195,7 @@
       if (k === 'x') o.remove();
       if (k === 'say') speak(word);
       if (k === 'card') {
-        addCards('Word meanings', S.settings.subject, [{ front: `What does "${word}" mean?`, back: meaning || '(add the meaning)' }]);
+        if (meaning) addCards('Word meanings', S.settings.subject, [{ front: `What does "${word}" mean?`, back: meaning }]); else toast('No meaning found yet, so there is nothing to put on the card.');
       }
     });
     const [d, sl] = await Promise.all([net(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`), net(`https://api.datamuse.com/words?sl=${encodeURIComponent(word)}&max=6`)]);
@@ -243,8 +243,7 @@
     cw.i = 0; cw.right = 0; drawCw();
   };
   function drawCw(picked) {
-    let o = $('#cw'); if (!o) { o = document.createElement('div'); o.id = 'calm'; o.className = 'cw'; o.setAttribute('id', 'cw'); document.body.append(o); }
-    o.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(20,30,40,.55);display:grid;place-items:center';
+    let o = $('#cw'); if (!o) { o = document.createElement('div'); o.id = 'cw'; document.body.append(o); }
     if (cw.i >= cw.qs.length) {
       o.innerHTML = `<div class="calm-box"><h2>${cw.right} / ${cw.qs.length}</h2><p>${cw.right >= 7 ? 'Brilliant: you know your command words.' : 'Go through the ones you missed, then try again.'}</p>
         <div class="row" style="justify-content:center"><button class="btn" data-c="again">Again</button><button class="btn ghost" data-c="x">Close</button></div></div>`;

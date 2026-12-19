@@ -4,11 +4,19 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const { decodeText } = require('./renderer/logic');
 
 // ---------- Text helpers ----------
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻', SUB = '₀₁₂₃₄₅₆₇₈₉₊₋';
+// x<sup>2</sup> is x², not x2.
+const script = (map, mark) => (_, s) => { const t = s.replace(/<[^>]+>/g, '').trim().replace(/[−–]/g, '-'); return /^[\d+-]+$/.test(t) ? [...t].map(c => map['0123456789+-'.indexOf(c)]).join('') : t ? `${mark}{${t}}` : ''; };
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 function htmlToText(s) {
   return String(s || '')
+    .replace(/<sup[^>]*>(.*?)<\/sup>/gis, script(SUP, '^')).replace(/<sub[^>]*>(.*?)<\/sub>/gis, script(SUB, '_'))
+    // Anki's three ways to write maths.
+    .replace(/\[\$\$\](.*?)\[\/\$\$\]/gs, '\\[$1\\]').replace(/\[\$\](.*?)\[\/\$\]/gs, '\\($1\\)').replace(/<anki-mathjax[^>]*>(.*?)<\/anki-mathjax>/gis, '\\($1\\)')
+    .replace(/\[latex\](.*?)\[\/latex\]/gis, (_, t) => (/\$|\\[([]/.test(t) ? t : `\\(${t}\\)`))
     .replace(/<br\s*\/?>|<\/div>|<\/p>|<\/li>/gi, '\n')
     .replace(/<img[^>]*>/gi, ' [picture] ')
     .replace(/\[sound:[^\]]*\]/g, '')
@@ -84,14 +92,17 @@ function parseText(text, fallbackName) {
   }
   const body = lines.slice(i).join('\n');
   let sep = meta.separator ? (SEPS[meta.separator.toLowerCase()] ?? meta.separator) : null;
-  if (!sep) sep = body.includes('\t') ? '\t' : body.includes(';') ? ';' : ',';
+  // The sign that splits the most lines (one answer with a ";" in it must not decide for the whole file).
+  if (!sep) { const n = s => body.split(/\r?\n/).filter(l => l.trim() && splitLine(l, s).length > 1).length; sep = ['\t', ';', ','].reduce((a, b) => (n(b) > n(a) ? b : a)); }
   const skip = new Set(['notetype column', 'deck column', 'tags column', 'guid column']
     .map(k => Number(meta[k]) - 1).filter(n => n >= 0));
   const deckCol = Number(meta['deck column']) - 1;
-  const decks = {};
+  const decks = {}; let first = !i;
   for (const rec of records(body, sep)) {
     if (!rec.trim()) continue;
-    const cols = splitLine(rec, sep);
+    const cols = splitLine(rec, sep), head = first; first = false;
+    // A table's heading row ("Question, Answer") is not a card.
+    if (head && /^\s*(front|question|term|word|prompt)s?\s*$/i.test(cols[0]) && /^\s*(back|answer|definition|meaning)s?\s*$/i.test(cols[1] || '')) continue;
     const card = toCard(cols.filter((_, n) => !skip.has(n)));
     if (!card) continue;
     const name = deckCol >= 0 && cols[deckCol] ? cols[deckCol].trim() : fallbackName; // keeps Anki's "Parent::Child" tree
@@ -195,7 +206,11 @@ function parseApkg(buf, fallbackName) {
 function importFile(file) {
   const name = path.basename(file).replace(/\.[^.]+$/, '');
   const buf = fs.readFileSync(file);
-  const decks = /\.(apkg|colpkg)$/i.test(file) ? parseApkg(buf, name) : parseText(buf.toString('utf8'), name);
+  let decks;
+  if (/\.(apkg|colpkg)$/i.test(file)) {
+    try { decks = parseApkg(buf, name); }
+    catch (e) { throw /Anki package/.test(e.message) ? e : new Error('This Anki file is damaged or did not finish downloading. Export it from Anki again.'); }
+  } else decks = parseText(decodeText(buf), name);
   if (!decks.length) throw new Error('No cards found. Each line needs a front and a back, separated by a tab (Anki style).');
   return decks;
 }

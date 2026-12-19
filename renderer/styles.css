@@ -202,7 +202,7 @@ body.tint-night { --bg: #1A2238; --panel: #232D48; --text: #E6E9F2; --muted: #AE
 .rs b { font-weight: 800; }
 .syl1 { color: inherit; } .syl2 { color: #1f6fb2; }
 body.tint-night .syl2, body.tint-dark .syl2 { color: #8cc8ff; }
-#calm, #quick { position: fixed; inset: 0; z-index: 80; background: rgba(20, 30, 40, .55); display: grid; place-items: center; }
+#calm, #quick, #cw { position: fixed; inset: 0; z-index: 80; background: rgba(20, 30, 40, .55); display: grid; place-items: center; }
 .calm-box { background: var(--panel); border-radius: 20px; padding: 32px; max-width: 560px; text-align: center; }
 .breathe { width: 90px; height: 90px; margin: 0 auto 12px; border-radius: 50%; background: var(--accent); opacity: .7; animation: breathe 10s ease-in-out infinite; }
 @keyframes breathe { 0%, 100% { transform: scale(.6); } 40%, 55% { transform: scale(1); } }

@@ -66,7 +66,8 @@
   // Mocks count most, then recent scores, then how many checklist topics are green.
   function predicted({ mocks = [], results = [], rag = null }) {
     const avg = xs => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-    const parts = [[avg(mocks.slice(0, 3).map(m => m.pct)), 0.5], [avg(results.slice(-15).map(r => r.pct)), 0.3],
+    const newest = [...mocks].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))); // an old paper added today is still old
+    const parts = [[avg(newest.slice(0, 3).map(m => m.pct)), 0.5], [avg(results.slice(-15).map(r => r.pct)), 0.3],
       [rag && rag.total ? ((rag.green + rag.amber * 0.5) / rag.total) * 100 : null, 0.2]].filter(([v]) => v !== null);
     if (!parts.length) return null;
     const w = parts.reduce((a, [, x]) => a + x, 0);

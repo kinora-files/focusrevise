@@ -63,8 +63,10 @@ const ops = {
     return String(r.text || '').trim();
   },
   // Offline tutor: a small language model on this PC. Slower and less accurate than the online AI, but always there.
-  async chat({ messages, opts = {} }) {
-    if (!loaded.llm) gpu = !!opts.gpu;
+  async chat({ messages, opts }) {
+    opts ||= {};
+    if (loaded.llm && gpu !== !!opts.gpu) { const old = loaded.llm; delete loaded.llm; await old.then(m => m.dispose?.()).catch(() => {}); } // the graphics card setting was changed
+    gpu = !!opts.gpu;
     const gen = await load('llm');
     const text = c => (Array.isArray(c) ? c.filter(p => p.type === 'text').map(p => p.text).join('\n') : String(c || ''));
     const msgs = (messages || []).map(m => ({ role: m.role, content: text(m.content) }));
