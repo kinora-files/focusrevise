@@ -129,6 +129,10 @@
       '✖ Cancel button while the AI works. If the AI is busy or you are offline, your answer is saved and marked later by itself.',
       '↩️ Undo: anything you delete can be brought back for 30 days (Settings).',
       '📦 The Windows app is about a third smaller.'],
+    '1.17.0': ['⭐ Every question shows how hard it is (1 to 5 stars) and which chapters it covers. Practice papers show both at the top too.',
+      '🆕 Practice papers use questions you have not seen before. The app throws away any that are too close to ones you have had, or to past papers you added.',
+      '✔ Every question the AI writes is now answered a second time and checked before you see it. The app also checks the sums itself. If a question could not be checked, it says so.',
+      '🎓 Maths stays inside your course (no Further Maths in A-level Maths), in the style of real A-level papers.'],
     '1.16.1': ['➗ Maths questions now look like a real exam paper: parts (a), (b), (c) with marks, "Show that" and "Hence", and method and accuracy marks.',
       '🧭 A shorter menu: the main pages first, everything else under "More pages". Search still finds every page.'],
   };

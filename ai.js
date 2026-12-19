@@ -175,9 +175,12 @@ async function chat(cfg, messages, { json = false, schema, effort, signal, onTok
   let r;
   try {
     const lite = 'gemini-flash-lite-latest';
+    // It hung in the last 10 minutes: use the quick model now instead of waiting a minute each time.
+    if (cfg.provider === 'gemini' && !cfg.model && Date.now() < (retry.slowUntil || 0)) body.model = lite;
     // Gemini too slow to answer: the lite model is much quicker, so try it once before giving up on this key.
     try { r = await send(); } catch (e) {
       if (e.name !== 'TimeoutError' || cfg.provider !== 'gemini' || body.model === lite) throw e;
+      retry.slowUntil = Date.now() + 600000;
       body.model = lite; r = await send();
     }
     // Gemini busy or out of quota: switch to the lite model at once (separate capacity and limit) instead of waiting.

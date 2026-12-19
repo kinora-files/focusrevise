@@ -199,6 +199,15 @@
       .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c).slice(0, 3);
   }
 
+  // Chapters to show: the ones the AI named, checked against the real list, else a guess from key words (about: true).
+  function chapters(q) {
+    if (q.subject !== 'Maths' || q.level !== 'alevel') return { list: [...new Set((q.chapters || []).map(c => String(c).trim()).filter(Boolean))].slice(0, 4), about: false };
+    const label = ([y, c, t]) => `Pure Year ${y} Ch ${c}: ${t}`;
+    const named = (q.chapters || []).map(s => { const m = String(s).match(/(\d)\D+(\d+)/); return m && PURE.find(p => p[0] === +m[1] && p[1] === +m[2] && String(s).toLowerCase().includes(p[2].toLowerCase())); }).filter(Boolean);
+    if (named.length || Array.isArray(q.chapters)) return { list: [...new Set(named.map(label))].slice(0, 4), about: false };
+    return { list: pureChapters(q).map(x => label([x.y, x.c, x.t])), about: true };
+  }
+
   // ---------- What to revise today ----------
   // Retests: a topic scored under 60% comes back 2, 7 and 21 days later. Worked out from the saved scores, so nothing extra is stored.
   const RETEST = [2, 7, 21], WEAK = 60;
@@ -266,6 +275,57 @@
     return got;
   }
 
-  const api = { retests, readiness, dayPlan, checkBackup, PURE, pureChapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  // ---------- The app's own sums check: an AI can guess a figure and another AI can agree with it ----------
+  const graph = typeof module !== 'undefined' && module.exports ? require('./graph.js') : root.Graph;
+  // LaTeX made only of numbers -> its value, or null when it has letters, angles, ±, a list or anything else unsure.
+  function numeric(tex) {
+    let s = String(tex).replace(/\\(left|right|,|;|!| |displaystyle)/g, '').replace(/\{,\}|(?<=\d),(?=\d{3}(?!\d))/g, '').replace(/\\[dt]frac/g, '\\frac').replace(/[£$]/g, '');
+    for (let i = 0; i < 8 && /\\(frac|sqrt)/.test(s); i++) {
+      s = s.replace(/\\frac\s*(\d)\s*(\d)/g, '(($1)/($2))').replace(/\\sqrt\s*(\d)/g, 'sqrt($1)')
+        .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '(($1)/($2))').replace(/\\sqrt\s*\{([^{}]*)\}/g, 'sqrt($1)').replace(/\^\s*\{([^{}]*)\}/g, '^($1)');
+    }
+    s = s.replace(/\^\s*\{([^{}]*)\}/g, '^($1)').replace(/\\(times|cdot)/g, '*').replace(/\\div/g, '/').replace(/\\pi/g, 'pi').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, '');
+    if (!/\d/.test(s) || /[a-z]/i.test(s.replace(/sqrt|pi/g, '')) || /[^\w.+\-*/^()]/.test(s)) return null;
+    const f = graph.compileFn(s), v = f ? f(0) : NaN;
+    return Number.isFinite(v) ? v : null;
+  }
+  const decimals = s => (String(s).replace(/\{,\}/g, '').match(/^\s*[-£$]*\s*\d+\.(\d+)\s*$/) || ['', ''])[1].length;
+  const phi = z => { // normal distribution, area to the left (error under 0.0000002)
+    const t = 1 / (1 + 0.2316419 * Math.abs(z));
+    const p = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return z > 0 ? 1 - p : p;
+  };
+  const binomial = (n, p, k) => { let t = Math.pow(1 - p, n), sum = t; if (k < 0) return 0; for (let i = 1; i <= Math.min(k, n); i++) { t *= (n - i + 1) / i * p / (1 - p); sum += t; } return sum; };
+  // The first wrong sum or probability in an answer, or null.
+  // shortcut: reads only plain-number steps and P(X ... k) with one distribution in the question; algebra is left to the AI check.
+  function wrongSum(q) {
+    const answer = [q.model_answer, q.why, ...(Array.isArray(q.mark_scheme) ? q.mark_scheme : [])].filter(Boolean).join('\n'), all = `${q.question || ''}\n${answer}`;
+    for (const m of answer.matchAll(/\\\(([\s\S]*?)\\\)/g)) {
+      const sides = m[1].split(/=|\\approx|\\simeq/);
+      if (/\\(pm|mp|ne|neq|text|circ|sin|cos|tan|begin|implies|Rightarrow|bmod)|[<>%:;]|\\[lg]e/.test(sides.slice(0, -1).join('='))) continue;
+      for (let i = 1; i < sides.length; i++) {
+        const right = sides[i].replace(/\\text\s*\{[^}]*\}(\^\{?-?\d\}?)?|\\(dots|ldots|ldotp)|\.\.\.|…/g, ''), a = numeric(sides[i - 1]), b = numeric(right);
+        if (a === null || b === null) continue;
+        const d = decimals(right), exact = /^[\d\s+\-()]*$/.test(sides[i - 1].replace(/\\(times|cdot)/g, '')) && /^\s*-?\d*[1-9]\s*$/.test(right);
+        if (Math.abs(a - b) > (exact ? 1e-9 : Math.max(1.01 * 10 ** -d * (d || /^\s*-?\d+\s*$/.test(right) ? 0.5 : 0), Math.abs(a) * 0.005))) return `${sides[i - 1].trim()} = ${right.trim()}`;
+      }
+    }
+    // Probabilities: only when the question has one distribution, so it is clear which one is meant.
+    const tidy = all.replace(/\\left|\\right|\\[,;! ]|\\text\s*\{([^}]*)\}|\\mathrm\s*\{([^}]*)\}/g, '$1$2').replace(/\\leq?(?![a-z])|≤/g, '<=').replace(/\\geq?(?![a-z])|≥/g, '>=');
+    const one = re => { const s = new Set([...tidy.matchAll(re)].map(m => `${+m[1]}|${+m[2]}|${m[3] || ''}`)); return s.size === 1 ? [...s][0].split('|') : null; };
+    const bi = one(/\bB\s*\(\s*(\d+)\s*,\s*(0?\.\d+)\s*\)/g), no = one(/\bN\s*\(\s*(-?\d+\.?\d*)\s*,\s*(\d+\.?\d*)\s*(\^\s*\{?2)?/g);
+    if (!!bi === !!no) return null;
+    for (const m of tidy.matchAll(/P\s*\(\s*([A-Z])\s*(<=|>=|<|>|=)\s*(-?\d+\.?\d*)\s*\)\s*(?:=|\\approx)\s*(0?\.\d{3,})/g)) {
+      if (m[1] === 'Z') continue;
+      const k = +m[3], said = +m[4], d = m[4].split('.')[1].length; let v;
+      if (bi) { const F = x => binomial(+bi[0], +bi[1], x); v = { '<=': F(k), '<': F(k - 1), '>': 1 - F(k), '>=': 1 - F(k - 1), '=': F(k) - F(k - 1) }[m[2]]; }
+      else { const z = (k - no[0]) / (no[2] ? +no[1] : Math.sqrt(no[1])); v = m[2] === '=' ? null : /</.test(m[2]) ? phi(z) : 1 - phi(z); }
+      // Normal tables round z to 2 decimal places, so allow a little more there.
+      if (v !== null && Math.abs(v - said) > (bi ? 10 ** -d : 0.003)) return `P(${m[1]} ${m[2]} ${m[3]}) = ${m[4]}`;
+    }
+    return null;
+  }
+
+  const api = { wrongSum, retests, readiness, dayPlan, checkBackup, PURE, pureChapters, chapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

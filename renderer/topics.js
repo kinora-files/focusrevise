@@ -1,22 +1,29 @@
-/* global state, esc, hooks, current, Logic2, allBank, mcqPool, qList, mcqUI, $, view */
+/* global state, Logic, esc, hooks, current, Logic2, allBank, mcqPool, qList, mcqUI, $, view */
 'use strict';
-// Topics: every question shows all the topics it covers (and the Edexcel Pure Maths chapter at A-level),
+// Every question shows its difficulty in stars and the chapters it covers (Edexcel Pure Maths chapters at A-level),
 // and topic boxes get a "Pick topics" list (multi-select) for the chosen subject and level.
 (() => {
   const S = state;
+  const starTag = (n, about) => `<span class="stars" role="img" aria-label="Difficulty: ${about ? 'about ' : ''}${n} out of 5 stars">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>${about ? ' <span class="muted">(estimate)</span>' : ''}`;
   const tagLine = q => {
     const topics = [...new Set([q.topic, ...(q.topics || [])].map(t => String(t || '').trim()).filter(Boolean))];
-    const chapters = q.subject === 'Maths' && q.level === 'alevel' ? Logic2.pureChapters(q) : [];
-    if (!topics.length && !chapters.length) return '';
-    return `<p class="qtopics muted">${topics.length ? `Covers: <b>${topics.map(esc).join(', ')}</b>` : ''}
-      ${chapters.length ? `<br>📘 Edexcel Pure (approx.): ${chapters.map(c => `Year ${c.y}, Ch ${c.c} ${esc(c.t)}`).join(' · ')}` : ''}</p>`;
+    const ch = Logic2.chapters(q), st = Logic.stars(q), names = ch.list.length ? ch.list : topics;
+    if (!names.length && !st) return '';
+    return `<p class="qtopics">${st ? `${starTag(st.n, st.about)}<br>` : ''}${names.length ? `📘 <b>Chapters:</b> ${names.map(esc).join(' · ')}${ch.about && ch.list.length ? ' <span class="muted">(a guess)</span>' : ''}` : ''}${q.source === 'ai' && q.checked != null ? `<br><span class="muted">${q.checked ? '✔ Double-checked by AI' : '⚠️ Not double-checked: look at the answer carefully'}</span>` : ''}</p>`;
+  };
+  window.qInfo = tagLine;
+  // Top of a practice paper: how hard it is overall, and every chapter in it.
+  window.paperTop = qs => {
+    const st = qs.map(Logic.stars).filter(Boolean); if (qs.length < 2 || !st.length) return '';
+    const names = [...new Set(qs.flatMap(q => { const c = Logic2.chapters(q).list; return c.length ? c : [String(q.topic || '').trim()]; }).filter(Boolean))];
+    return `<div class="card paper-top">${starTag(Math.round(st.reduce((n, s) => n + s.n, 0) / st.length), st.some(s => s.about))} <span class="muted">overall · ${qs.length} questions</span><br>📘 <b>Chapters covered:</b> ${names.map(esc).join(' · ')}</div>`;
   };
   hooks.render.push(() => {
     view.querySelectorAll('[data-src][data-i]').forEach(card => {
       if (card.querySelector('.qtopics')) return;
       const q = qList(card.dataset.src)[Number(card.dataset.i)];
       const head = card.querySelector('.row');
-      if (q && head) head.insertAdjacentHTML('afterend', tagLine(q));
+      if (q && head) head.insertAdjacentHTML('beforebegin', tagLine(q));
     });
     if (current === 'mcq' && mcqUI.phase === 'test' && !view.querySelector('.qtopics')) {
       const q = mcqUI.qs[mcqUI.i], box = view.querySelector('.card.stack');

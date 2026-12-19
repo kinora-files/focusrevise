@@ -37,7 +37,7 @@
     return `<div class="row"><h1 class="grow">${esc(r.title)}</h1><button class="btn ghost small" data-act="paper-close">Back to papers</button></div>
       <p class="lead">${t.done} of ${r.qs.length} answered${t.done ? ` · <b>${t.got} / ${t.max}</b>` : ''}. The whole paper is ${t.all} marks (about ${Logic.mockMinutes(t.all, r.level)} minutes).</p>
       <nav class="paper-nav" aria-label="Questions">${r.qs.map((x, i) => `<button class="btn ${x.awarded != null ? '' : 'ghost'} small" data-act="paper-jump" data-i="${i}" ${i === P.i ? 'aria-current="true"' : ''} aria-label="Question ${esc(x.n)}${x.awarded != null ? `, ${x.awarded} of ${x.marks}` : ''}">${esc(x.n)}</button>`).join('')}</nav>
-      <form id="paper-q" class="card stack"><div class="row"><h2 class="grow" style="margin:0">Question ${esc(q.n)}</h2><span class="tag">${many(q.marks, 'mark')}${q.guessed ? ' (a guess: not shown on the paper)' : ''}</span></div>
+      <form id="paper-q" class="card stack">${window.qInfo({ ...q, mark_scheme: q.scheme, subject: r.subject, level: r.level })}<div class="row"><h2 class="grow" style="margin:0">Question ${esc(q.n)}</h2><span class="tag">${many(q.marks, 'mark')}${q.guessed ? ' (a guess: not shown on the paper)' : ''}</span></div>
         ${q.case ? `<div class="case" style="white-space:pre-wrap">${esc(q.case)}</div>` : ''}<p style="white-space:pre-wrap">${esc(q.question)}</p>
         <label>Your answer<textarea name="answer" rows="7">${esc(q.answer || '')}</textarea></label>
         <div class="row"><button class="btn ghost small" type="button" data-act="paper-ans">📷 Photo of my answer</button>${imgs.length ? `<span class="muted">✔ ${many(imgs.length, 'photo')}</span>` : ''}</div>

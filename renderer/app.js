@@ -628,7 +628,7 @@ const views = {
       ${state.redo.length ? `<div class="card row"><span class="grow">🔁 <b>${state.redo.length} question${state.redo.length === 1 ? '' : 's'}</b> you found hard (under half marks). Doing them again is the fastest way to improve.</span>
         <button class="btn small" data-act="redo-go">Redo them</button></div>` : ''}
       ${mockBar()}
-      <div id="practice-out" class="${practiceUI.mockEnd ? 'mocking' : ''}">${practiceUI.data ? renderQuestions(practiceUI.data.questions, 'practice') : practiceUI.html || ''}</div>`;
+      <div id="practice-out" class="${practiceUI.mockEnd ? 'mocking' : ''}">${practiceUI.data ? window.paperTop(practiceUI.data.questions) + renderQuestions(practiceUI.data.questions, 'practice') : practiceUI.html || ''}</div>`;
   },
 
   mcq() {
@@ -1281,16 +1281,52 @@ function cardText(el, keepMaths = false) {
 function aiPractice(list, d, max) {
   const parts = Logic.topicParts(d.topic);
   const lines = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split('\n') : []).map(x => (str(x) || String(x ?? '')).trim()).filter(Boolean);
-  const fresh = list.filter(q => str(q?.question) && Number(q.marks) > 0).map(q => ({
+  const made = list.filter(q => str(q?.question) && Number(q.marks) > 0).map(q => ({
     id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), topics: (Array.isArray(q.topics) ? q.topics : []).map(str).filter(Boolean).slice(0, 5), marks: Math.min(Number(q.marks), max),
     type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
     question: Logic.fixBreaks(str(q.question)), case_study: Logic.fixBreaks(str(q.case_study)), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
     answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: lines(q.mark_scheme).map(Logic.fixBreaks),
-    model_answer: Logic.fixBreaks(str(q.model_answer)), source: 'ai' })).filter(q => Logic.topicMatch(q, parts));
-  const known = new Set(state.bank.map(q => q.question));
-  state.bank.push(...fresh.filter(q => !known.has(q.question))); save();
+    model_answer: Logic.fixBreaks(str(q.model_answer)), source: 'ai', checked: !!q.checked, stars: Number(q.stars) || 0, chapters: (Array.isArray(q.chapters) ? q.chapters : []).map(str).filter(Boolean).slice(0, 4) })).filter(q => Logic.topicMatch(q, parts));
+  // Never the same question again: not from the bank, not from a past paper added here, not twice in one set.
+  const had = [...allBank().filter(q => q.subject === d.subject).map(q => q.question), ...(state.paperRuns || []).flatMap(r => r.qs.map(q => q.question))];
+  const fresh = made.filter(q => !had.some(h => Logic.tooClose(q.question, h)) && had.push(q.question));
+  if (!fresh.length) throw new Error('The AI only wrote questions you have had before, or off your topic. Press the button again.');
+  state.bank.push(...fresh); save();
   return fresh;
 }
+
+// Every question the AI writes is answered again by a different AI (or, if it is busy, the same one afresh). Wrong ones are dropped.
+// If no AI can check, the questions stay but say so.
+async function checkAnswers(list, ctx, btn) {
+  list = list.filter(q => !Logic.muddled(q) && !Logic.offCourse(q, ctx) && !Logic2.wrongSum(q));
+  if (!list.length) return list;
+  const job = aiJob(btn), done = new Map();
+  try {
+    const parts = []; for (let i = 0; i < list.length; i += 4) parts.push(list.slice(i, i + 4));
+    job.say('Checking the answers…');
+    await Promise.all(parts.map(async part => {
+      const ask = (alt, qs) => askAI(Logic.PROMPTS.checkAnswers(qs, ctx.subject, ctx.level, ctx.board), { job, alt, ...(alt ? {} : { effort: 'high' }) }); // the usual AI misses mistakes unless it thinks hard (measured)
+      // Any the first checker skipped (or all, if it was busy) go to the second.
+      for (const alt of [true, false]) {
+        const left = part.filter(q => !done.has(q)); if (!left.length) break;
+        const r = await ask(alt, left).catch(e => { if (e.cancelled) throw e; return null; });
+        left.forEach((q, n) => { const c = r?.checks?.find?.(x => Number(x?.n) === n + 1); if (typeof c?.ok === 'boolean') done.set(q, Logic.applyChecks([q], [{ ...c, n: 1 }])[0] || null); });
+      }
+    }));
+  } finally { job.end(); }
+  return list.map(q => (done.has(q) ? done.get(q) : q)).filter(Boolean);
+}
+// Written questions from the AI: asked for (one spare for calculations, as some fail the check), checked, tidied, saved.
+async function writeQuestions(d, count, max, difficulty, btn) {
+  const list = await askBatches(Logic.batchPlan(d.topic, count + (Logic.isMaths(d.subject) ? 1 : 0), 'practice'),
+    b => Logic.PROMPTS.practice(b.topic, d.subject, d.level, d.board, b.count, max, difficulty, b.focus, hadBefore(d)), btn);
+  const good = await checkAnswers(list, d, btn);
+  if (!good.length) throw new Error('The questions the AI wrote had mistakes in them, so they were thrown away. Press the button again.');
+  return aiPractice(good, d, max);
+}
+
+// The latest questions on these topics, so the AI can steer away from them.
+const hadBefore = d => Logic.bankMatch(state.bank, d).slice(-6).map(q => q.question);
 
 // Adds cards to a deck (found by name, or made), skipping ones already in it. Returns how many were new.
 function addCards(name, subject, cards) {
@@ -1361,7 +1397,7 @@ async function mcqStart(ctx, btn) {
         b => Logic.PROMPTS.mcq(b.topic, ctx.subject, ctx.level, ctx.board, b.count, b.focus), btn);
       // AI questions off the topics typed are dropped, and so are repeats.
       const parts = Logic.topicParts(ctx.topic), have = new Set(qs.map(q => q.question.toLowerCase()));
-      const fresh = Logic.cleanMCQ(list, ctx).filter(q => Logic.topicMatch(q, parts) && !have.has(q.question.toLowerCase())).slice(0, need);
+      const fresh = (await checkAnswers(Logic.cleanMCQ(list, ctx).filter(q => Logic.topicMatch(q, parts) && !have.has(q.question.toLowerCase())), ctx, btn)).slice(0, need);
       state.mcqBank = [...state.mcqBank, ...fresh].slice(-500); save();
       qs = [...qs, ...fresh];
       if (!fresh.length) break;
@@ -2240,20 +2276,20 @@ view.addEventListener('submit', async e => {
     const want = Number(d.count), max = Number(d.maxMarks);
     Object.assign(practiceUI, { topic: d.topic, ctx: d, difficulty: d.difficulty, count: want, maxMarks: max, useBank: !!d.useBank, mockEnd: 0, data: null, html: '' });
     // Bank first: no AI, works offline. The AI only fills the gap, and its questions are saved for next time.
-    let qs = d.useBank ? Logic.unseenFirst(Logic.bankMatch(allBank(), { subject: d.subject, level: d.level, topic: d.topic, maxMarks: max }), state.seen).slice(0, want) : [];
-    state.seen = [...new Set([...state.seen, ...qs.map(q => q.id)])].slice(-2000); save();
+    const inBank = d.useBank ? Logic.unseenFirst(Logic.bankMatch(allBank(), { subject: d.subject, level: d.level, topic: d.topic, maxMarks: max }), state.seen) : [], had = new Set(state.seen);
+    let qs = inBank.filter(q => !had.has(q.id)).slice(0, want);
     if (qs.length < want) {
       $('#practice-out').innerHTML = `<div class="card"><span class="spinner"></span>${qs.length ? `Found ${qs.length} in the bank. Writing ${want - qs.length} more…` : 'Writing questions…'}</div>`;
       try {
-        const list = await askBatches(Logic.batchPlan(d.topic, want - qs.length, 'practice'),
-          b => Logic.PROMPTS.practice(b.topic, d.subject, d.level, d.board, b.count, max, d.difficulty, b.focus), btn);
-        qs = [...qs, ...aiPractice(list, d, max)].slice(0, want); // any extra ones stay in the bank
+        qs = [...qs, ...await writeQuestions(d, want - qs.length, max, d.difficulty, btn)].slice(0, want); // any extra ones stay in the bank
       } catch (err) {
+        qs = [...qs, ...inBank.filter(q => had.has(q.id))].slice(0, want); // no new ones to be had: old ones are better than none
         if (!qs.length) practiceUI.html = aiError(err);
         else toast(`Showing ${qs.length} bank question(s). The AI could not write more: ${err.message}`);
       }
     }
-    if (qs.length) practiceUI.data = { questions: qs };
+    state.seen = [...new Set([...state.seen, ...qs.map(q => q.id)])].slice(-2000); save(); // AI ones too: never the same question next time
+    if (qs.length) practiceUI.data = { questions: qs.sort((a, b) => (Logic.stars(a)?.n || 0) - (Logic.stars(b)?.n || 0)) }; // easiest first
     if (current === 'practice') render();
   }
 });

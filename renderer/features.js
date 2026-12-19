@@ -40,22 +40,20 @@ async function mockStart(d, btn) {
   const mcqs = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen).slice(0, Math.round(target * 0.25));
   const maxMarks = mins <= 20 ? 9 : 20;
   // Written questions: unseen first, added until the paper's marks are reached. Copies, so marks from before don't show.
-  const pick = list => {
+  const pick = (list, left) => {
     const out = [];
-    let left = target - mcqs.length;
     for (const q of list) { if (left <= 0) break; if (Number(q.marks) <= left) { out.push({ ...q, got: undefined }); left -= Number(q.marks); } }
     return out;
   };
-  let written = pick(Logic.unseenFirst(Logic.bankMatch(allBank(), { ...ctx, maxMarks }), state.seen));
-  const short = target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0);
+  const inBank = Logic.unseenFirst(Logic.bankMatch(allBank(), { ...ctx, maxMarks }), state.seen), had = new Set(state.seen);
+  let written = pick(inBank.filter(q => !had.has(q.id)), target - mcqs.length);
+  const gap = () => target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0), short = gap();
   if (short > target * 0.3 && (navigator.onLine || state.settings.provider === 'ollama')) {
     try {
-      const list = await askBatches(Logic.batchPlan(ctx.topic, Math.min(6, Math.ceil(short / 6)), 'practice'),
-        b => Logic.PROMPTS.practice(b.topic, ctx.subject, ctx.level, ctx.board, b.count, Math.min(maxMarks, short), 'mixed', b.focus), btn);
-      const have = new Set(written.map(q => q.question));
-      written = [...written, ...pick(aiPractice(list, ctx, maxMarks).filter(q => !have.has(q.question)))];
-    } catch (e) { if (!mcqs.length && !written.length) { toast(e.message); return; } }
+      written = [...written, ...pick(await writeQuestions(ctx, Math.min(6, Math.ceil(short / 6)), Math.min(maxMarks, short), 'mixed', btn), short)];
+    } catch (e) { if (!mcqs.length && !written.length && !inBank.length) { toast(e.message); return; } }
   }
+  written = [...written, ...pick(inBank.filter(q => had.has(q.id)), gap())]; // questions done before only fill what is left
   if (!mcqs.length && !written.length) { toast('No questions found for this subject and level. Try leaving the topic empty.'); return; }
   written.sort((a, b) => a.marks - b.marks);
   Object.assign(mockUI, { phase: 'test', mcqs: mcqs.map(q => Logic.shuffleOptions(q)), written, picks: [], answers: [], ctx, mins, saved: false,
@@ -68,10 +66,11 @@ function mockTestView() {
   return `<h1>Mock exam <span class="muted" style="font-size:.6em">${esc(m.ctx.subject)} · ${mockMarks()} marks · ${m.mins} minutes</span></h1>
     <div class="card warn-box row mock-bar"><b class="grow">⏱️ <span id="mockx-clock">${mcqClockOf(m.ends)}</span> left</b>
       <button class="btn small" data-act="mockx-finish">I've finished: mark it</button></div>
+    ${window.paperTop(m.written)}
     ${m.mcqs.length ? `<h2>Section A: multiple choice (${m.mcqs.length} marks)</h2>${m.mcqs.map((q, i) => `<div class="card stack">
       <b>A${i + 1}.</b>${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${graphBox(q.graph)}<p class="q-text" style="margin:0">${esc(q.question)}</p>
       <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${m.picks[i] === j ? 'picked' : ''}" data-act="mockx-pick" data-i="${i}" data-j="${j}" aria-pressed="${m.picks[i] === j}"><b>${LETTERS[j]}</b> ${esc(o)}</button>`).join('')}</div></div>`).join('')}` : ''}
-    ${m.written.length ? `<h2>Section B: written questions</h2>${m.written.map((q, i) => `<div class="card stack">
+    ${m.written.length ? `<h2>Section B: written questions</h2>${m.written.map((q, i) => `<div class="card stack">${window.qInfo(q)}
       <div class="row"><b class="grow">B${i + 1}.</b><span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span></div>
       ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${graphBox(q.graph)}<p class="q-text" style="margin:0">${esc(q.question)}</p>${cmdTip(q.question)}
       <textarea class="mockx-ans" data-i="${i}" rows="${Math.min(14, 3 + Number(q.marks))}" placeholder="Your answer (or write it on paper)">${esc(m.answers[i] || '')}</textarea>

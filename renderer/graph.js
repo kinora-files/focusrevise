@@ -136,7 +136,7 @@
       if (!d) return;
       out.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="2.5" ${dash ? `stroke-dasharray="${dash}"` : ''} clip-path="url(#${id}p)"/>`);
       // Label beside the line; if it would run off the right edge, put it on the left instead.
-      const left = l.label && end && end[0] + 12 + pretty(l.label).length * 8 > W;
+      const left = l.label && end && end[0] + 12 + pretty(l.label).length * 10 > W;
       if (l.label && end) out.push(`<text x="${left ? end[0] - 10 : end[0] + 8}" y="${Math.max(T + 10, Math.min(end[1] + (left ? 18 : -8), H - B - 6))}" ${left ? 'text-anchor="end" ' : ''}font-size="13" font-weight="bold" fill="${c}">${esc(l.label)}</text>`);
     });
     g.points.forEach(p => {
