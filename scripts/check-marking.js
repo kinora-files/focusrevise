@@ -17,7 +17,7 @@ const only = process.argv[2];
   for (const c of cases) {
     const bands = c.type === 'levels' ? L.schemeBands(c.scheme.split('\n'), c.marks) || L.defaultBands(c.marks) : [];
     const m = L.PROMPTS.mark({ subject: c.subject, level: c.level, board: c.board, question: c.question, marks: c.marks, type: c.type, bands, markScheme: c.scheme, answer: c.answer });
-    const tries = ai.planTries({ provider: only || 'gemini' }, m, {}, p => (only && p !== only ? [] : [].concat(keys[p] || [])));
+    const tries = ai.planTries({ provider: only || 'gemini' }, m, {}, p => (only && p !== only ? [] : [].concat(keys[p] || [])), keys.relay);
     const r = await ai.chatWithBackups(tries, m, { json: true, schema: m.schema, effort: m.effort });
     if (!r.ok) { console.log(`?  ${c.id}: not marked (${r.error.slice(0, 100)})`); continue; }
     const got = L.cleanMark({ ...r.data, type: c.type }, c.marks, bands).awarded, gap = Math.abs(got - c.expected), ok = gap <= (c.within || 0);

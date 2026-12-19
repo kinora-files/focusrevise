@@ -92,5 +92,8 @@ assert.strictEqual(L3.answerScore('Enzymes are not used up', 'Enzymes are not us
   assert.strictEqual((await chat()).limit, true); assert.strictEqual(asks, 0, 'over the daily share: nothing sent');
   assert.strictEqual((await chat({ light: true })).ok, true); assert.strictEqual(JSON.parse(store['fr-usage']).light, 1);
   assert.strictEqual((await chat({ alt: true })).ok, false);
+  // With a key relay: its password goes to the relay only, so the model list is not asked for.
+  ctx.window.FR_MOBILE.k = btoa([...'{"relay":{"url":"https://r.test","token":"t"}}'].reverse().join('')); asks = 0;
+  assert.match((await ctx.window.api.models({ provider: 'gemini' })).error, /your own free key/); assert.strictEqual(asks, 0);
   console.log('robust test passed');
 })().catch(e => { console.error(e); process.exit(1); });

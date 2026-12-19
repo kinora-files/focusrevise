@@ -75,6 +75,8 @@ The AI parts use a free provider of your choice (set in Settings):
 - **Groq**: free and fast. Reads up to 3 photos at a time.
 - **Ollama**: runs offline on your PC. Install from https://ollama.com, then run `ollama pull gemma3`. Needs a strong PC.
 
+The built-in AI goes through the app's own relay on Cloudflare (`relay/`), which passes questions and photos on to the AI and does not store them. With your own key, the app talks to the AI directly.
+
 Keys are stored encrypted on the PC (Windows DPAPI). All other data stays in the app on this PC. Use Settings → "Save backup file".
 
 ## Run / build

@@ -142,6 +142,7 @@
       '✍️ Essay plans and drafts, poem answers and source answers stay when you leave the page.',
       '🃏 Anki: maths and powers come in properly, and importing the same file again only adds new cards.',
       '🛠️ About 100 fixes in all.'],
+    '1.18.1': ['🔑 The free AI now goes through the app\'s own small server (on Cloudflare), which passes your question or photo on to the AI and does not save it. It keeps the shared AI keys out of the app. Your own key, if you use one, still goes straight to the AI.'],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

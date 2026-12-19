@@ -30,8 +30,7 @@ fs.writeFileSync(path.join(www, 'mobile-flag.js'), `window.FR_MOBILE = ${JSON.st
 
 let html = fs.readFileSync(path.join(www, 'index.html'), 'utf8');
 html = html.replace('<script src="web-api.js"></script>', '<script src="mobile-flag.js"></script>\n  <script src="web-api.js"></script>')
-  .replace(/connect-src /, 'connect-src http: https://api.github.com https://www.googleapis.com ')
-  .replace(/connect-src /, keys => keys + relay)
+  .replace(/connect-src /, `connect-src http: https://api.github.com https://www.googleapis.com ${relay}`)
   .replace('<title>FocusRevise (web)</title>', '<title>FocusRevise</title>');
 if (!html.includes('mobile-flag.js') || !html.includes('connect-src http:')) throw new Error('index.html changed: could not add the phone extras');
 fs.writeFileSync(path.join(www, 'index.html'), html);

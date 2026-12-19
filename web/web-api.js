@@ -99,6 +99,7 @@
     models: async cfg => {
       const p = PROVIDERS[cfg.provider], key = keysOf(cfg.provider)[0];
       if (!p) return { ok: false, error: 'That AI works in the Windows app only.' };
+      if (!key && builtin().relay && ['gemini', 'groq'].includes(cfg.provider)) return { ok: false, error: 'The model list needs your own free key (save it above first). The built-in AI picks its own model.' };
       try {
         const r = await fetch(`${p.baseUrl}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20000) });
         if (!r.ok) return { ok: false, error: [400, 401, 403].includes(r.status) ? 'Your API key was rejected. Check it in Settings.' : `AI error (${r.status}).` };

@@ -174,6 +174,8 @@ app.whenReady().then(() => {
     return r;
   }
   ipcMain.handle('ai:models', async (_e, cfg) => {
+    // The relay only passes on questions, and its password must never go to the AI company itself.
+    if (builtinKeys().relay && !ownKey(cfg.provider) && ['gemini', 'groq'].includes(cfg.provider)) return { ok: false, error: 'The model list needs your own free key (save it above first). The built-in AI picks its own model.' };
     try { return { ok: true, data: await ai.listModels({ ...cfg, key: getKey(cfg.provider) }) }; }
     catch (err) { return { ok: false, error: err.message }; }
   });
