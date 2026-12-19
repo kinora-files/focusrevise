@@ -69,11 +69,11 @@ function mockTestView() {
     <div class="card warn-box row mock-bar"><b class="grow">⏱️ <span id="mockx-clock">${mcqClockOf(m.ends)}</span> left</b>
       <button class="btn small" data-act="mockx-finish">I've finished: mark it</button></div>
     ${m.mcqs.length ? `<h2>Section A: multiple choice (${m.mcqs.length} marks)</h2>${m.mcqs.map((q, i) => `<div class="card stack">
-      <b>A${i + 1}.</b>${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${graphBox(q.graph)}<p style="margin:0">${esc(q.question)}</p>
+      <b>A${i + 1}.</b>${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${graphBox(q.graph)}<p class="q-text" style="margin:0">${esc(q.question)}</p>
       <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${m.picks[i] === j ? 'picked' : ''}" data-act="mockx-pick" data-i="${i}" data-j="${j}" aria-pressed="${m.picks[i] === j}"><b>${LETTERS[j]}</b> ${esc(o)}</button>`).join('')}</div></div>`).join('')}` : ''}
     ${m.written.length ? `<h2>Section B: written questions</h2>${m.written.map((q, i) => `<div class="card stack">
       <div class="row"><b class="grow">B${i + 1}.</b><span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span></div>
-      ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${graphBox(q.graph)}<p style="margin:0">${esc(q.question)}</p>${cmdTip(q.question)}
+      ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${graphBox(q.graph)}<p class="q-text" style="margin:0">${esc(q.question)}</p>${cmdTip(q.question)}
       <textarea class="mockx-ans" data-i="${i}" rows="${Math.min(14, 3 + Number(q.marks))}" placeholder="Your answer (or write it on paper)">${esc(m.answers[i] || '')}</textarea>
       <div class="row"><button type="button" class="btn ghost small" data-act="dictate" data-target='.mockx-ans[data-i="${i}"]'>🎤 Speak</button></div></div>`).join('')}` : ''}
     <div class="row"><button class="btn big" data-act="mockx-finish">I've finished: mark it</button><button class="btn ghost" data-act="mockx-quit">Give up</button></div>`;
@@ -123,7 +123,7 @@ function mockDoneView() {
     <div class="row"><button class="btn ghost" data-act="mockx-new">New mock exam</button></div>
     ${m.written.length ? `<h2>Section B: mark your answers</h2>${m.written.map((q, i) => `<div class="card" data-src="mock" data-i="${i}">
       <div class="row"><h3 class="grow" style="margin:0">B${i + 1} <span class="muted" style="font-weight:normal">· ${esc(q.topic)}</span></h3><span class="tag">${esc(q.marks)} marks</span></div>
-      <p style="margin-top:8px">${esc(q.question)}</p>
+      <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>
       <div class="case"><b>Your answer:</b> <span style="white-space:pre-wrap">${esc(m.answers[i] || '(written on paper)')}</span></div>
       <div class="self">${q.got !== undefined ? `<div class="card"><b>${q.got} / ${esc(q.marks)}</b> saved.</div>` : selfMarkBox(q)}</div>
       <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
@@ -204,7 +204,7 @@ views.warmup = () => {
   const q = w.short[0];
   return `${head}<div class="card stack" data-src="warm" data-i="0">
     <div class="row"><b class="grow">Short question · ${esc(q.topic)}</b><span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span></div>
-    ${q.case_study ? `<div class="case">${esc(q.case_study)}</div>` : ''}<p style="margin:0">${esc(q.question)}</p>
+    ${q.case_study ? `<div class="case">${esc(q.case_study)}</div>` : ''}<p class="q-text" style="margin:0">${esc(q.question)}</p>
     <textarea class="warm-ans" rows="3" placeholder="Your answer">${esc(w.answer)}</textarea>
     <div class="row"><button class="btn small" data-act="q-self">✔ Check with the mark scheme</button>${next}</div><div class="self"></div></div>`;
 };

@@ -129,6 +129,8 @@
       '✖ Cancel button while the AI works. If the AI is busy or you are offline, your answer is saved and marked later by itself.',
       '↩️ Undo: anything you delete can be brought back for 30 days (Settings).',
       '📦 The Windows app is about a third smaller.'],
+    '1.16.1': ['➗ Maths questions now look like a real exam paper: parts (a), (b), (c) with marks, "Show that" and "Hence", and method and accuracy marks.',
+      '🧭 A shorter menu: the main pages first, everything else under "More pages". Search still finds every page.'],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

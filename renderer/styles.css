@@ -421,3 +421,13 @@ mark.earned { background: #bfe8c4; color: #14301a; border-radius: 4px; padding: 
 .today li > .grow { flex: 1 1 calc(100% - 60px); }
 @media (min-width: 761px) { .today li > .grow { flex: 1 1 0; } }
 #paper-q textarea { font-weight: normal; margin-top: 6px; }
+.q-text { white-space: pre-line; }
+/* Short menu: the main pages, the rest folded under "More pages". */
+.nav-sum { list-style: none; padding: 7px 12px; border-left: 4px solid transparent; border-radius: 10px; cursor: pointer; font-size: .95em; color: var(--muted); }
+.nav-sum::-webkit-details-marker { display: none; }
+.nav-sum:hover { background: var(--accent-soft); }
+.nav-sum:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.nav-more[open] .nav-sum span::after { content: ' ▴'; }
+.nav-more:not([open]) .nav-sum span::after { content: ' ▾'; }
+.nav-more { display: flex; flex-direction: column; }
+.nav-more > .nav { display: block; width: 100%; }

@@ -476,8 +476,8 @@ const views = {
     const q = searchUI.q.trim().toLowerCase();
     if (!q) return '<h1>Search</h1><p class="lead">Type in the search box to find tasks, flashcards, papers, topics and pages.</p>';
     const has = (...xs) => xs.some(x => String(x || '').toLowerCase().includes(q));
-    const pages = [...document.querySelectorAll('.nav')].filter(b => has(b.innerText)).map(b =>
-      `<div class="task"><span>${esc(b.innerText.trim())}</span><button class="btn small" data-act="go" data-view="${b.dataset.view}">Open</button></div>`);
+    const pages = [...document.querySelectorAll('.nav')].filter(b => has(b.textContent)).map(b =>
+      `<div class="task"><span>${esc(b.textContent.trim())}</span><button class="btn small" data-act="go" data-view="${b.dataset.view}">Open</button></div>`);
     const tasks = state.tasks.filter(t => has(t.text, t.subject)).map(t =>
       `<div class="task"><span>✅ ${esc(t.text)} <span class="muted">· ${esc(t.subject)}</span></span><button class="btn small" data-act="go" data-view="planner">Planner</button></div>`);
     const cards = state.decks.flatMap(d => d.cards.filter(c => has(c.front, c.back, d.name)).map(c =>
@@ -999,6 +999,8 @@ function go(name) {
   if (name === 'cards' && current !== 'cards') cardsUI.open = null; // like Anki: Flashcards opens on the deck list
   current = name;
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  const more = document.querySelector('.nav-more');
+  if (more?.querySelector('.nav.active')) more.open = true; // a page under "More pages" shows where it is
   if (name === 'settings' && !settingsUI.providers) {
     window.api.providers().then(p => { settingsUI.providers = p; if (current === 'settings') render(); });
   }
@@ -1111,7 +1113,7 @@ function renderQuestions(qs, src) {
     <div class="row"><h3 class="grow" style="margin:0">Question ${i + 1} <span class="muted" style="font-weight:normal">· ${esc(q.topic)}</span></h3>
       <span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span><span class="tag">${esc(SOURCE[q.source] || '')}</span>${speakBtn}</div>
     ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${graphBox(q.graph)}
-    <p style="margin-top:8px">${esc(q.question)}</p>${cmdTip(q.question)}
+    <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>${cmdTip(q.question)}
     <div class="row"><button class="btn small" data-act="q-mark">✍️ Answer &amp; get AI-marked</button>
       <button class="btn ghost small" data-act="q-self">✔ Mark it myself (no AI)</button>
       ${q.source === 'bank' ? '' : `<button class="link" data-act="bank-del" data-id="${esc(q.id)}">Remove from bank</button>`}</div>
@@ -1282,9 +1284,9 @@ function aiPractice(list, d, max) {
   const fresh = list.filter(q => str(q?.question) && Number(q.marks) > 0).map(q => ({
     id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), topics: (Array.isArray(q.topics) ? q.topics : []).map(str).filter(Boolean).slice(0, 5), marks: Math.min(Number(q.marks), max),
     type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
-    question: str(q.question), case_study: str(q.case_study), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
-    answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: lines(q.mark_scheme),
-    model_answer: str(q.model_answer), source: 'ai' })).filter(q => Logic.topicMatch(q, parts));
+    question: Logic.fixBreaks(str(q.question)), case_study: Logic.fixBreaks(str(q.case_study)), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
+    answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: lines(q.mark_scheme).map(Logic.fixBreaks),
+    model_answer: Logic.fixBreaks(str(q.model_answer)), source: 'ai' })).filter(q => Logic.topicMatch(q, parts));
   const known = new Set(state.bank.map(q => q.question));
   state.bank.push(...fresh.filter(q => !known.has(q.question))); save();
   return fresh;
@@ -1916,6 +1918,8 @@ const changeActions = {
 };
 
 // ---------- Event wiring ----------
+// "More pages" stays open or shut as the student left it.
+{ const more = document.querySelector('.nav-more'); more.open = localStorage.getItem('navMore') === '1'; more.addEventListener('toggle', () => localStorage.setItem('navMore', more.open ? '1' : '0')); }
 document.querySelector('.sidebar').addEventListener('click', e => {
   const b = e.target.closest('.nav'); if (b) { go(b.dataset.view); document.body.classList.remove('nav-open'); }
 });

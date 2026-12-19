@@ -139,6 +139,25 @@
       focus: FOCUS[kind][i % 3],
     })).filter(b => b.count > 0);
   }
+  // Maths papers look nothing like essay subjects: parts, given answers, accuracy demands, M1/A1 schemes.
+  // Tidies AI question text: doubled backslashes ("\\\\(x\\\\)") halved, a literal \n before a space or bracket
+  // (never \nu, \neq: LaTeX) made a new line, and each part, "(a)" after the opening text and "(b)" after "[2]", put on its own line.
+  const fixBreaks = t => {
+    let s = String(t || '');
+    if (/\\\\\(/.test(s)) s = s.replace(/\\\\/g, '\\');
+    return s.replace(/\\n(?=[\s(]|$)/g, '\n').replace(/\][ \t]+(?=\([a-h]\)\s)/g, ']\n').replace(/([.?!:])[ \t]+(?=\(a\)\s)/, '$1\n');
+  };
+  const isMaths = subject => /math|statistic/i.test(subject || '');
+  const MATHS = `This is a MATHS paper. Write it exactly like a real paper, not a textbook exercise:
+- Use multi-part questions where natural: put the parts in "question" as (a), (b), (c) on new lines, each ending with its marks in square brackets, e.g. "[2]". "marks" is the total.
+- Use real command words and demands: "Work out", "Show that ...", "Hence ...", "Prove that", "Give your answer to 3 significant figures", "Give your answer in its simplest form", "You must show your working".
+- Use realistic, awkward-but-fair numbers and real contexts where the paper would (money, speed, recipes, shapes). Never "Solve x + 2 = 5"-style warm-ups at A-level.
+- "Show that" parts give the answer, so a later part can use it.
+- Never use "levels" or a case study: type is "calc" for any working, "points" only for 1-mark answers.
+- "mark_scheme" uses official notation, one line per mark: "M1 for 3x = 12 (1)", "A1 for x = 4 (1)", "B1 for ... (1)", "ft" where follow-through is allowed, and accept ranges for read-off or rounded answers. Every line is worth exactly (1), so the number of lines must equal "marks", and the lines for each part must add up to that part's [marks].
+- "model_answer" shows full working, line by line, as a top student would write it.
+Solve every part yourself and check the numbers work before you reply.`;
+  const FOCUS_MATHS = ['short skill questions, each with 1-2 parts', 'a multi-step problem in a real context', 'a "show that" or "hence" question building to a harder final part'];
   const focusRule = focus => (focus ? `For variety, make these mainly ${focus}, where the topic allows.` : '');
 
   const PROMPTS = {
@@ -169,7 +188,7 @@ Difficulty: ${DIFFICULTY[difficulty] || DIFFICULTY.mixed}
 "type" is how a real mark scheme would mark it: "points" (1 mark per point), "calc" (method + accuracy marks) or "levels" (levels of response, usually 6+ marks).
 For "levels" questions, the mark scheme lists the level descriptors (e.g. "Level 2 (3-4 marks): ...") and then indicative content.
 If the question needs a short case study or data, put it in "case_study" (max 120 words), else "".
-${topicRule(topic)} ${focusRule(focus)}
+${isMaths(subject) ? MATHS + '\n' : ''}${topicRule(topic)} ${focusRule(isMaths(subject) && focus ? FOCUS_MATHS[FOCUS.practice.indexOf(focus)] || focus : focus)}
 ${GRAPH}
 "answer_graph": the diagram a full-mark answer would draw (same format), only if the answer needs one, else null.
 Reply with ONLY JSON: {"questions": [{"topic": string, "topics": [every topic the question uses, main one first, e.g. "Graph transformations", "Logarithms"], "question": string, "marks": number, "type": "points" | "calc" | "levels", "case_study": string, "graph": object or null,
@@ -337,11 +356,11 @@ Reply with ONLY JSON:
     cardMark: { points: [{ point: 's', got: 'yes|partly|no' }], score: 'n', missed: ['s'], feedback: 's' },
     paperSplit: { title: 's', questions: [{ n: 's', question: 's', marks: 'n', case: 's', scheme: ['s'], type: 'points|calc|levels', topic: 's' }] },
   };
-  // Each prompt carries its shape, and marking thinks longer than the rest.
+  // Each prompt carries its shape. Marking and maths questions think longer: their answers must be worked out right.
   const shapeOf = (k, ...a) => shape(typeof SHAPES[k] === 'function' ? SHAPES[k](...a) : SHAPES[k]);
   Object.keys(SHAPES).filter(k => PROMPTS[k]).forEach(k => {
     const make = PROMPTS[k];
-    PROMPTS[k] = (...a) => Object.assign(make(...a), { schema: shapeOf(k, ...a), ...(k === 'mark' ? { effort: 'medium' } : {}) });
+    PROMPTS[k] = (...a) => Object.assign(make(...a), { schema: shapeOf(k, ...a), ...(k === 'mark' || (k === 'practice' && isMaths(a[1])) ? { effort: 'medium' } : {}) });
   });
 
   // ---------- Question bank ----------
@@ -800,7 +819,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);
