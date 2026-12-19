@@ -66,7 +66,7 @@ const L = require('../renderer/logic.js'), L2 = require('../renderer/logic2.js')
   } finally { globalThis.fetch = old; }
 
   // ---------- Phone: work done while the database would not open is put back with the rest ----------
-  const code = fs.readFileSync(path.join(__dirname, '..', 'web', 'web-api.js'), 'utf8'), add = code.match(/ {2}function addNew[\s\S]*?\n {2}\}\n/)[0];
+  const code = fs.readFileSync(path.join(__dirname, '..', 'web', 'web-api.js'), 'utf8').replace(/\r/g, ''), add = code.match(/ {2}function addNew[\s\S]*?\n {2}\}\n/)[0];
   const addNew = vm.runInNewContext(`(() => { ${add} return addNew; })()`);
   const both = JSON.parse(addNew(JSON.stringify({ decks: [{ id: 'a' }], settings: { font: 'x' } }), JSON.stringify({ decks: [{ id: 'a' }, { id: 'b' }], results: [{ pct: 5 }], settings: { font: 'y' } })));
   assert.deepStrictEqual(both, { decks: [{ id: 'a' }, { id: 'b' }], settings: { font: 'x' }, results: [{ pct: 5 }] });
