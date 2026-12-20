@@ -25,4 +25,5 @@ r.done = r.ids.slice();
 assert.strictEqual(L.dailyPlan(r, cards, now + D).ids.length, 10, 'all done: just today’s 10');
 assert.strictEqual(L.dailyPlan(r, cards.slice(0, 5), now + D).ids.length, 5, 'never more than the folder has');
 assert.strictEqual(L.dailyPlan(null, [{ id: 's', susp: true }], now).ids.length, 0, 'suspended cards never come up');
+assert.strictEqual(L.dailyPlan(undefined, cards, now).ids.length, 10, 'after a reset: 10 again, nothing stacked');
 console.log('daily test passed');

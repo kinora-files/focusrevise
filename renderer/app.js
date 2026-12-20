@@ -20,6 +20,8 @@ const hooks = { render: [], tick: [], key: [] };
 const slots = {};
 const slot = name => (slots[name] || []).map(f => { try { return f() || ''; } catch (e) { console.error(e); return ''; } }).join('');
 let state = load();
+// Saved AI questions from before 1.19 may mention a figure that was never drawn.
+for (const k of ['bank', 'mcqBank']) state[k] = state[k].map(q => (q?.source === 'ai' && Logic.noFigure(q, !!Graph.clean(q.graph))) || q);
 // v1.7: typed flashcard answers with a match score are on by default (once; the student can turn them off).
 if (!state.settings.typeOn17) Object.assign(state.settings, { cardType: true, typeOn17: true });
 function load() {
@@ -1305,7 +1307,7 @@ function aiPractice(list, d, max) {
 // Every question the AI writes is answered again by a different AI (or, if it is busy, the same one afresh). Wrong ones are dropped.
 // If no AI can check, the questions stay but say so.
 async function checkAnswers(list, ctx, btn) {
-  list = list.filter(q => !Logic.muddled(q) && !Logic.offCourse(q, ctx) && !Logic2.wrongSum(q));
+  list = list.map(q => Logic.noFigure(q, !!Graph.clean(q.graph))).filter(q => q && !Logic.muddled(q) && !Logic.offCourse(q, ctx) && !Logic2.wrongSum(q));
   if (!list.length) return list;
   const job = aiJob(btn), done = new Map();
   try {
@@ -1629,6 +1631,13 @@ const actions = {
     Object.assign(cardsUI, { studying: 'daily:' + p, title: `⭐ Daily: ${p ? p.split('::').join(' › ') : 'Decks not in a folder'}`, flipped: false, cram: false, history: [], typed: '', peeked: false, ai: null, hardSeen: new Set(), graded: new Set() });
     cardsUI.queue = r.ids.filter(id => !r.done.includes(id)).map(id => byId.get(id)).filter(Boolean); // weakest first
     render();
+  },
+  // A fresh set of 10, with nothing done and nothing stacked. Scores and review dates stay.
+  'daily-reset': el => {
+    const one = el.dataset.path !== undefined;
+    if (!confirm(`Start ${one ? 'this folder' : 'every folder'} again with ${Logic.DAILY} fresh daily cards? Stacked cards and today's ticks are cleared. Your cards, scores and review dates stay.`)) return;
+    (one ? [el.dataset.path] : dailyPaths()).forEach(p => { delete state.daily[p]; });
+    save(); render(); toast('Daily cards reset');
   },
   'deck-open': el => { cardsUI.open = el.dataset.id; cardsUI.panels = { add: !state.decks.find(d => d.id === el.dataset.id)?.cards.length }; render(); view.scrollTop = 0; window.scrollTo(0, 0); },
   'card-find': el => { go('cards'); actions['deck-open'](el); },
@@ -2022,6 +2031,7 @@ function dailyFor(p) {
   if (r !== state.daily[p]) { state.daily[p] = r; save(); }
   return r;
 }
+const dailyStale = r => r.done.length > 0 || r.ids.length > Logic.DAILY; // something to reset
 const dailyLeft = r => r.ids.filter(id => !r.done.includes(id));
 function dailyPaths() {
   const ps = folderPaths().sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -2038,10 +2048,12 @@ function dailyView() {
     const extra = left > Logic.DAILY ? ` <span class="tag tag-bad" title="Days you missed stack up">${left - Logic.DAILY} stacked</span>` : '';
     return `<div class="daily-row" style="--depth:${depth}"><span class="grow"><b>${p ? esc(p.split('::').pop()) : 'Decks not in a folder'}</b>${extra}
         <span class="muted"> ${r.done.length} done${r.ids.length ? '' : ' · no cards yet'}</span></span>
+      ${dailyStale(r) ? `<button class="btn ghost small" data-act="daily-reset" data-path="${esc(p)}" aria-label="Reset today's cards: ${p ? esc(p.split('::').pop()) : 'Decks not in a folder'}">↺ Reset</button>` : ''}
       ${left ? `<button class="btn small" data-act="study-daily" data-path="${esc(p)}">Study ${left}</button>` : r.ids.length ? '<span class="dl-due">✓ Done</span>' : ''}</div>`;
   }).join('');
   return `<p class="lead">Every folder gets ${Logic.DAILY} cards a day: the ones you're most likely to get wrong, from your past scores and how often you needed another go. Miss a day and they stack up.</p>
-    ${rows ? `<div class="card deck-list">${rows}</div>` : '<div class="card"><p>Make a folder and put decks in it. Each folder gets its own daily cards.</p></div>'}`;
+    ${rows ? `<div class="card deck-list">${rows}</div>` : '<div class="card"><p>Make a folder and put decks in it. Each folder gets its own daily cards.</p></div>'}
+    ${dailyPaths().filter(p => dailyStale(dailyFor(p))).length > 1 ? '<div class="row" style="margin-top:12px"><button class="btn ghost small" data-act="daily-reset">↺ Reset all</button></div>' : ''}`;
 }
 // A deck's own page (Anki's deck overview): counts, Study now, then folds for adding cards, the card list and options.
 function deckPage(d) {

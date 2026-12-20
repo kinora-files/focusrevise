@@ -143,6 +143,8 @@
       '🃏 Anki: maths and powers come in properly, and importing the same file again only adds new cards.',
       '🛠️ About 100 fixes in all.'],
     '1.18.1': ['🔑 The free AI now goes through the app\'s own small server (on Cloudflare), which passes your question or photo on to the AI and does not save it. It keeps the shared AI keys out of the app. Your own key, if you use one, still goes straight to the AI.'],
+    '1.19.0': ['↺ Daily cards have a Reset button: 10 fresh cards, with stacked cards and today\'s ticks cleared. Your cards, scores and review dates stay.',
+      '📐 Questions no longer mention a "Figure 1" that is not there. Saved questions are tidied too.'],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

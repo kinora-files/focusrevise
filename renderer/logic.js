@@ -105,7 +105,7 @@
 - Write every piece of maths (algebra, fractions, powers, roots, equations) in LaTeX inside \\( and \\), e.g. \\(\\frac{2x^3 - 3}{x - 2}\\) or \\(x^2 + 3x\\). In the JSON, escape each backslash (write \\\\frac, \\\\( ). Never put $ signs around maths. Plain numbers and units need no LaTeX.`;
 
   // How the AI describes a graph or diagram; renderer/graph.js draws it.
-  const GRAPH = `"graph": only if the question needs a graph or diagram to answer it (economics diagrams such as a PPF, supply and demand, costs and revenue; maths graphs of functions; data from an experiment), else null. Format:
+  const GRAPH = `"graph": only if the question needs a graph or diagram to answer it (economics diagrams such as a PPF, supply and demand, costs and revenue; maths graphs of functions; data from an experiment), else null. With null the student sees NO picture: describe the situation in words, and never write "Figure 1", "the diagram below" or "not drawn accurately". Format:
 {"title": string, "x_label": string, "y_label": string, "x": [min, max], "y": [min, max], "numbers": true for maths or data graphs, false for economics diagrams without figures,
  "lines": [{"label": "D1", "points": [[x, y], ...], "curve": true for smooth curves like a PPF, "dashed": false} or {"label": "y = x^2 - 3x", "fn": "x^2 - 3x"}],
  "points": [{"x": number, "y": number, "label": "A"}]}
@@ -246,6 +246,18 @@ Solve every part yourself and check the numbers work before you reply. Before yo
   // 1-5 stars. Questions without a rating (the built-in bank, the student's own) get an estimate from their marks and level.
   // The AI changed its mind half way through the answer: such a question can't be trusted.
   const muddled = q => /\bwait\b[,.:]|let (me|us) (re-?|check again|try again|correct|fix)|\bre-?(calculat|writ|check|evaluat)e? (the )?(part|question|this|properly)|\b(oops|scrap that|change part|properly:)/i.test([q.model_answer, q.why, ...(Array.isArray(q.mark_scheme) ? q.mark_scheme : [])].join(' '));
+  // "Figure 1 is not drawn accurately" with no figure: that sentence goes. A question that still points at a picture can't be
+  // answered without it: null. drawn: the app can draw the question's graph.
+  const NOT_EXACT = String.raw`(?:(?:the |this )?(?:figure|fig\.?|diagram|sketch)\s*\d*\s*(?:is )?)?not (?:drawn (?:accurately|to scale)|accurately drawn|to scale)`;
+  const NOT_EXACT_RE = new RegExp(String.raw`\s*\(${NOT_EXACT}\.?\)|(?<=^|[.!?\])\n]\s*)${NOT_EXACT}(?:\.[ \t]*|[ \t]*(?=\n|$))`, 'gi');
+  const FIGURE = /\b(figure|fig\.?|diagram) ?\d|\b(diagram|figure|graph|sketch) (below|above|opposite)(?=\s*([.,;:)]|$)|\s+(shows|is)\b)|\bshown in the (diagram|figure)\b/i;
+  function noFigure(q, drawn) {
+    if (drawn) return q;
+    const tidy = t => (typeof t === 'string' ? t.replace(NOT_EXACT_RE, '').trim() : t);
+    const r = { ...q, question: tidy(q.question) }, given = tidy(q.case_study || q.data) || '';
+    for (const k of ['case_study', 'data']) if (q[k]) r[k] = tidy(q[k]);
+    return FIGURE.test(r.question) && !FIGURE.test(given) ? null : r; // the case study may give "Figure 1" as words or numbers
+  }
   // Applies the second AI's checks: wrong questions go, the rest are marked checked and take the cautious star rating.
   function applyChecks(qs, checks) {
     return qs.map((q, i) => {
@@ -307,7 +319,7 @@ Reply with ONLY JSON: {"questions": [{"stars": number, "chapters": [string], "to
     checkAnswers: (qs, subject, level, board) => [
       { role: 'system', content: `You check new ${board} ${LEVEL_NAMES[level] || level} ${subject} questions before students see them. Be exact and sceptical: a wrong question harms a student. Do not be kind to the writer.` },
       { role: 'user', content: `For each question: solve it yourself from the question alone, BEFORE reading the given answer. Then compare.
-"ok" is false if any of these is true: a given answer is wrong or incomplete; something it says to show is not true; information is missing or contradicts itself; it has no answer, or more than one when it asks for one; an estimate does not match what the asked-for method gives (work out a series or rounded method digit by digit; do not quote the true value); it needs a method outside this course (A-level Maths has no scalar or cross product, vector equations of lines, proof by induction, complex numbers, matrices, volumes of revolution or Maclaurin series; GCSE has no calculus, logarithms or radians); for multiple choice, the marked option is wrong or a second option is also right.
+"ok" is false if any of these is true: a given answer is wrong or incomplete; something it says to show is not true; information is missing or contradicts itself; it refers to a figure that is not given here; it has no answer, or more than one when it asks for one; an estimate does not match what the asked-for method gives (work out a series or rounded method digit by digit; do not quote the true value); it needs a method outside this course (A-level Maths has no scalar or cross product, vector equations of lines, proof by induction, complex numbers, matrices, volumes of revolution or Maclaurin series; GCSE has no calculus, logarithms or radians); for multiple choice, the marked option is wrong or a second option is also right.
 For an essay or a question with no single answer, "ok" is false only if a fact, date, definition or figure in it is wrong, or the answer does not fit the question.
 "ok" is true if the answer is right, even if you would word it another way or accept an equivalent form.
 "working": your own solution of every part, each step on its own line, done from the question alone. Test what it claims with numbers (gradients, the sign of the second derivative, the values in the equation).
@@ -963,7 +975,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { youtubeLink, offCourse, muddled, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);
