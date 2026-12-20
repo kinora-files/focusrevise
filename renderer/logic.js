@@ -210,6 +210,7 @@
 - Never explain a term or method inside the question ("magnitude, or length,"): a real paper does not. Points are plain capitals, \\(A\\), never bold; all maths goes inside \\( ... \\).
 - If you ask for a form such as "a, b and c are integers", check your own answer really has that form. Check a maximum or minimum with the second derivative.
 - Stay inside this course. A-level Maths has no scalar (dot) or cross product, no vector equations of lines, no proof by induction, complex numbers, matrices, volumes of revolution, Maclaurin series or other Further Maths. Find angles between vectors with the cosine rule on the three lengths. GCSE has no calculus, logarithms or radians.
+- A triangle is never a "graph": the app draws it from your words. Name it and give its lengths and angles before part (a), in this form: "In triangle \\(ABC\\), \\(AB = 8\\) cm, \\(AC = 5\\sqrt{3}\\) cm and angle \\(BAC = 30^\\circ\\)."
 Solve every part yourself and check the numbers work before you reply. Before you write "Show that", work the result out from your own numbers: it must really be true.`;
   // House style learned from real A-level practice: Edexcel end-of-chapter tests and star-graded worksheets. Style only, no questions from them.
   const MATHS_ALEVEL = `A-level style:
@@ -218,7 +219,7 @@ Solve every part yourself and check the numbers work before you reply. Before yo
 - Use unknown constants often: equal, distinct or no real roots, "find the set of possible values of k", "where a, b and c are integers to be found".
 - Link the parts: "(b) Hence, or otherwise, ...", "Use your answer to part (a) ...". Change the situation for a last part: "Given instead that ...".
 - Ask for exact answers: simplified surds, fractions, multiples of \\(\\pi\\). Say "Detailed working must be shown" when a calculator could skip the method.
-- Sectors, triangles and solids cannot be drawn by "graph": describe them fully in words, with every length, angle and point named.
+- Sectors and solids cannot be drawn by "graph": describe them fully in words, with every length, angle and point named.
 - For sketches ask for where the curve meets the axes, turning points and equations of asymptotes.
 - Sometimes show a student's wrong working and ask for the mistake and the correct answer.
 - Harder questions give less help: fewer parts, methods not named, and ideas from 2 or 3 chapters joined together. Hide a known method inside a new form, such as a quadratic in a power, a logarithm or a square root.`;

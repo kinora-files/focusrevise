@@ -76,6 +76,8 @@ function toast(msg, ms = 3500) {
 
 // ---------- Maths and graphs ----------
 const graphBox = g => { const s = g && window.Graph ? Graph.svg(g) : ''; return s ? `<div class="graph-box">${s}</div>` : ''; };
+// A question's picture: the graph it came with, or the triangle its words describe.
+const figureBox = q => { const s = graphBox(q.graph) || Graph.triangle(`${q.case_study || q.data || ''}\n${q.question}`); return s.startsWith('<svg') ? `<div class="graph-box">${s}</div>` : s; };
 // "x^2" or "10^-34" written without LaTeX: show the power raised.
 function plainPowers(t) {
   const out = [], re = /\^(?:\{([^{}]{1,12})\}|(-?[\d.]+)|(-?[a-zA-Z]))/g;
@@ -1120,7 +1122,7 @@ function renderQuestions(qs, src) {
   return qs.map((q, i) => `<div class="card" data-src="${src}" data-i="${i}">
     <div class="row"><h3 class="grow" style="margin:0">Question ${i + 1} <span class="muted" style="font-weight:normal">· ${esc(q.topic)}</span></h3>
       <span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span><span class="tag">${esc(SOURCE[q.source] || '')}</span>${speakBtn}</div>
-    ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${graphBox(q.graph)}
+    ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${figureBox(q)}
     <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>${cmdTip(q.question)}
     <div class="row"><button class="btn small" data-act="q-mark">✍️ Answer &amp; get AI-marked</button>
       <button class="btn ghost small" data-act="q-self">✔ Mark it myself (no AI)</button>
@@ -1366,7 +1368,7 @@ function mcqTestView() {
   return `<h1>Multiple choice <span class="muted" style="font-size:.6em">Question ${m.i + 1} of ${m.qs.length}</span></h1>
     ${learn ? '' : `<div class="card row"><span class="grow">⏱️ Time left: <b id="mcq-clock">${mcqClock()}</b></span><span class="muted">${m.picks.filter(x => x != null).length} of ${m.qs.length} answered</span></div>`}
     <div class="card stack">${q.topic ? `<span class="tag">${esc(q.topic)}</span>` : ''}
-      ${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${graphBox(q.graph)}
+      ${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${figureBox(q)}
       <p style="font-size:1.1em"><b>${esc(q.question)}</b> ${speakBtn}</p>
       <div class="stack">${q.options.map(opt).join('')}</div>
       ${shown ? `<div class="card ${pick === q.answer ? 'good-box' : 'bad-box'}"><b>${pick === q.answer ? '✅ Correct' : `❌ The answer is ${LETTERS[q.answer]}`}</b><p>${esc(q.why)}</p></div>` : ''}

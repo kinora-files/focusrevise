@@ -21,3 +21,14 @@ assert.ok(/MATHS paper/.test(L.PROMPTS.practice('Quadratics', 'Maths', 'gcse', '
 assert.ok(!/MATHS paper/.test(L.PROMPTS.practice('Cells', 'Biology', 'gcse', 'AQA', 2, 6)[1].content));
 assert.strictEqual(L.PROMPTS.practice('x', 'Further Maths', 'alevel', 'AQA', 1, 5).effort, 'high');
 console.log('maths text test passed');
+
+// ---------- Triangles drawn from the question's words; nothing when not sure ----------
+const G = require('../renderer/graph.js'), says = t => (G.triangle(t).match(/aria-label="Triangle (.*?)\. Not drawn/) || [])[1] || null;
+assert.strictEqual(says('In triangle \\(ABC\\), \\(AB = 8\\) cm, \\(AC = 5\\sqrt{3}\\) cm, and angle \\(BAC = 30^\\circ\\).\n\n(a) Work out the exact area. [2]\n(c) The point \\(D\\) lies on \\(BC\\).'), 'ABC: AB = 8 cm, AC = 5√3 cm, angle A = 30°');
+assert.strictEqual(says('Triangle \\(PQR\\) is right-angled at \\(Q\\). \\(PQ = 5\\text{ cm}\\) and \\(QR = 12\\text{ cm}\\). Find \\(PR\\).'), 'PQR: PQ = 5 cm, QR = 12 cm, angle Q = 90°');
+assert.strictEqual(says('In triangle \\(ABC\\), \\(AB = (x + 2)\\) cm, \\(AC = 2x\\) cm and \\(\\angle BAC = 60^{\\circ}\\).\n(a) Show that...'), 'ABC: AB = (x + 2) cm, AC = 2x cm, angle A = 60°');
+assert.strictEqual(says('In triangle ABC, AB = 5 cm, BC = 7 cm and AC = 9 cm. Show that angle ABC = 95.7°.'), 'ABC: AB = 5 cm, BC = 7 cm, AC = 9 cm', 'an answer is never drawn');
+assert.ok(says('In triangle ABC, AB = 10 cm, BC = 6 cm, angle BAC = 30° and angle ACB is obtuse. (a) Find it.'));
+for (const t of ['In triangle ABC, AB = 10 cm, BC = 6 cm, angle BAC = 30°. (a) Find it.', 'In triangle ABC, AB = 2 cm, BC = 3 cm and AC = 9 cm. Find angle ABC.', 'In triangle \\(ABC\\), \\(\\overrightarrow{AB} = 2\\mathbf{i}\\) and \\(AC = 5\\).',
+  'In triangle ABC, AB = 5 cm, AC = 6 cm, AD = 4 cm. Find BC.', 'Triangles ABC and DEF are similar. AB = 5 cm, BC = 6 cm.', 'In triangle ABC, AB = 8 cm, AC = 7 cm and angle BAC = 0.6 radians.', 'Triangle ABC has vertices A(1, 2), B(3, 4) and C(5, 0).', 'Solve x^2 = 4.', '']) assert.strictEqual(G.triangle(t), '', t);
+console.log('triangles passed');

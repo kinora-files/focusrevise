@@ -153,6 +153,121 @@ ${g.title ? `<text x="${W / 2}" y="20" text-anchor="middle" font-size="14" font-
 ${out.join('\n')}</svg>`;
   }
 
+  // ---------- Triangles: drawn from the question's own words, so the picture can never disagree with the text ----------
+  // Reads "In triangle ABC, AB = 8 cm, AC = 5√3 cm and angle BAC = 30°". Anything it is not sure of: null, no picture.
+  function plainMaths(t) {
+    return String(t || '').replace(/\\(?:overrightarrow|overline|vec|mathbf)\s*\{[^}]*\}/g, ' VECTOR ')
+      .replace(/([A-Z])\s*\\(?:wide)?hat\s*\{?\s*([A-Z])\s*\}?\s*([A-Z])/g, ' angle $1$2$3').replace(/\\(?:measured)?angle\b|∠/g, ' angle ').replace(/\\triangle\b|△/g, ' triangle ')
+      .replace(/\^\s*\{?\s*\\circ\s*\}?|\\degree\b|\s*\bdegrees\b/g, '°').replace(/\\d?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, '($1)/($2)').replace(/\\sqrt\s*\{([^{}]+)\}/g, '√$1').replace(/\\sqrt\s*(\d)/g, '√$1')
+      .replace(/\\(?:text|mathrm|textrm)\s*\{([^{}]*)\}/g, ' $1 ').replace(/\\[()\[\],;:! ]|\\(?:left|right|quad)\b|[{}$*]/g, ' ').replace(/[−–]/g, '-').replace(/[ \t]+/g, ' ');
+  }
+  const ROOT = v => v.replace(/√\s*(\d+(?:\.\d+)?)/g, 'sqrt($1)');
+  function readTriangle(text) {
+    // Only what is given before the first thing asked: later parts may change the triangle or state an answer.
+    const stem = plainMaths(text).split(/(?:^|[.?!\n,;]\s*)(?=\(a\)|(?:and |then )?(?:show|prove|find|work out|calculate|determine|write|state|explain|what|which|how|given instead|hence)\b)/i)[0];
+    const names = new Set([...stem.matchAll(/triangles? ([A-Z]{3})\b/gi)].map(m => m[1]).filter(n => /^[A-Z]{3}$/.test(n)).map(n => [...n].sort().join('')));
+    if (names.size !== 1 || /VECTOR|\\|\b(similar|congruent|circle|sector|prism|pyramid|tetrahedron|quadrilateral|parallelogram|trapezium|rhombus|bearing|midpoint)\b/i.test(stem)) return null;
+    const P = [...names][0], first = stem.match(/triangles? ([A-Z]{3})\b/i)[1], V = [...first];
+    if (new Set(V).size !== 3 || [...stem.matchAll(/\b[A-Z]{2,4}\b|\bpoints? [A-Z]\b/g)].some(m => [...m[0].replace(/^points? /, '')].some(c => !P.includes(c)))) return null;
+    const sides = {}, angles = {}, same = [], key = s => [...s].sort().join(''), END = /^\s*(?:[,.;:)\n]|$|and\b|with\b|where\b|but\b)/;
+    const VALUE = /^\s*((?:\(?[\d.]*\s*(?:√\d+|[a-z](?![a-z]))?\)?)(?:\s*[-+/]\s*\(?[\d.]*(?:√\d+|[a-z](?![a-z]))?\)?)*)\s*(°|(?:mm|cm|km|m|units?|metres|miles)(?![\w²³^]))?/;
+    const read = s => { const m = s.match(VALUE), v = m && m[1].trim().replace(/\.$/, ''); return v && /[\da-z]/.test(v) && END.test(s.slice(m[0].length).replace(/^/, /\.$/.test(m[1].trim()) ? '.' : '')) ? { v, unit: m[2] || '' } : null; };
+    const value = v => { if (/[a-z]/.test(v)) return null; const f = compileFn(ROOT(v)), n = f && f(0); return Number.isFinite(n) && n > 0 ? n : null; };
+    for (const m of stem.matchAll(/(\bangle )?\b([A-Z]{1,3})\s*(?:=|\bis\b|\bhas length\b)\s*/g)) {
+      const name = m[2], rest = stem.slice(m.index + m[0].length), angle = name.length === 3 || !!m[1];
+      if (name.length === 3 && !m[1] && !m[0].includes('=')) continue; // "triangle ABC is right-angled", "the area of ABC is"
+      if (angle ? name.length === 2 : name.length !== 2) return null;
+      const eq = !angle && rest.match(/^([A-Z]{2})\b/);
+      if (eq) { if (key(eq[1]) !== key(name)) same.push([key(name), key(eq[1])]); continue; }
+      if (angle && /^(an? )?(acute|obtuse)\b/.test(rest)) continue;
+      const r = read(rest); if (!r) return null;
+      const at = angle ? (name.length === 3 ? name[1] : name) : key(name), n = value(r.v);
+      if (angle ? r.unit && r.unit !== '°' : r.unit === '°') return null;
+      if (angle && !r.unit && n !== null) return null; // radians
+      if (n === null && !/[a-z]/.test(r.v)) return null;
+      (angle ? angles : sides)[at] = { n, label: r.v.replace(/\s+/g, ' ').replace(/\((\d*√?\d+)\)/g, '$1') + (angle ? (r.unit || '') : r.unit ? ' ' + r.unit : '') };
+    }
+    for (const m of stem.matchAll(/right[- ]angled? (?:is )?at ([A-Z])\b/gi)) angles[m[1]] = { n: 90, label: '90°' };
+    if (/right[- ]angle/i.test(stem) && !Object.values(angles).some(a => a.n === 90)) return null;
+    for (const [a, b] of [...same, ...same.map(x => [x[1], x[0]])]) if (sides[b] && !sides[a]) sides[a] = { n: sides[b].n, label: sides[b].label };
+    if (Object.keys(sides).length + Object.keys(angles).length < 2) return null;
+    return { V, sides, angles, same, obtuse: /\bobtuse\b/i.test(stem), acute: /\bacute\b/i.test(stem) };
+  }
+  // The three side lengths, each opposite its corner. Worked out where the text fixes them; else a plain triangle with the known angles.
+  function solveTriangle({ V, sides, angles, same, obtuse, acute }) {
+    const opp = i => V.filter((_, j) => j !== i).sort().join(''), R = Math.PI / 180;
+    let s = V.map((_, i) => sides[opp(i)]?.n ?? null), A = V.map(v => angles[v]?.n ?? null);
+    if (same.length && s.every(x => x === null)) s = V.map((_, i) => (same.some(e => e.includes(opp(i))) ? 1 : null));
+    const given = [...s], want = [...A], count = x => x.filter(v => v !== null).length;
+    if (A.some(a => a !== null && a >= 180)) return null;
+    if (count(A) === 2) { const k = A.indexOf(null); A[k] = 180 - A[(k + 1) % 3] - A[(k + 2) % 3]; if (A[k] <= 0) return null; }
+    const fromAngles = () => { const i = s.findIndex(x => x !== null), k = i < 0 ? 1 : s[i] / Math.sin(A[i] * R); return A.map(a => k * Math.sin(a * R)); };
+    let out;
+    if (count(s) === 3) out = [...s];
+    else if (count(A) === 3) out = fromAngles();
+    else if (count(s) === 2) {
+      const k = s.indexOf(null), i = (k + 1) % 3, j = (k + 2) % 3;
+      if (count(A) === 0) A[k] = 65; // only two lengths: any angle will do
+      if (A[k] !== null) out = s.map((x, n) => (n === k ? Math.sqrt(s[i] ** 2 + s[j] ** 2 - 2 * s[i] * s[j] * Math.cos(A[k] * R)) : x));
+      else if (A[i] !== null || A[j] !== null) {
+        const p = A[i] !== null ? i : j, q = p === i ? j : i, sin = s[q] * Math.sin(A[p] * R) / s[p]; // sine rule
+        if (sin > 1 + 1e-6) return null;
+        let B = Math.asin(Math.min(1, sin)) / R;
+        if (s[p] < s[q] && sin < 1 - 1e-6) { if (obtuse === acute) return null; if (obtuse && A[p] < 90) B = 180 - B; } // two triangles fit: the text must say which
+        A[q] = B; A[k] = 180 - A[p] - B; if (A[k] <= 0) return null;
+        out = fromAngles();
+      }
+    }
+    if (!out) { // not enough to fix it (unknown lengths such as x): a plain shape
+      const known = A.findIndex(a => a !== null), free = 180 - (known < 0 ? 0 : A[known]); let n = 0;
+      const split = known < 0 ? [65, 50, 65] : [0.56, 0.44];
+      A = A.map(a => (a !== null ? a : known < 0 ? split[n++] : free * split[n++]));
+      out = A.map(a => Math.sin(a * R));
+      given.fill(null);
+    }
+    const [a, b, c] = out, big = Math.max(a, b, c);
+    if (!(a + b + c - 2 * big > big * 0.01)) return null;
+    const ang = [[b, c, a], [a, c, b], [a, b, c]].map(([x, y, z]) => Math.acos((x * x + y * y - z * z) / (2 * x * y)) / R);
+    // Everything stated must fit, and a sliver can't be labelled.
+    if (Math.min(...ang) < 10 || given.some((g, i) => g !== null && Math.abs(out[i] / g - 1) > 0.03) || want.some((w, i) => w !== null && Math.abs(ang[i] - w) > 1.5)) return null;
+    return { s: out, ang };
+  }
+  function triangle(text) {
+    const t = readTriangle(text), r = t && solveTriangle(t);
+    if (!r) return '';
+    const { V, sides, angles } = t, { s, ang } = r, W = 560, M = 64, TOP = 34, H0 = 230;
+    // The longest side lies flat at the bottom.
+    const k = s.indexOf(Math.max(...s)), i = (k + 1) % 3, j = (k + 2) % 3, base = s[k], x = s[j] * Math.cos(ang[i] * Math.PI / 180), h = s[j] * Math.sin(ang[i] * Math.PI / 180);
+    const f = Math.min((W - 2 * M - 60) / base, H0 / h), left = (W - base * f) / 2, bottom = TOP + h * f, H = Math.round(bottom + 62), at = [];
+    at[i] = [left, bottom]; at[j] = [left + base * f, bottom]; at[k] = [left + x * f, TOP];
+    const mid = [0, 1].map(d => (at[0][d] + at[1][d] + at[2][d]) / 3), n1 = v => v.toFixed(1), unit = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; };
+    const show = v => esc(v).replace(/(^|[^a-z])([a-z])(?![a-z])/g, (m, p, c, at, all) => (p === ' ' && c === 'm' && at + m.length === all.length ? m : `${p}<tspan font-style="italic">${c}</tspan>`)); // not the m of metres
+    const out = [`<path d="M${at.map(p => p.map(n1).join(',')).join(' L')} Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>`];
+    V.forEach((v, n) => {
+      const p = at[n], a = at[(n + 1) % 3], b = at[(n + 2) % 3], o = unit(mid, p), u = unit(p, a), w = unit(p, b);
+      out.push(`<text x="${n1(p[0] + o[0] * 18)}" y="${n1(p[1] + o[1] * 18 + 6)}" text-anchor="middle" font-size="18" font-style="italic" font-weight="bold">${esc(v)}</text>`);
+      if (angles[v]) {
+        const room = Math.min(Math.hypot(a[0] - p[0], a[1] - p[1]), Math.hypot(b[0] - p[0], b[1] - p[1])), q = Math.min(angles[v].n === 90 ? 16 : 30, room * 0.3), c = unit([0, 0], [u[0] + w[0], u[1] + w[1]]);
+        const P1 = [p[0] + u[0] * q, p[1] + u[1] * q], P2 = [p[0] + w[0] * q, p[1] + w[1] * q];
+        out.push(angles[v].n === 90 ? `<path d="M${P1.map(n1)} L${n1(P1[0] + w[0] * q)},${n1(P1[1] + w[1] * q)} L${P2.map(n1)}" fill="none" stroke="currentColor" stroke-width="1.5"/>`
+          : `<path d="M${P1.map(n1)} A${n1(q)},${n1(q)} 0 0 ${u[0] * w[1] - u[1] * w[0] > 0 ? 1 : 0} ${P2.map(n1)}" fill="none" stroke="currentColor" stroke-width="1.5"/>`);
+        // Far enough from a narrow corner for the words to fit between the sides.
+        const far = Math.max(q + 16, (8 + angles[v].label.length * 3) / Math.sin(ang[n] * Math.PI / 360));
+        if (angles[v].n !== 90) out.push(`<text x="${n1(p[0] + c[0] * far)}" y="${n1(p[1] + c[1] * far + 5)}" text-anchor="middle" font-size="15">${show(angles[v].label)}</text>`);
+      }
+      const side = sides[[V[(n + 1) % 3], V[(n + 2) % 3]].sort().join('')];
+      if (side) {
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = Math.hypot(b[0] - a[0], b[1] - a[1]); let g = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+        if (g[0] * (p[0] - m[0]) + g[1] * (p[1] - m[1]) > 0) g = [-g[0], -g[1]]; // away from the opposite corner
+        out.push(`<text x="${n1(m[0] + g[0] * 12)}" y="${n1(m[1] + g[1] * 16 + 5)}" text-anchor="${g[0] > 0.3 ? 'start' : g[0] < -0.3 ? 'end' : 'middle'}" font-size="15">${show(side.label)}</text>`);
+      }
+    });
+    const names = V.join(''), said = [...Object.entries(sides).map(([s1, v]) => `${s1} = ${v.label}`), ...Object.entries(angles).map(([a1, v]) => `angle ${a1} = ${v.label}`)].join(', ');
+    return `<svg class="graph" viewBox="0 0 ${W} ${H}" role="img" aria-label="Triangle ${esc(names)}: ${esc(said)}. Not drawn accurately." xmlns="http://www.w3.org/2000/svg">
+${out.join('\n')}
+<text x="${W - 12}" y="${H - 10}" text-anchor="end" font-size="12">Not drawn accurately</text></svg>`;
+  }
+
   // ---------- Mind maps: {centre, branches: [{label, children: [string]}]} ----------
   const MAP_FILL = ['#CFE3F7', '#D6F0DA', '#FCE0C4', '#E8DAF5', '#FBE8A6', '#F7D4D9', '#CDEFEF'];
   const MAP_LINE = ['#2F6FB0', '#2E7D4F', '#C0671B', '#7B4BB0', '#9A7A00', '#B03A5A', '#1F8A8A'];
@@ -205,7 +320,7 @@ ${out.join('\n')}</svg>`;
     return `<svg class="graph mindmap" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(desc)}" xmlns="http://www.w3.org/2000/svg">${out.join('')}</svg>`;
   }
 
-  const api = { compileFn, clean, svg, mindmap };
+  const api = { compileFn, clean, svg, triangle, mindmap };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.Graph = api;
 })();
