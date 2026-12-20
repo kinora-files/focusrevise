@@ -30,5 +30,38 @@ assert.strictEqual(says('In triangle \\(ABC\\), \\(AB = (x + 2)\\) cm, \\(AC = 2
 assert.strictEqual(says('In triangle ABC, AB = 5 cm, BC = 7 cm and AC = 9 cm. Show that angle ABC = 95.7°.'), 'ABC: AB = 5 cm, BC = 7 cm, AC = 9 cm', 'an answer is never drawn');
 assert.ok(says('In triangle ABC, AB = 10 cm, BC = 6 cm, angle BAC = 30° and angle ACB is obtuse. (a) Find it.'));
 for (const t of ['In triangle ABC, AB = 10 cm, BC = 6 cm, angle BAC = 30°. (a) Find it.', 'In triangle ABC, AB = 2 cm, BC = 3 cm and AC = 9 cm. Find angle ABC.', 'In triangle \\(ABC\\), \\(\\overrightarrow{AB} = 2\\mathbf{i}\\) and \\(AC = 5\\).',
-  'In triangle ABC, AB = 5 cm, AC = 6 cm, AD = 4 cm. Find BC.', 'Triangles ABC and DEF are similar. AB = 5 cm, BC = 6 cm.', 'In triangle ABC, AB = 8 cm, AC = 7 cm and angle BAC = 0.6 radians.', 'Triangle ABC has vertices A(1, 2), B(3, 4) and C(5, 0).', 'Solve x^2 = 4.', '']) assert.strictEqual(G.triangle(t), '', t);
+  'In triangle ABC, AB = 5 cm, AC = 6 cm, AD = 4 cm. Find BC.', 'Triangles ABC and DEF are similar. AB = 5 cm, BC = 6 cm.', 'In triangle ABC, AB = 8 cm, AC = 7 cm and angle BAC = 0.6.', 'Triangle ABC has vertices A(1, 2), B(3, 4) and C(5, 0).', 'Solve x^2 = 4.', '']) assert.strictEqual(G.triangle(t), '', t);
 console.log('triangles passed');
+
+// ---------- Sectors and circles: the same rule ----------
+const sees = t => (G.shape(t).match(/aria-label="(.*?)\. Not drawn/) || [])[1] || null;
+for (const [t, want] of [
+  ['The sector \\(OAB\\) of a circle with centre \\(O\\) has radius \\(6\\) cm. Angle \\(AOB = 1.2\\) radians.\n(a) Find the arc length.', 'Sector OAB: radius 6 cm, angle 1.2 rad'],
+  ['OPQ is a sector of a circle with centre O and radius r cm. Angle POQ = \\(\\frac{2\\pi}{3}\\) radians. Find its area.', 'Sector OPQ: radius r cm, angle 2π/3 rad'],
+  ['A sector of a circle has radius 9 cm and an angle of 40°. Calculate the area.', 'Sector: radius 9 cm, angle 40°'],
+  ['A, B and C are points on the circumference of a circle, centre O. AB is a diameter. Angle ABC = 35°. Find angle BAC.', 'Circle with centre O, points A, B, C: angle ABC = 35°, AB is a diameter'],
+  ['ABCD is a cyclic quadrilateral. Angle ABC = (3x + 10)° and angle ADC = (2x + 20)°. Find the value of x.', 'Circle, points A, B, C, D: angle ABC = (3x + 10)°, angle ADC = (2x + 20)°'],
+  ['A, B and C lie on a circle, centre O. B lies on the major arc AC. Angle AOC = 110°. Find angle ABC.', 'Circle with centre O, points A, C, B: angle AOC = 110°'],
+  ['The circle C has centre A(3, -2) and passes through the point P(7, 1). (a) Find an equation for C.', 'Circle C on axes: A(3, -2), P(7, 1)'],
+  ['The circle C has equation x^2 + y^2 - 6x + 4y - 12 = 0. Find the centre.', 'Circle C on axes: a sketch from its equation'],
+  ['A circle has radius 7 cm. Work out its circumference.', 'Circle: radius 7 cm'],
+  ['In triangle ABC, AB = 8 cm and AC = 7 cm. Angle BAC is 30°. Find BC.', 'Triangle ABC: AB = 8 cm, AC = 7 cm, angle A = 30°'],
+  ['In triangle ABC, AB = 8 cm, AC = 7 cm and angle BAC = 0.6 radians. Find BC.', 'Triangle ABC: AB = 8 cm, AC = 7 cm, angle A = 0.6 rad'],
+  ['A, B and C are points on a circle with centre O. PA and PB are tangents to the circle from an external point P. Angle APB = 50°.\n(a) Find angle OAB.\n(b) C is a point on the major arc AB. Find angle ACB.', 'Circle with centre O, points A, B, C: angle APB = 50°, PA is a tangent, PB is a tangent'],
+  ['A, B, C and D are points on a circle with centre O. Angle BCD = 114°. (a) Find angle BAD.', 'Circle with centre O, points A, B, C, D: angle BCD = 114°'],
+  ['ABCD is a cyclic quadrilateral. Angle ABC = 112°.\n(a) Find angle ADC.\n(b) Angle ACD = 38°. Find angle CAD.', 'Circle, points A, B, C, D: angle ABC = 112°'],
+  ['The points A(-2, 1) and B(4, 7) are the ends of a diameter of circle C. (a) Find its centre.', 'Circle C on axes: A(-2, 1), B(4, 7)'],
+  ['A, B, C and D are points on a circle. Chords AC and BD intersect at X. AX = 6 cm, XB = 4 cm and CX = 3 cm. (a) Find the length of XD.', 'Circle, points A, B, C, D: AX = 6 cm, XB = 4 cm, CX = 3 cm'],
+]) assert.strictEqual(sees(t), want, t);
+// Two pictures fit, a point is left over, the facts clash, or the picture would be the answer: nothing.
+for (const t of ['A, B and C lie on a circle, centre O. Angle AOC = 110°. Find angle ABC.', 'The sector OAB of a circle has radius 6 cm and angle AOB = 1.2 radians. The point C lies on OB. Find AC.',
+  'OAB is a sector of a circle with centre O and radius 10 cm. The arc AB has length 14 cm and angle AOB = 3 radians. Find the area.', 'ABCD is a cyclic quadrilateral. Angle ABC = 82° and angle ADC = 120°. Find angle BCD.',
+  'The circle C has equation x^2 + y^2 = 25. Sketch C.', 'The circle C has equation x^2 + y^2 - 6x = 16. Show that C crosses the y-axis twice.', 'The circle C has equation x^2 + y^2 - 6x + k = 0. Find k.', 'The public sector spends 40% of GDP. Explain why.', 'A ball moves in a circle of radius 2 m. Find its speed.']) assert.strictEqual(G.shape(t), '', t);
+// The places found really have the stated angle, measured on the finished drawing.
+{
+  const svg = G.shape('A, B and C lie on a circle, centre O. B lies on the major arc AC. Angle AOC = 110°. Find angle ABC.');
+  const names = {}; for (const m of svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*font-size="18"[^>]*>([A-Z])</g)) names[m[3]] = [+m[1], +m[2] - 6];
+  const [, x, y] = svg.match(/<circle cx="([\d.]+)" cy="([\d.]+)"/).map(Number), way = p => Math.atan2(names[p][1] - y, names[p][0] - x) * 180 / Math.PI, gap = Math.abs(way('A') - way('C'));
+  assert.ok(Math.abs(Math.min(gap, 360 - gap) - 110) < 1.5, 'angle AOC is really 110°');
+}
+console.log('sectors and circles passed');

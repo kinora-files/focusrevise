@@ -146,6 +146,7 @@
     '1.19.0': ['↺ Daily cards have a Reset button: 10 fresh cards, with stacked cards and today\'s ticks cleared. Your cards, scores and review dates stay.',
       '📐 Questions no longer mention a "Figure 1" that is not there. Saved questions are tidied too.'],
     '1.20.0': ['📐 Triangle questions now come with a drawing, made from the lengths and angles in the question. Saved questions get one too. If two triangles would fit, there is no drawing.'],
+    '1.21.0': ['📐 Sector and circle questions now come with a drawing too: sectors, circle theorems, tangents and circles on axes. Saved questions get one as well. If two different pictures would fit, there is no drawing.'],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

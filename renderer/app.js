@@ -77,7 +77,7 @@ function toast(msg, ms = 3500) {
 // ---------- Maths and graphs ----------
 const graphBox = g => { const s = g && window.Graph ? Graph.svg(g) : ''; return s ? `<div class="graph-box">${s}</div>` : ''; };
 // A question's picture: the graph it came with, or the triangle its words describe.
-const figureBox = q => { const s = graphBox(q.graph) || Graph.triangle(`${q.case_study || q.data || ''}\n${q.question}`); return s.startsWith('<svg') ? `<div class="graph-box">${s}</div>` : s; };
+const figureBox = q => { const s = graphBox(q.graph) || Graph.shape(`${q.case_study || q.data || ''}\n${q.question}`); return s.startsWith('<svg') ? `<div class="graph-box">${s}</div>` : s; };
 // "x^2" or "10^-34" written without LaTeX: show the power raised.
 function plainPowers(t) {
   const out = [], re = /\^(?:\{([^{}]{1,12})\}|(-?[\d.]+)|(-?[a-zA-Z]))/g;
