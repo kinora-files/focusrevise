@@ -54,7 +54,7 @@ for (const [t, want] of [
   ['A, B, C and D are points on a circle. Chords AC and BD intersect at X. AX = 6 cm, XB = 4 cm and CX = 3 cm. (a) Find the length of XD.', 'Circle, points A, B, C, D: AX = 6 cm, XB = 4 cm, CX = 3 cm'],
 ]) assert.strictEqual(sees(t), want, t);
 // Two pictures fit, a point is left over, the facts clash, or the picture would be the answer: nothing.
-for (const t of ['A, B and C lie on a circle, centre O. Angle AOC = 110°. Find angle ABC.', 'The sector OAB of a circle has radius 6 cm and angle AOB = 1.2 radians. The point C lies on OB. Find AC.',
+for (const t of ['A, B and C lie on a circle, centre O. Angle AOC = 110°. Find angle ABC.', 'The sector OAB of a circle has radius 6 cm and angle AOB = 1.2 radians. The point C lies on OB. OC = 9 cm. Find AC.',
   'OAB is a sector of a circle with centre O and radius 10 cm. The arc AB has length 14 cm and angle AOB = 3 radians. Find the area.', 'ABCD is a cyclic quadrilateral. Angle ABC = 82° and angle ADC = 120°. Find angle BCD.',
   'The circle C has equation x^2 + y^2 = 25. Sketch C.', 'The circle C has equation x^2 + y^2 - 6x = 16. Show that C crosses the y-axis twice.', 'The circle C has equation x^2 + y^2 - 6x + k = 0. Find k.', 'The public sector spends 40% of GDP. Explain why.', 'A ball moves in a circle of radius 2 m. Find its speed.']) assert.strictEqual(G.shape(t), '', t);
 // The places found really have the stated angle, measured on the finished drawing.
@@ -65,3 +65,22 @@ for (const t of ['A, B and C lie on a circle, centre O. Angle AOC = 110°. Find 
   assert.ok(Math.abs(Math.min(gap, 360 - gap) - 110) < 1.5, 'angle AOC is really 110°');
 }
 console.log('sectors and circles passed');
+
+// ---------- Solids and joined shapes: the same rule ----------
+for (const [t, want] of [
+  ['Work out the volume of a sphere with a radius of 5 cm. [2]', 'Sphere: radius 5 cm'],
+  ['A solid metal cone has a base radius of \\(4\\) cm and a slant height of \\(10\\) cm.\n(a) Work out the vertical height.', 'Cone: radius 4 cm, slant height 10 cm'],
+  ['A solid toy is made from a hemisphere joined to a cone. The hemisphere and the cone share a circular base with a radius of 6 cm. The total height of the toy is 20 cm.\n(a) Work out the height of the cone.', 'Hemisphere and cone: radius 6 cm, total height 20 cm'],
+  ['A large cone has a base radius of 9 cm and a height of 15 cm. A small cone is removed from the top to make a frustum. The height of the small cone is 5 cm. Find its volume.', 'Cone and frustum: radius 9 cm, cone height 15 cm, small cone height 5 cm'],
+  ['\\(ABCDEFGH\\) is a cuboid.\\\n\\(AB = 6\\) cm, \\(BC = 4\\) cm and \\(CG = 3\\) cm.\\\n(a) Work out \\(AG\\).', 'Cuboid ABCDEFGH: AB = 6 cm, BC = 4 cm, CG = 3 cm'],
+  ['VABCD is a right pyramid with a square base ABCD of side length 10 cm. The sloping edges are each 13 cm long. Find its height.', 'Pyramid VABCD: length 10 cm, width 10 cm, sloping edge 13 cm'],
+  ['A triangular prism has length 12 cm. Its cross-section is a triangle with base 5 cm and height 6 cm. Work out its volume.', 'Prism: base 5 cm, length 12 cm, height 6 cm'],
+  ['A rectangular sheet of metal measures 30 cm by 15 cm. Equal squares of side length x cm are cut from each of the four corners. (a) Show that...', 'Rectangle with squares cut from its corners: corner x cm, length 30 cm, width 15 cm'],
+  ['A shape is made from a rectangle and a semicircle. The rectangle has length 10 cm and width 6 cm. The diameter of the semicircle is 6 cm. Find its area.', 'Rectangle with a semicircle: diameter 6 cm, length 10 cm, width 6 cm'],
+  ['Triangle OBC is right-angled at B. OAB is a sector of a circle, centre O. OB = 6 cm and BC = 8 cm. Angle AOB = 0.7 radians. Find the perimeter.', 'Triangle OBC, sector OAB: OB = 6 cm, BC = 8 cm, angle AOB = 0.7 rad, angle OBC = 90°'],
+  ['The sector OAB of a circle with centre O has radius r cm and angle AOB = \\(\\theta\\) radians. The point C lies on OB such that AC is perpendicular to OB. (a) Show that...', 'Sector OAB: OA = r cm, angle AOB = θ, angle ACO = 90°'],
+  ['ABCD is a rectangle. AB = 10 cm and BC = 6 cm. A semicircle with diameter BC is joined to the rectangle. Find the area.', 'Rectangle ABCD, semicircle on BC: AB = 10 cm, BC = 6 cm'],
+]) assert.strictEqual(sees(t), want, t);
+for (const t of ['A cylinder has radius 5 cm. A sphere of radius 5 cm fits inside the cylinder. Find the height.', 'A cone has radius 10 cm and slant height 8 cm. Find its height.', 'ABCDEFGH is a cuboid. AB = 6 cm. Angle GAC = 30°. Find AG.',
+  'A shape is made from two rectangles. One is 4 cm by 5 cm. Find the area.', 'A shape is made from a rectangle 8 cm by 5 cm and a semicircle. Find the area.', 'A box contains 5 red balls and 3 blue balls. Find the probability.', 'A cell has a radius of 5 mm. Explain diffusion.', 'A ball falls from a height of 20 m. Find its speed.']) assert.strictEqual(G.shape(t), '', t);
+console.log('solids and joined shapes passed');

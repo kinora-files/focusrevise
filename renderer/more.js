@@ -147,6 +147,7 @@
       '📐 Questions no longer mention a "Figure 1" that is not there. Saved questions are tidied too.'],
     '1.20.0': ['📐 Triangle questions now come with a drawing, made from the lengths and angles in the question. Saved questions get one too. If two triangles would fit, there is no drawing.'],
     '1.21.0': ['📐 Sector and circle questions now come with a drawing too: sectors, circle theorems, tangents and circles on axes. Saved questions get one as well. If two different pictures would fit, there is no drawing.'],
+    '1.22.0': ['📐 Solids and joined shapes now come with a drawing too: cylinders, cones, spheres, pyramids, prisms, cuboids, and shapes made from two parts. Saved questions get one as well. If the app is not sure, there is no drawing.'],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });
