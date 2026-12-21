@@ -17,6 +17,27 @@ assert.deepStrictEqual(L.stars({ marks: 25, level: 'alevel' }), { n: 5, about: t
 assert.strictEqual(L.stars({ stars: 9, options: ['a'] }), null);
 assert.strictEqual(L.stars({}), null);
 
+// ---------- picking chapters of the maths book ----------
+{
+  const am = (topic, question, chapters) => ({ subject: 'Maths', level: 'alevel', marks: 4, topic, question, ...(chapters ? { chapters } : {}) });
+  const got = (q, topic) => L.bankMatch([q], { subject: q.subject, level: q.level, topic }).length === 1;
+  const EXPR = 'Pure Year 1 Ch 1: Algebraic expressions', METH = 'Pure Year 1 Ch 7: Algebraic methods', METH2 = 'Pure Year 2 Ch 1: Algebraic methods', EQ = 'Pure Year 1 Ch 3: Equations and inequalities';
+  const factor = am(METH, 'Use the factor theorem to show (x - 2) is a factor of the expression.', [METH]);
+  assert.ok(!got(factor, EXPR) && !got(factor, 'Algebraic expressions') && !got(factor, METH2) && got(factor, METH), 'algebraic methods only when picked');
+  assert.ok(!got(am(EXPR, 'q', [EXPR, METH]), EXPR) && got(am(EXPR, 'q', [EXPR, METH]), EXPR + ', ' + METH), 'no part from a chapter that was not picked');
+  assert.ok(got(am('x', 'q', [METH2]), 'algebraic methods'), 'a bare title means both years');
+  assert.ok(got(am('Differentiation', 'Find dy/dx'), 'Pure Year 1 Ch 12: Differentiation'), 'built-in questions still found');
+  assert.ok(!got({ ...am('Cells', 'q'), subject: 'Biology' }, EXPR), 'a maths chapter finds nothing in another subject');
+  assert.ok(got({ ...am('Vectors', 'Find AB'), level: 'gcse' }, 'Vectors'), 'GCSE still goes by words');
+  assert.ok(got(am('SUVAT', 'q', [EQ]), 'suvat') && got(am('SUVAT', 'q', [EQ]), EXPR + ', suvat'), 'typed topics still work next to chapters');
+  assert.deepStrictEqual(L.topicList(EQ + ', PPF and PED'), [EQ, 'PPF', 'PED']);
+  assert.ok(/has not picked the others/.test(L.topicRule(EQ)) && !/has not picked/.test(L.topicRule('PPF')));
+  const chk = t => L.PROMPTS.checkAnswers([{ question: 'q', marks: 1 }], 'Maths', 'alevel', 'Edexcel', t)[1].content;
+  assert.ok(/student picked only/.test(chk(EXPR)) && !/student picked only/.test(chk('surds')) && !/student picked only/.test(chk('')));
+  assert.strictEqual(new Set(L2.BOOK.map(b => b.label)).size, 45);
+  assert.ok(L2.BOOK.every(b => !/[,;]/.test(b.label) && L2.bookChapters(b.label).length === 1));
+}
+
 // ---------- chapters ----------
 const m = { subject: 'Maths', level: 'alevel', question: a, topic: 'Quadratics' };
 assert.deepStrictEqual(L2.chapters({ ...m, chapters: ['Year 1 Ch 2 Quadratics', 'Year 1 Ch 6 Quadratics', 'Year 3 Ch 1 Made up'] }), { list: ['Pure Year 1 Ch 2: Quadratics'], about: false }, 'wrong numbers and made-up chapters are dropped');
@@ -27,7 +48,7 @@ assert.deepStrictEqual(L2.chapters({ subject: 'Biology', level: 'gcse', chapters
 // ---------- the prompt ----------
 const p = (...x) => L.PROMPTS.practice(...x)[1].content;
 const alv = p('Circles', 'Maths', 'alevel', 'Edexcel', 2, 8, 'mixed', '', ['An old question about a circle']);
-assert.ok(/must be NEW/.test(alv) && /An old question about a circle/.test(alv) && /Year 1 Ch 6 Circles/.test(alv) && /A-level style/.test(alv));
+assert.ok(/must be NEW/.test(alv) && /An old question about a circle/.test(alv) && /Pure Year 1 Ch 6: Circles/.test(alv) && /A-level style/.test(alv));
 const bio = p('Cells', 'Biology', 'gcse', 'AQA', 2, 6);
 assert.ok(/must be NEW/.test(bio) && !/Year 1 Ch/.test(bio) && !/A-level style/.test(bio) && !/already had/.test(bio));
 const q = L.cleanMCQ([{ question: 'Q?', options: ['1', '2', '3', '4'], answer: 0, stars: 3, chapters: ['Cells'] }], { subject: 'Biology', level: 'gcse' })[0];

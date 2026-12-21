@@ -224,6 +224,7 @@ body.tint-night .syl2, body.tint-dark .syl2 { color: #8cc8ff; }
 .stars { color: var(--accent); font-size: 1.3em; letter-spacing: .08em; }
 .tp-box { margin-top: 6px; max-height: 360px; overflow: auto; }
 .tp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 12px; }
+.tp-h { margin: 10px 0 4px; }
 .tp-item { font-weight: normal; display: flex; gap: 6px; align-items: baseline; }
 
 /* v1.6 maths lab and science tools */

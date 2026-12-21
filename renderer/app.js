@@ -1104,7 +1104,9 @@ function mockBar() {
     ? `<div class="card warn-box row mock-bar"><b class="grow">⏱️ Mini-mock: <span id="mock-left">${fmt(Math.max(0, Math.round((practiceUI.mockEnd - Date.now()) / 1000)))}</span> left. Write your answers on paper.</b>
         <button class="btn small" data-act="mock-stop">I've finished</button></div>`
     : `<div class="card row mock-bar"><span class="grow">Exam practice: answer all ${qs.length} questions (${marks} marks) on paper in <b>${mins} minutes</b>. Mark schemes stay hidden until the time is up.</span>
-        <button class="btn small" data-act="mock-start" data-mins="${mins}">⏱️ Start timed mini-mock</button></div>`;
+        <button class="btn small" data-act="mock-start" data-mins="${mins}">⏱️ Start timed mini-mock</button>
+        <button class="btn ghost small" data-act="paper-save">📄 Save as a PDF test paper</button>
+        <button class="btn ghost small" data-act="paper-save" data-answers="1">✔ Save the mark scheme (PDF)</button></div>`;
 }
 setInterval(() => {
   if (!practiceUI.mockEnd) return;
@@ -1316,7 +1318,7 @@ async function checkAnswers(list, ctx, btn) {
     const parts = []; for (let i = 0; i < list.length; i += 4) parts.push(list.slice(i, i + 4));
     job.say('Checking the answers…');
     await Promise.all(parts.map(async part => {
-      const ask = (alt, qs) => askAI(Logic.PROMPTS.checkAnswers(qs, ctx.subject, ctx.level, ctx.board), { job, alt, ...(alt ? {} : { effort: 'high' }) }); // the usual AI misses mistakes unless it thinks hard (measured)
+      const ask = (alt, qs) => askAI(Logic.PROMPTS.checkAnswers(qs, ctx.subject, ctx.level, ctx.board, ctx.topic), { job, alt, ...(alt ? {} : { effort: 'high' }) }); // the usual AI misses mistakes unless it thinks hard (measured)
       // Any the first checker skipped (or all, if it was busy) go to the second.
       for (const alt of [true, false]) {
         const left = part.filter(q => !done.has(q)); if (!left.length) break;

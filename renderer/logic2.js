@@ -192,21 +192,58 @@
     [2, 12, 'Vectors', /three dimensions|3d|\bk\b.*vector|\bi\s*\+\s*\d*\s*j\s*[+-]\s*\d*\s*k/i],
   ];
 
+  // Statistics and Mechanics Year 1 and Year 2, the other two books of the same course.
+  const APPLIED = [
+    [1, 1, 'Data collection', /\bsampling|\bsample frame|census|stratified|large data set/i],
+    [1, 2, 'Measures of location and spread', /standard deviation|variance|interquartile|percentile|\bcoding\b/i],
+    [1, 3, 'Representations of data', /histogram|box plot|outlier|cumulative frequency/i],
+    [1, 4, 'Correlation', /correlation|regression line|scatter/i],
+    [1, 5, 'Probability', /probabilit|venn|tree diagram|mutually exclusive/i],
+    [1, 6, 'Statistical distributions', /binomial distribution|discrete random variable|\\sim\s*(\\?\w+\{)?B\b|probability distribution/i],
+    [1, 7, 'Hypothesis testing', /hypothes|critical region|significance level/i],
+    [1, 8, 'Modelling in mechanics', /modelling assumption|modelled as a particle/i],
+    [1, 9, 'Constant acceleration', /suvat|constant acceleration|velocity-time graph|free ?fall|vertically upwards/i],
+    [1, 10, 'Forces and motion', /newton's|resultant force|pulley|connected particles|tension/i],
+    [1, 11, 'Variable acceleration', /variable acceleration|displacement[^.]*t\^|velocity[^.]*t\^/i],
+    [2, 1, 'Regression correlation and hypothesis testing', /product moment|exponential model[^.]*regression|\brho\b/i],
+    [2, 2, 'Conditional probability', /conditional probabilit|given that[^.]*probabilit|P\(\w\s*(\||\\mid)/i],
+    [2, 3, 'The normal distribution', /normal(ly)? distribut|\\sim\s*(\\?\w+\{)?N\b/i],
+    [2, 4, 'Moments', /\bmoments?\b|uniform rod|\btilt/i],
+    [2, 5, 'Forces and friction', /friction|rough (inclined )?plane|inclined plane/i],
+    [2, 6, 'Projectiles', /projectile|projected (from|with|at)/i],
+    [2, 7, 'Applications of forces', /limiting equilibrium|static|ladder|resolving forces/i],
+    [2, 8, 'Further kinematics', /\\mathbf\{?i\}?[^.]*(velocity|acceleration|m s)|vectors in kinematics/i],
+  ];
+  // Every chapter of the A-level Maths books, in book order. label is what the student picks and what a question shows.
+  const BOOK = [['Pure', PURE], ['Stats & Mech', APPLIED]].flatMap(([book, list]) => list.map(([y, c, t, re]) => ({ group: `${book} Year ${y}`, y, c, t, re, label: `${book} Year ${y} Ch ${c}: ${t}` })));
+  const plain = t => String(t || '').toLowerCase().replace(/\b(and|the)\b/g, ' ').replace(/[^a-z]+/g, ' ').trim();
+  // The chapters a typed or picked topic names: a full label is one chapter, a bare title ("Vectors") every chapter called that.
+  const bookChapters = text => {
+    const one = BOOK.filter(b => b.label.toLowerCase() === String(text || '').trim().toLowerCase());
+    return (one.length ? one : BOOK.filter(b => plain(text) === plain(b.t))).map(b => b.label);
+  };
+  // Does an A-level Maths question stay inside the picked chapters? The AI names every chapter a question needs: all must be picked.
+  // Questions with no named chapters (the built-in ones) go by their most likely chapter.
+  function inChapters(q, picked) {
+    const { list, about } = chapters(q);
+    if (!about) return list.length > 0 && list.every(c => picked.includes(c));
+    const g = guess(q); return g.some(x => x.score === g[0].score && picked.includes(x.label));
+  }
+
   // Chapters a question touches, most likely first (the chosen topic counts double).
-  function pureChapters(q) {
+  function guess(q) {
     const text = [q.question, q.case_study, (q.mark_scheme || []).join(' '), q.model_answer, q.why, (q.options || []).join(' ')].filter(Boolean).join(' ');
     const topic = [q.topic, ...(q.topics || [])].join(' ');
-    return PURE.map(([y, c, t, re]) => ({ y, c, t, score: (re.test(text) ? 1 : 0) + (re.test(topic) || topic.toLowerCase().includes(t.toLowerCase()) ? 2 : 0) }))
-      .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c).slice(0, 3);
+    return BOOK.map(b => ({ ...b, score: (b.re.test(text) ? 1 : 0) + (b.re.test(topic) || topic.toLowerCase().includes(b.t.toLowerCase()) ? 2 : 0) }))
+      .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c);
   }
 
   // Chapters to show: the ones the AI named, checked against the real list, else a guess from key words (about: true).
   function chapters(q) {
     if (q.subject !== 'Maths' || q.level !== 'alevel') return { list: [...new Set((q.chapters || []).map(c => String(c).trim()).filter(Boolean))].slice(0, 4), about: false };
-    const label = ([y, c, t]) => `Pure Year ${y} Ch ${c}: ${t}`;
-    const named = (q.chapters || []).map(s => { const m = String(s).match(/(\d)\D+(\d+)/); return m && PURE.find(p => p[0] === +m[1] && p[1] === +m[2] && String(s).toLowerCase().includes(p[2].toLowerCase())); }).filter(Boolean);
-    if (named.length || Array.isArray(q.chapters)) return { list: [...new Set(named.map(label))].slice(0, 4), about: false };
-    return { list: pureChapters(q).map(x => label([x.y, x.c, x.t])), about: true };
+    const named = (q.chapters || []).map(s => { const m = String(s).match(/(\d)\D+(\d+)/); return m && BOOK.find(b => b.y === +m[1] && b.c === +m[2] && plain(s).includes(plain(b.t))); }).filter(Boolean);
+    if (named.length || Array.isArray(q.chapters)) return { list: [...new Set(named.map(b => b.label))].slice(0, 4), about: false };
+    return { list: guess(q).slice(0, 3).map(b => b.label), about: true };
   }
 
   // ---------- What to revise today ----------
@@ -327,6 +364,6 @@
     return null;
   }
 
-  const api = { wrongSum, retests, readiness, dayPlan, checkBackup, PURE, pureChapters, chapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  const api = { wrongSum, retests, readiness, dayPlan, checkBackup, PURE, BOOK, bookChapters, inChapters, chapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

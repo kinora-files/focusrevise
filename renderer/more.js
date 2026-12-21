@@ -148,6 +148,10 @@
     '1.20.0': ['📐 Triangle questions now come with a drawing, made from the lengths and angles in the question. Saved questions get one too. If two triangles would fit, there is no drawing.'],
     '1.21.0': ['📐 Sector and circle questions now come with a drawing too: sectors, circle theorems, tangents and circles on axes. Saved questions get one as well. If two different pictures would fit, there is no drawing.'],
     '1.22.0': ['📐 Solids and joined shapes now come with a drawing too: cylinders, cones, spheres, pyramids, prisms, cuboids, and shapes made from two parts. Saved questions get one as well. If the app is not sure, there is no drawing.'],
+    '1.23.0': [
+      '📄 Practice questions: save your questions as a PDF test paper, with space to write your answers. The mark scheme saves as a separate PDF.',
+      '📘 A-level Maths: pick chapters from the Edexcel books (Pure, and Statistics and Mechanics, Years 1 and 2). Questions now stay inside the chapters you tick.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

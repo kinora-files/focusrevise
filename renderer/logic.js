@@ -121,10 +121,17 @@
 
   // Keep AI questions on the topics typed: "PPF and PED" -> only PPF or PED questions.
   const SPLIT = /,|;|\/|&|\+|\band\b|\bvs\.?\b|\bversus\b/i;
-  const topicList = topic => String(topic || '').split(SPLIT).map(t => t.trim()).filter(Boolean);
+  const CHAPTER = / Year \d Ch \d/;
+  // A chapter of the maths book ("Pure Year 1 Ch 3: Equations and inequalities") stays whole.
+  const topicList = topic => String(topic || '').split(/[,;]/).flatMap(t => (CHAPTER.test(t) ? [t] : t.split(SPLIT))).map(t => t.trim()).filter(Boolean);
   const topicRule = topic => {
     const t = topicList(topic);
-    return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.` : '';
+    return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.${t.some(x => CHAPTER.test(x)) ? ' These are chapters of the textbook, and the student has not picked the others: no part may test a method from another chapter, even where the style notes above say to join chapters. Routine steps such as solving or simplifying are fine and do not count as a chapter. "chapters" may only name the ones given here; if a question would need another chapter, write a different question.' : ''}` : '';
+  };
+  // The writer sometimes labels a question with the picked chapter when it needs another one: the checker looks too.
+  const bookOnly = topic => {
+    const t = topicList(topic).filter(x => CHAPTER.test(x));
+    return t.length && t.length === topicList(topic).length ? `The student picked only these textbook chapters: ${t.join('; ')}. "ok" is also false if any part needs a method first taught in a chapter that is not picked (e.g. the factor theorem or factorising a cubic with a constant term is "Pure Year 1 Ch 7: Algebraic methods"). Routine steps such as solving or simplifying are fine.\n` : '';
   };
   // Many AI questions are asked for as small batches at the same time: quicker, and each batch gets its own topic or focus.
   const FOCUS = {
@@ -229,7 +236,7 @@ Solve every part yourself and check the numbers work before you reply. Before yo
 1 = one routine step. 2 = one standard method, however many lines (at A-level: rationalise a denominator, complete the square, find a tangent). 3 = a standard exam question that links two ideas or needs an equation set up. 4 = several steps, unknown constants or mixed topics, method not given. 5 = unfamiliar, needs an idea the student must find alone.`;
   const logic2 = () => (typeof module !== 'undefined' && module.exports ? require('./logic2.js') : root.Logic2);
   const chapterRule = (subject, level) => `"chapters": every chapter a student needs to answer it, main one first, ${subject === 'Maths' && level === 'alevel'
-    ? `copied exactly from this list: ${logic2().PURE.map(([y, c, t]) => `Year ${y} Ch ${c} ${t}`).join('; ')}. Use [] for statistics or mechanics.`
+    ? `copied exactly from this list: ${logic2().BOOK.map(b => b.label).join('; ')}.`
     : 'using the chapter or section names in the specification (max 3).'}`;
   const ORIGINAL = 'Every question must be NEW. Never copy a question from a past paper, textbook, worksheet or website, and never take one and only change its numbers, letters or names. Invent the set-up, the values and the order of the parts yourself. The student keeps real papers to test themselves with later.';
   const avoidRule = avoid => (avoid.length ? `\nThe student has already had these questions. Do not repeat them or write close versions:\n${avoid.map(q => `- ${q.replace(/\s+/g, ' ').slice(0, 160)}`).join('\n')}` : '');
@@ -319,12 +326,12 @@ Reply with ONLY JSON: {"questions": [{"stars": number, "chapters": [string], "to
  "model_answer": string, "answer_graph": object or null}]}` },
     ],
     // A second, different AI solves each question again before the student sees it.
-    checkAnswers: (qs, subject, level, board) => [
+    checkAnswers: (qs, subject, level, board, topic = '') => [
       { role: 'system', content: `You check new ${board} ${LEVEL_NAMES[level] || level} ${subject} questions before students see them. Be exact and sceptical: a wrong question harms a student. Do not be kind to the writer.` },
       { role: 'user', content: `For each question: solve it yourself from the question alone, BEFORE reading the given answer. Then compare.
 "ok" is false if any of these is true: a given answer is wrong or incomplete; something it says to show is not true; information is missing or contradicts itself; it refers to a figure that is not given here; it has no answer, or more than one when it asks for one; an estimate does not match what the asked-for method gives (work out a series or rounded method digit by digit; do not quote the true value); it needs a method outside this course (A-level Maths has no scalar or cross product, vector equations of lines, proof by induction, complex numbers, matrices, volumes of revolution or Maclaurin series; GCSE has no calculus, logarithms or radians); for multiple choice, the marked option is wrong or a second option is also right.
 For an essay or a question with no single answer, "ok" is false only if a fact, date, definition or figure in it is wrong, or the answer does not fit the question.
-"ok" is true if the answer is right, even if you would word it another way or accept an equivalent form.
+${bookOnly(topic)}"ok" is true if the answer is right, even if you would word it another way or accept an equivalent form.
 "working": your own solution of every part, each step on its own line, done from the question alone. Test what it claims with numbers (gradients, the sign of the second derivative, the values in the equation).
 "answer": your own final answer(s), short. "problem": what is wrong, in one sentence, else "".
 ${STARS}
@@ -535,21 +542,29 @@ Reply with ONLY JSON:
   const words = t => String(t || '').toLowerCase().replace(/[’']/g, '').match(/[a-z0-9]+/g) || [];
   const stem = w => (w.length > 4 ? w.slice(0, Math.max(4, w.length - 3)) : w);
   // "PPF and PED" -> [["ppf", "production possibility frontier", ...], ["ped", "price elasticity of demand"]]
+  const wordParts = text => text.split(SPLIT).map(p => words(p).filter(w => !STOP.has(w) && !GENERIC.has(w)))
+    .filter(p => p.length).map(p => {
+      const alts = [p.join(' ')];
+      if (p.length === 1 && ABBR[p[0]]) for (const a of ABBR[p[0]]) { alts.push(a); for (const b of ABBR[a] || []) alts.push(b); }
+      return [...new Set(alts)];
+    });
+  // books: the maths book chapters among the topics. typed: the topics that are not chapters.
   function topicParts(topic) {
-    return String(topic || '').split(SPLIT).map(p => words(p).filter(w => !STOP.has(w) && !GENERIC.has(w)))
-      .filter(p => p.length).map(p => {
-        const alts = [p.join(' ')];
-        if (p.length === 1 && ABBR[p[0]]) for (const a of ABBR[p[0]]) { alts.push(a); for (const b of ABBR[a] || []) alts.push(b); }
-        return [...new Set(alts)];
-      });
+    const all = String(topic || '').split(/[,;]/).map(t => ({ t, books: logic2().bookChapters(t) }));
+    return Object.assign(wordParts(all.filter(x => !CHAPTER.test(x.t)).map(x => x.t).join(',')), {
+      books: all.flatMap(x => x.books), typed: wordParts(all.filter(x => !x.books.length).map(x => x.t).join(',')) });
   }
   // A question matches when every word of one of the alternatives for any part appears in its topic, data or question.
   // Short forms (3 letters or fewer) must appear as whole words.
+  // A-level Maths chapters go by the chapters of the question instead: "expressions" is a word in questions on any chapter.
   function topicMatch(q, parts) {
-    if (!parts.length) return true;
+    const books = parts.books?.length ? parts.books : null, alevel = q.subject === 'Maths' && q.level === 'alevel';
+    if (books && alevel && logic2().inChapters(q, books)) return true;
+    const by = books && alevel ? parts.typed : parts;
+    if (!by.length) return !books;
     const hay = words(`${q.topic || ''} ${q.data || ''} ${q.question || ''} ${q.case_study || ''}`);
     const has = w => w.length <= 3 ? hay.includes(w) : hay.some(h => h.startsWith(stem(w)));
-    return parts.some(alts => alts.some(a => words(a).filter(w => !STOP.has(w)).every(has)));
+    return by.some(alts => alts.some(a => words(a).filter(w => !STOP.has(w)).every(has)));
   }
   // Questions for this subject + level, within the mark limit, on one of the topics typed. No topic = all.
   function bankMatch(list, { subject, level, topic, maxMarks }) {

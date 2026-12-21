@@ -290,7 +290,7 @@ const L2 = require('../renderer/logic2.js');
   assert.ok(Math.abs(L2.cosine([1, 0], [1, 0]) - 1) < 1e-9);
 }
 {
-  const ch = q => L2.pureChapters(q).map(x => `${x.y}.${x.c}`);
+  const ch = q => L2.chapters({ ...q, subject: 'Maths', level: 'alevel' }).list.map(x => x.match(/Pure Year (\d) Ch (\d+)/)?.slice(1).join('.') || x);
   assert.deepStrictEqual(ch({ topic: 'Graph transformations', question: 'Sketch y = \ln(x+2) and state its asymptote.' }), ['1.4', '1.14']);
   assert.ok(ch({ topic: '', question: 'Show that x^4 - 6x^2 + 10 can be written by completing the square.' }).includes('1.2'));
   assert.ok(ch({ topic: 'Chain rule', question: 'Differentiate (3x+1)^5' }).includes('2.9'));

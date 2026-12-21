@@ -32,11 +32,13 @@
   });
 
   // ---------- Pick topics from a list ----------
+  // A-level Maths: the chapters of the book, in book order. Everything else: the topics this app knows, A to Z.
+  const isBook = (subject, level) => subject === 'Maths' && level === 'alevel';
   function topicsFor(subject, level) {
+    if (isBook(subject, level)) return Logic2.BOOK.map(b => b.label);
     const built = window.TOPIC_LIST?.[subject] || {};
     const names = [
       ...(built[level === 'alevel' ? 'alevel' : 'gcse'] || []),
-      ...(subject === 'Maths' && level === 'alevel' ? Logic2.PURE.map(c => c[2]) : []),
       ...[...allBank(), ...mcqPool()].filter(q => q.subject === subject && q.level === level).map(q => q.topic),
       ...Object.entries(S.checklist || {}).filter(([k]) => k.startsWith(`${subject}|${level}|`)).flatMap(([, v]) => v.map(t => t.t)),
     ];
@@ -49,7 +51,7 @@
     view.querySelectorAll('form').forEach(f => {
       const inp = f.querySelector('input[name=topic]');
       if (!inp || !f.querySelector('select[name=subject]') || f.querySelector('.tp-btn')) return;
-      inp.insertAdjacentHTML('afterend', '<button type="button" class="btn ghost small tp-btn" aria-expanded="false">📋 Pick topics from a list</button><div class="tp-box card" hidden></div>');
+      inp.insertAdjacentHTML('afterend', '<button type="button" class="btn ghost small tp-btn" aria-expanded="false">📋 Pick topics or chapters from a list</button><div class="tp-box card" hidden></div>');
     });
   });
   const chosen = inp => new Set(inp.value.split(/\s*[,;]\s*/).map(s => s.trim().toLowerCase()).filter(Boolean));
@@ -57,14 +59,16 @@
   const clean = t => t.replace(/\s+and\s+/gi, ' ');
   function drawBox(f) {
     const box = f.querySelector('.tp-box'), inp = f.querySelector('input[name=topic]');
-    const list = topicsFor(f.querySelector('[name=subject]').value, f.querySelector('[name=level]')?.value || S.settings.level);
+    const at = [f.querySelector('[name=subject]').value, f.querySelector('[name=level]')?.value || S.settings.level], book = isBook(...at), list = topicsFor(...at);
     const have = chosen(inp), filter = (box.dataset.q || '').toLowerCase();
     const item = (label, value) => `<label class="tp-item"><input type="checkbox" value="${esc(value)}" ${have.has(value.toLowerCase()) ? 'checked' : ''}> ${esc(label)}</label>`;
+    const groups = l => [...new Set(Logic2.BOOK.map(b => b.group))].map(g => [g, Logic2.BOOK.filter(b => b.group === g && l.includes(b.label))]).filter(([, bs]) => bs.length)
+      .map(([g, bs]) => `<h4 class="tp-h">${esc(g)}</h4><div class="tp-grid">${bs.map(b => item(`${b.c}. ${b.t}`, b.label)).join('')}</div>`).join('');
     const shown = list.filter(t => !filter || t.toLowerCase().includes(filter));
     box.innerHTML = `<div class="row"><div class="grow"><input class="tp-q" placeholder="Filter the list…" value="${esc(box.dataset.q || '')}" aria-label="Filter topics"></div>
       <button type="button" class="btn ghost small tp-clear">Clear</button><button type="button" class="btn small tp-done">Done</button></div>
-      <p class="muted" style="margin:6px 0">${list.length} topics. Type in the filter box to find one fast.</p>
-      ${shown.length ? `<div class="tp-grid">${shown.map(t => item(t, clean(t))).join('')}</div>` : '<p class="muted">No topics saved for this subject yet. Type one in the box, or add some on the Topic checklist page.</p>'}
+      <p class="muted" style="margin:6px 0">${book ? 'The chapters of the A-level Maths books. Questions stay inside the chapters you tick.' : `${list.length} topics.`} Type in the filter box to find one fast.</p>
+      ${shown.length ? book ? groups(shown) : `<div class="tp-grid">${shown.map(t => item(t, clean(t))).join('')}</div>` : '<p class="muted">No topics saved for this subject yet. Type one in the box, or add some on the Topic checklist page.</p>'}
       <p class="muted" style="margin:6px 0 0">Tick as many as you like: they go into the topic box, separated by commas.</p>`;
   }
   view.addEventListener('click', e => {
