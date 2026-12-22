@@ -165,6 +165,10 @@
       '📱 On a phone, a bar at the bottom opens Home, Cards, Practice and Focus.',
       '⚙️ The standard font has changed. Liked the old one? Pick Verdana in Settings, under Reading comfort.',
     ],
+    '1.25.1': [
+      '📄 Test paper PDF: questions come one after another, with no answer lines. Write your answers on your own lined paper.',
+      '🔍 Fractions and powers are bigger in the test paper and mark scheme PDFs.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

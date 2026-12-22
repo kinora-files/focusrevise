@@ -351,25 +351,18 @@ function savePdf(title, body, file) {
   window.api.savePdf(html, file).then(r => { if (r.ok) { if (!r.print) toast('PDF saved and opened.'); } else if (r.error) toast(`Could not save the PDF: ${r.error}`); });
 }
 
-// The practice questions on screen as a paper to print: room to write under each part. The mark scheme is a separate file.
-// Lines go after each part that shows its marks, "(a) ... [2]"; a question without such parts gets them all at the end.
-// Split at each part, and after each [marks]: a line such as "Given that r > 1," belongs below the answer space of the part before it.
-const answerParts = q => {
-  const parts = String(q.question).split(/(?<=(?<!\\sqrt)\[\d+\])[ \t]*\n|\n(?=\s*\([a-h]\)\s)/).map(t => ({ t, marks: [...t.matchAll(/(?<!\\sqrt)\[(\d+)\]/g)].reduce((n, m) => n + Number(m[1]), 0) }));
-  return parts.reduce((n, p) => n + p.marks, 0) === Number(q.marks) ? parts : [{ t: q.question, marks: Number(q.marks) || 1 }];
-};
+// The practice questions on screen as a paper to print: one after another, no answer lines (students write on their own lined paper). The mark scheme is a separate file.
 function paperHtml(qs, ctx, answers) {
   const marks = qs.reduce((n, q) => n + (Number(q.marks) || 0), 0), many = n => `${n} mark${Number(n) === 1 ? '' : 's'}`;
   const chapters = [...new Set(qs.flatMap(q => { const c = Logic2.chapters(q).list; return c.length ? c : [String(q.topic || '').trim()]; }).filter(Boolean))];
-  const lines = n => '<div class="line"></div>'.repeat(Math.min(24, Math.max(2, n * 2)));
-  const css = `<style>.q{margin:0 0 26px}.t{white-space:pre-line;margin:6px 0}.line{height:8.5mm;border-bottom:1px dotted #888;break-inside:avoid}.part{margin-bottom:12px}.part .t{break-inside:avoid;break-after:avoid}.end{text-align:right;font-weight:bold;margin:8px 0}.graph-box{break-inside:avoid;margin:8px 0}.graph{display:block;width:100%;max-width:420px;height:auto}.case{border:1px solid #999;padding:8px 12px;margin:6px 0}.top td{height:26px}h3{margin:0;font-size:11.5pt;break-after:avoid}</style>`;
+  const css = `<style>.q{margin:0 0 24px;break-inside:avoid}.t{white-space:pre-line;margin:6px 0;line-height:1.7}.katex-base:has(.mfrac){margin:7px 0}.end{text-align:right;font-weight:bold;margin:8px 0}.graph-box{break-inside:avoid;margin:8px 0}.graph{display:block;width:100%;max-width:420px;height:auto}.case{border:1px solid #999;padding:8px 12px;margin:6px 0}.top td{height:26px}h3{margin:0;font-size:11.5pt;break-after:avoid}</style>`;
   const q1 = (q, i) => answers
     ? `<div class="q"><h3>Question ${i + 1} (${many(q.marks)})</h3><ul>${(q.mark_scheme || []).map(l => `<li>${esc(l)}</li>`).join('')}</ul>${q.model_answer ? `<b>Model answer</b><div class="t">${esc(q.model_answer)}</div>${graphBox(q.answer_graph)}` : ''}</div>`
-    : `<div class="q"><h3>Question ${i + 1}</h3>${q.case_study ? `<div class="case t">${esc(q.case_study)}</div>` : ''}${figureBox(q)}${answerParts(q).map(p => `<div class="part"><div class="t">${esc(p.t)}</div>${p.marks ? lines(p.marks) : ''}</div>`).join('')}<div class="end">(Total for Question ${i + 1}: ${many(q.marks)})</div></div>`;
+    : `<div class="q"><h3>Question ${i + 1}</h3>${q.case_study ? `<div class="case t">${esc(q.case_study)}</div>` : ''}${figureBox(q)}<div class="t">${esc(q.question)}</div><div class="end">(Total for Question ${i + 1}: ${many(q.marks)})</div></div>`;
   const box = document.createElement('div');
   box.innerHTML = css + (answers ? '' : `<table class="top"><tr><td>Name:</td><td>Date:</td></tr><tr><td>Time: ${Logic.mockMinutes(marks, ctx.level)} minutes</td><td>Mark: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/ ${marks}</td></tr></table>
-    <p>Answer all ${qs.length} questions. Show your working. Marks are in brackets.</p>`) + `<p class="muted">Chapters: ${chapters.map(esc).join(' · ')}</p>` + qs.map(q1).join('');
-  renderMath(box);
+    <p>Answer all ${qs.length} questions on your own lined paper. Write the question number next to each answer. Show your working. Marks are in brackets.</p>`) + `<p class="muted">Chapters: ${chapters.map(esc).join(' · ')}</p>` + qs.map(q1).join('');
+  renderMath(box, true);
   return box.innerHTML;
 }
 Object.assign(actions, {

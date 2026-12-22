@@ -94,7 +94,8 @@ function plainPowers(t) {
 }
 // Turn LaTeX in the page into real maths (KaTeX, bundled so it works offline).
 const MATH_SKIP = 'script, style, textarea, input, select, option, code, pre, .katex, svg, [contenteditable]';
-function renderMath(root) {
+// big: for print. Full-size fractions, and a fraction used as a power is one size up, so x^(3/2) can be read on paper.
+function renderMath(root, big) {
   if (!window.katex || !root || root.nodeType !== 1 || root.closest(MATH_SKIP)) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT,
     { acceptNode: n => /[\\$^\f\x08]/.test(n.data) && !n.parentElement.closest(MATH_SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
@@ -109,7 +110,8 @@ function renderMath(root) {
       if (s.tex === undefined) { frag.append(...plainPowers(s.text)); continue; }
       const span = document.createElement('span');
       // LaTeX that KaTeX can't read (e.g. a made-up command from the AI) shows as plain text, not red code.
-      try { katex.render(s.tex, span, { throwOnError: true, displayMode: s.display, strict: 'ignore' }); }
+      const tex = big ? `\\displaystyle ${s.tex.replace(/\^(\{\s*-?\s*)?\\d?frac/g, '^$1\\tfrac')}` : s.tex;
+      try { katex.render(tex, span, { throwOnError: true, displayMode: s.display, strict: 'ignore' }); }
       catch { span.textContent = s.tex.replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, ''); }
       frag.append(span);
     }

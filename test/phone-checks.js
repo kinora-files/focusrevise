@@ -97,6 +97,15 @@
   toast('✅ Saved'); await new Promise(r => setTimeout(r, 30)); { const t = document.querySelector('#toast'); ok('icon in a message, words kept', t.querySelector('.ic-circlecheck') && t.textContent === '✅ Saved'); }
   { const n = document.createElement('div'); n.contentEditable = 'true'; n.textContent = 'my 🔥 note'; view.append(n); await new Promise(r => setTimeout(r, 30)); ok("a student's own emoji stay", !n.querySelector('.ic')); n.remove(); }
 
+  // ---------- Test paper PDF: questions one after another, no answer lines, fractions big enough to read ----------
+  { const q = { question: 'Given that \\(f(x) = \\frac{x^3 - 4x}{2x^{\\frac{3}{2}}}\\).\n(a) Write it as \\(ax^p + bx^q\\). [3]\n(b) Find \\(f(8)\\). [3]', marks: 6, mark_scheme: ['M1 for \\(x^{-\\frac{1}{2}}\\)'], subject: 'Maths', level: 'alevel' };
+    const box = document.createElement('div'); box.innerHTML = paperHtml([q, q], { subject: 'Maths', level: 'alevel' }, false);
+    ok('no answer lines', !box.querySelector('.line') && box.querySelectorAll('.q').length === 2); ok('every part is there', /\(a\)[\s\S]*\[3\][\s\S]*\(b\)[\s\S]*\[3\]/.test(box.querySelector('.t').textContent));
+    ok('says to use lined paper', /own lined paper/.test(box.textContent)); ok('big fractions', /displaystyle[\s\S]*\^\{\\tfrac/.test(box.querySelector('annotation').textContent));
+    ok('no lines on the mark scheme', /Question 2/.test(paperHtml([q, q], { subject: 'Maths', level: 'alevel' }, true)));
+    const bad = MathsBook.questions().filter(m => { const d = document.createElement('div'); d.innerHTML = paperHtml([m], { subject: 'Maths', level: 'alevel' }, false) + paperHtml([m], { subject: 'Maths', level: 'alevel' }, true); const small = document.createElement('div'); small.innerHTML = esc([m.question, ...m.mark_scheme, m.model_answer].join('\n')); renderMath(small); return d.querySelectorAll('.katex').length < small.querySelectorAll('.katex').length; });
+    ok('print maths all drawn: ' + bad.map(m => m.id), !bad.length); }
+
   // ---------- Easy to read: every colour theme, and the biggest text ----------
   const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const rgb = s => { const n = (s.match(/[\d.]+(?:e-?\d+)?/g) || [0, 0, 0, 0]).map(Number); return s.startsWith('color(') ? n.map((v, i) => (i < 3 ? v * 255 : v)) : n; }; // color-mix() gives "color(srgb 0.9 0.9 0.8)"
