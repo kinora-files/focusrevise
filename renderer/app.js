@@ -5,7 +5,7 @@
 const KEY = 'focusrevise-v1';
 const DEFAULTS = {
   settings: {
-    font: 'Verdana, Tahoma, sans-serif', size: 18, lh: 1.7, ls: 0.03, tint: 'cream', reduceMotion: false,
+    font: '"Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif', size: 18, lh: 1.7, ls: 0.03, tint: 'cream', reduceMotion: false,
     voiceRate: 0.95, work: 15, brk: 5, remindAt: '', lastRemind: '', sound: 'off', soundVol: 0.3, flow: false, provider: 'gemini', models: {}, board: 'AQA', level: 'gcse', subject: 'Biology',
     goal: 4, smart: true, ruler: false, lastBackup: '', cardReverse: false, cardType: false, cardSpeak: false, buddy: false, idleNudge: 5,
   },
@@ -23,6 +23,8 @@ let state = load();
 // Saved AI questions from before 1.19 may mention a figure that was never drawn.
 for (const k of ['bank', 'mcqBank']) state[k] = state[k].map(q => (q?.source === 'ai' && Logic.noFigure(q, !!Graph.clean(q.graph))) || q);
 // v1.7: typed flashcard answers with a match score are on by default (once; the student can turn them off).
+// v1.25: the clean font is the default. Only the old default is changed, once; Verdana can be picked again in Settings.
+if (!state.settings.look25) { if (state.settings.font === 'Verdana, Tahoma, sans-serif') state.settings.font = DEFAULTS.settings.font; state.settings.look25 = true; }
 if (!state.settings.typeOn17) Object.assign(state.settings, { cardType: true, typeOn17: true });
 function load() {
   const text = window.api?.store?.load() ?? localStorage.getItem(KEY);
@@ -307,7 +309,7 @@ function askText(message, value = '') {
 function showHelp() {
   if ($('#help')) { $('#help').remove(); return; }
   const box = document.createElement('div'); box.id = 'help'; box.className = 'overlay'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
-  const rows = [['?', 'Show or hide this list'], ['Alt + R', 'Reading ruler on/off'], ['A− / A+ (sidebar)', 'Smaller / bigger text'],
+  const rows = [['?', 'Show or hide this list'], ['Ctrl + K', 'Go to any page, deck or topic'], ['Alt + R', 'Reading ruler on/off'], ['A− / A+ (sidebar)', 'Smaller / bigger text'],
     ['Space', 'Focus timer: start or pause. Flashcards: flip the card'], ['1 / 2 / 3', "Flashcards: Didn't know / Hard / Knew it"],
     ['U or Ctrl + Z', 'Flashcards: undo the last answer'], ['1-4 or A-D', 'Multiple choice: pick an answer (Enter = next)'], ['Enter', 'Flashcards (type mode): check your answer'],
     ['Tab, then ↑ ↓', 'Flashcards: move between decks and cards (Enter studies a deck)'], ['Alt + ↑ ↓', 'Flashcards: move a deck or card up or down'], ['Alt + ← →', 'Flashcards: move a card to the deck before or after'],
@@ -448,6 +450,9 @@ function drawTimer() {
   $('#t-start').textContent = timer.running ? 'Pause' : (timer.left === timer.total ? 'Start' : 'Resume');
 }
 
+// A thin ring with a number inside: score, goal, plan.
+const ring = (pct, text, cls = '') => { const p = Math.max(0, Math.min(100, pct || 0)); return `<span class="meter ${cls}"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" pathLength="100"/>${p ? `<circle class="on" cx="32" cy="32" r="28" pathLength="100" stroke-dasharray="${p} 100"/>` : ''}</svg><b>${text}</b></span>`; };
+
 // ---------- Views ----------
 const views = {
   home() {
@@ -459,19 +464,23 @@ const views = {
     const exams = state.exams.filter(e => Logic.daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
     const blocks = state.focusLog[todayStr()] || 0;
     const weak = Logic.weakTopics(state.results).find(r => r.avg < 70);
-    return `<h1>Hi! What's one thing you can do now?</h1>
+    const hour = new Date().getHours(), next = exams[0], left = next && Logic.daysUntil(next.date);
+    const week = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
+    const did = d => { const k = d.toLocaleDateString('en-CA'); return state.focusLog[k] || state.activity[k]; };
+    return `<p class="eyebrow">${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      <h1>${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}</h1>
+      <p class="lead">What's one thing you can do now?</p>
       ${window.todayCard()}
+      <div class="tiles">
+        <button class="tile-card" data-act="go" data-view="focus">${ring((blocks / goal) * 100, blocks)}<span><b>Focus</b><span class="muted">${blocks >= goal ? 'Goal reached' : `${blocks} of ${goal} today`}</span></span></button>
+        <button class="tile-card" data-act="go" data-view="progress"><span><b>${streak} ${streak === 1 ? 'day' : 'days'} in a row</b><span class="dots" role="img" aria-label="${week.filter(did).length} of the last 7 days revised">${week.map(d => `<span class="${did(d) ? 'on' : ''}">${d.toLocaleDateString('en-GB', { weekday: 'narrow' })}</span>`).join('')}</span></span></button>
+        <button class="tile-card" data-act="go" data-view="cards"><span class="tile-n">${due > 99 ? '99+' : due}</span><span><b>Flashcards</b><span class="muted">${due ? 'ready to review' : 'nothing due'}</span></span></button>
+        <button class="tile-card" data-act="go" data-view="planner"><span class="tile-n">${next ? left : '–'}</span><span><b>${next ? esc(next.subject) : 'Next exam'}</b><span class="muted">${next ? (left === 1 ? 'day to go' : left ? 'days to go' : 'exam today') : 'add your exam dates'}</span></span></button>
+      </div>
       ${needBackup ? `<div class="card warn-box row"><span class="grow">💾 ${lastB ? `Last backup was ${-Logic.daysUntil(lastB)} days ago.` : "You haven't made a backup yet."} If this device breaks, your cards and scores are lost.</span>
           <button class="btn small" data-act="export">Save backup now</button></div>` : ''}
-      <details class="card home-more" ${state.settings.homeMore ? 'open' : ''}><summary><b>More</b> <span class="muted">warm-up, streak, level, exams and goals</span></summary><div class="grid">
+      <details class="card home-more" ${state.settings.homeMore ? 'open' : ''}><summary><b>More</b> <span class="muted">warm-up, level, exams and weak topics</span></summary><div class="grid">
         ${warmCard()}${slot('home')}
-        <div class="card"><div class="big-num">${blocks} / ${goal}</div>focus blocks today
-          <span class="bar"><span style="width:${Math.min(100, (blocks / goal) * 100)}%" class="good"></span></span>
-          ${blocks >= goal ? '<p style="margin:6px 0 0">🎯 Goal reached!</p>' : ''}</div>
-        <div class="card"><div class="big-num">🔥 ${streak}</div>${streak === 1 ? 'day' : 'days'} in a row revising
-          <p class="muted" style="margin:6px 0 0">${streak ? 'Any focus block, flashcard or marked answer keeps it going.' : 'Do one small thing today to start a streak.'}</p></div>
-        <div class="card"><div class="big-num">${due}</div>flashcards to review<br>
-          ${due ? '<button class="btn small" data-act="go" data-view="cards">Review now</button>' : ''}</div>
         <div class="card"><h3 style="margin-top:0">Exams coming up</h3>
           ${exams.length ? exams.map(e => `<div><b>${Logic.inDays(Logic.daysUntil(e.date))}</b> · ${esc(e.subject)}${e.paper ? ' ' + esc(e.paper) : ''}</div>`).join('')
           : '<p class="muted">Add exam dates in the Planner.</p>'}</div>
@@ -506,7 +515,7 @@ const views = {
   progress() {
     const rows = Logic.weakTopics(state.results);
     return `<h1>My progress</h1>
-      ${weekCard()}${slot('progress')}${badgeCard()}${gradeCalc()}
+      ${weekCard()}${heatCard()}${slot('progress')}${badgeCard()}${gradeCalc()}
       <h2>Your topics</h2>
       <p class="lead">Weakest first. Scores come from marked answers, multiple choice and "teach it back". Only your last 3 tries count, so improving shows fast.</p>
       ${rows.length ? `<div class="card">${rows.map(r => `<div class="task">
@@ -516,7 +525,7 @@ const views = {
           <button class="btn ghost small" data-act="weak-go" data-to="explain" data-subject="${esc(r.subject)}" data-topic="${esc(r.topic)}">💡 Explain</button>
           <button class="btn ghost small" data-act="weak-go" data-to="practice" data-subject="${esc(r.subject)}" data-topic="${esc(r.topic)}">📝 Practise</button></div>`).join('')}
         <button class="link" data-act="results-clear">Clear my progress</button></div>`
-      : `<div class="card"><p>Nothing here yet.</p><p class="muted">Type the topic when you use "Mark my answer", or use "Teach it back" on the Explain page. Each score is saved here.</p>
+      : `<div class="card empty"><b>Nothing here yet</b><p class="muted">Type the topic when you use "Mark my answer", or use "Teach it back" on the Explain page. Each score is saved here.</p>
         <button class="btn" data-act="go" data-view="marker">Mark an answer</button></div>`}
       ${state.marked.length ? `<h2>Past marked answers</h2><div class="card">${state.marked.map(m => `<div class="task">
           <span><b>${esc(m.topic || m.subject)}</b> <span class="muted">· ${esc(m.date)} · ${esc(m.question.length > 90 ? m.question.slice(0, 87) + '…' : m.question)}</span></span>
@@ -531,17 +540,20 @@ const views = {
       <div class="card timer-wrap">
         <input id="t-intent" placeholder="The ONE thing I'm doing in this block…" value="${esc(timer.intention)}" style="max-width:560px;text-align:center">
         <div class="ring">
-          <svg width="300" height="300"><circle cx="150" cy="150" r="130" fill="none" stroke="var(--line)" stroke-width="18"/>
-          <circle id="t-ring" cx="150" cy="150" r="130" fill="none" stroke="var(--accent)" stroke-width="18" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg>
+          <svg viewBox="0 0 300 300"><circle cx="150" cy="150" r="130" fill="none" stroke="var(--line)" stroke-width="8"/>
+          <circle id="t-ring" cx="150" cy="150" r="130" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg>
           <div class="time"><span id="t-time"></span><span class="phase" id="t-phase"></span></div>
         </div>
+        <div class="goal-dots" role="img" aria-label="${state.focusLog[todayStr()] || 0} of ${Number(state.settings.goal) || 4} blocks done today">${[...Array(Math.max(Number(state.settings.goal) || 4, Math.min(12, state.focusLog[todayStr()] || 0)))].map((_, i) => `<span class="${i < (state.focusLog[todayStr()] || 0) ? 'on' : ''}"></span>`).join('')}</div>
         <div class="row"><button id="t-start" class="btn big" data-act="t-toggle">Start</button>
           <button class="btn ghost" data-act="t-reset">Reset</button>
-          <button class="btn ghost" data-act="t-skip">Skip to ${timer.phase === 'work' ? 'break' : 'focus'}</button></div>
+          <button class="btn ghost" data-act="t-skip">Skip to ${timer.phase === 'work' ? 'break' : 'focus'}</button>
+          <button class="btn ghost" data-act="zen">🖥 Full screen</button></div>
         <div class="row">
           <label>Focus <select data-act-change="t-len" name="work">${opts([10, 15, 20, 25, 30, 45].map(n => [n, n + ' min']), state.settings.work)}</select></label>
           <label>Break <select data-act-change="t-len" name="brk">${opts([3, 5, 10, 15].map(n => [n, n + ' min']), state.settings.brk)}</select></label>
         </div>
+        <details class="timer-opts" ${localStorage.getItem('fr-timer-opts') ? 'open' : ''}><summary>Sound, goal and other options</summary>
         <div class="row">
           <label>Background sound <select data-act-change="set" name="sound">${opts([['off', 'Off (silence)'], ['brown', 'Brown noise (deep, soft)'], ['pink', 'Pink noise (like rain)'], ['white', 'White noise (like a fan)']], state.settings.sound)}</select></label>
           <label>Volume <input type="range" min="0.05" max="1" step="0.05" value="${state.settings.soundVol}" data-act-change="set" name="soundVol" style="width:140px"></label>
@@ -550,6 +562,7 @@ const views = {
         <label>Daily goal <select data-act-change="set" name="goal" style="width:auto">${opts([2, 3, 4, 6, 8, 10].map(n => [n, n + ' blocks']), Number(state.settings.goal))}</select></label>
         <label><input type="checkbox" data-act-change="set" name="buddy" ${state.settings.buddy ? 'checked' : ''}> 👥 Study buddy: a calm buddy who works alongside you</label>
         <label>Gentle nudge if I stop using the ${DEVICE === 'phone' ? 'phone' : 'computer'} for <select data-act-change="set" name="idleNudge" style="width:auto">${opts([[0, 'Off'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes']], Number(state.settings.idleNudge))}</select></label>
+        </details>
         <p class="muted">Space bar starts and pauses. ${state.focusLog[todayStr()] || 0} blocks done today.</p>
       </div>
       ${buddyCard()}${slot('focus')}
@@ -578,9 +591,9 @@ const views = {
           ${t.done ? '' : `<button class="btn small" data-act="focus-task" data-id="${t.id}">▶ Focus</button>`}
           <button class="btn ghost small" data-act="task-del" data-id="${t.id}" aria-label="Delete">✕</button></div>`).join('')}
         <button class="link" data-act="task-clear" data-subject="${esc(sub)}">Clear finished</button></div>`).join('')
-      : '<p class="muted">No tasks yet.</p>'}
+      : '<div class="card empty"><b>No tasks yet</b><p class="muted">Add one small thing above, like "Do 3 questions on waves".</p></div>'}
       <div class="card"><h2 style="margin-top:0">Exam dates</h2>
-        ${exams.map(e => `<div class="task"><span><b>${esc(e.subject)}</b> ${esc(e.paper || '')} · ${esc(e.date)} ·
+        ${exams.map(e => `<div class="task"><span class="date-tile" aria-hidden="true"><b>${Number(e.date.slice(8))}</b>${esc(new Date(e.date + 'T12:00').toLocaleDateString('en-GB', { month: 'short' }))}</span><span><b>${esc(e.subject)}</b> ${esc(e.paper || '')} · ${esc(e.date)} ·
           ${Logic.daysUntil(e.date) >= 0 ? Logic.inDays(Logic.daysUntil(e.date)) : 'done'}</span>
           ${Logic.daysUntil(e.date) > 1 ? `<button class="btn ghost small" data-act="exam-plan" data-id="${e.id}" title="One task a day until the exam, weakest topics first">📅 Make a revision plan</button>` : ''}
           <button class="btn ghost small" data-act="exam-del" data-id="${e.id}" aria-label="Delete exam">✕</button></div>`).join('')}
@@ -599,7 +612,7 @@ const views = {
     if (o?.startsWith('folder:') && folderPaths().includes(o.slice(7))) return folderPage(o.slice(7));
     if (cardsUI.tab === 'daily') return `<h1>Flashcards</h1>${cardTabs()}${dailyView()}`;
     return `<h1>Flashcards</h1>${cardTabs()}
-      ${state.decks.length || folderPaths().length ? `<div class="card deck-list">${DL_HEAD}${deckTree()}</div>` : '<div class="card"><p>No decks yet. Create one, or import your Anki decks.</p></div>'}
+      ${state.decks.length || folderPaths().length ? `<div class="card deck-list">${DL_HEAD}${deckTree()}</div>` : '<div class="card empty"><b>No decks yet</b><p class="muted">Create one, or import your Anki decks.</p></div>'}
       <div class="row dl-bar"><button class="btn" data-act="deck-new" data-path="">＋ Create deck</button>
         <button class="btn ghost" data-act="folder-new" data-path="">📁 Create folder</button>
         <button class="btn ghost" data-act="anki-import">⬆ Import file</button>
@@ -625,8 +638,9 @@ const views = {
   },
 
   practice() {
+    const more = `<h2>Other ways to practise</h2>${slot('practice')}`; // under the form, or under the questions once there are some
     return `<h1>Practice questions</h1>
-      <p class="lead">Exam-style questions with mark schemes. Short questions first: most real exam questions are under 10 marks.</p>${slot('practice')}
+      <p class="lead">Exam-style questions with mark schemes. Short questions first: most real exam questions are under 10 marks.</p>
       <form id="practice-form" class="card stack">${ctxFields()}
         <div><label>Topic</label><input name="topic" required placeholder="e.g. Rates of reaction" value="${esc(practiceUI.topic || '')}"></div>
         <div class="row"><label>Questions <select name="count">${opts([2, 3, 4, 5, 8, 12].map(n => [n, n]), Number(practiceUI.count) || 3)}</select></label>
@@ -637,8 +651,9 @@ const views = {
         <p class="muted">Bank questions are written for this app (not copied from real papers). If the bank runs out, the AI writes more and saves them to your bank. Check anything odd with your teacher.</p></form>
       ${state.redo.length ? `<div class="card row"><span class="grow">🔁 <b>${state.redo.length} question${state.redo.length === 1 ? '' : 's'}</b> you found hard (under half marks). Doing them again is the fastest way to improve.</span>
         <button class="btn small" data-act="redo-go">Redo them</button></div>` : ''}
+      ${practiceUI.data ? '' : more}
       ${mockBar()}
-      <div id="practice-out" class="${practiceUI.mockEnd ? 'mocking' : ''}">${practiceUI.data ? window.paperTop(practiceUI.data.questions) + renderQuestions(practiceUI.data.questions, 'practice') : practiceUI.html || ''}</div>`;
+      <div id="practice-out" class="${practiceUI.mockEnd ? 'mocking' : ''}">${practiceUI.data ? window.paperTop(practiceUI.data.questions) + renderQuestions(practiceUI.data.questions, 'practice') : practiceUI.html || ''}</div>${practiceUI.data ? more : ''}`;
   },
 
   mcq() {
@@ -750,7 +765,7 @@ const views = {
     const p = P[s.provider] || {};
     const models = settingsUI.models || [];
     const cur = s.models[s.provider] || p.defaultModel || '';
-    const fonts = [['Verdana, Tahoma, sans-serif', 'Verdana'], ['"Comic Sans MS", sans-serif', 'Comic Sans'], ['"Century Gothic", sans-serif', 'Century Gothic'],
+    const fonts = [[DEFAULTS.settings.font, 'Clean (standard)'], ['Verdana, Tahoma, sans-serif', 'Verdana'], ['"Comic Sans MS", sans-serif', 'Comic Sans'], ['"Century Gothic", sans-serif', 'Century Gothic'],
       ['Arial, sans-serif', 'Arial'], ['Calibri, sans-serif', 'Calibri'], ['"Trebuchet MS", sans-serif', 'Trebuchet'], ['OpenDyslexic, Verdana, sans-serif', 'OpenDyslexic (made for dyslexia)']];
     return `<h1>Settings</h1>
       <div class="card stack"><h2 style="margin-top:0">Free AI helper</h2>
@@ -901,19 +916,19 @@ function studyView() {
   const tricky = (card.lapses || 0) >= Logic.TRICKY && !cardsUI.flipped
     ? '<p class="muted">🧩 Tricky card. Try a new way in: draw it, make a rhyme, or split it. <button class="btn ghost small" data-act="card-split">✂️ Split it into smaller cards</button></p>' : '';
   return `<h1>${esc(deck.name)}${cardsUI.cram ? ' <span class="tag">practice: timings not changed</span>' : ''}</h1>
-    <p class="lead">${cardsUI.queue.length} left. Click the card or press Space to flip.</p>
-    <div class="card flash" data-act="flip"><div>${card.img && /^data:image\//.test(card.img) ? `<img class="card-img" src="${esc(card.img)}" alt="">` : ''}${cardsUI.flipped
+    <div class="study-top"><span class="bar"><span class="good" style="width:${(cardsUI.history.length / (cardsUI.history.length + cardsUI.queue.length)) * 100}%"></span></span><span class="muted">${cardsUI.queue.length} left</span></div>
+    <div class="card flash ${cardsUI.flipped ? 'flipped' : ''}" data-act="flip"><span class="side">${cardsUI.flipped ? 'Answer' : 'Question'}</span><div>${card.img && /^data:image\//.test(card.img) ? `<img class="card-img" src="${esc(card.img)}" alt="">` : ''}${cardsUI.flipped
       ? `<div class="muted">${esc(q)}</div><div class="back" style="margin-top:12px">${esc(a)}</div>
          ${state.settings.cardType ? typedResult(typed, shownPct, ai, tip) : ''}`
       : `<div>${esc(q)}</div>`}</div></div>
     ${tricky}${typeBox}
     ${listen.on ? `<div class="card good-box row"><b class="grow">🎧 Listening, hands-free. Each card is read, then its answer.</b>
-      <button class="btn" data-act="listen-stop">Stop listening</button></div>` : `<div class="row">${cardsUI.flipped
+      <button class="btn" data-act="listen-stop">Stop listening</button></div>` : `<div class="grades">${cardsUI.flipped
       ? `<button class="btn bad" data-act="grade" data-g="again">1 · Didn't know <small>(${cardsUI.cram ? `after ${state.timing.againAfter ?? 3} cards` : when(card, 'again')})</small></button>
          <button class="btn ghost" data-act="grade" data-g="hard">2 · Hard <small>(${cardsUI.cram ? (state.timing.hardAfter && !cardsUI.hardSeen?.has(card.id) ? `after ${state.timing.hardAfter} cards` : 'next') : when(card, 'hard')})</small></button>
          <button class="btn good" data-act="grade" data-g="good">3 · Knew it <small>(${cardsUI.cram ? 'next' : when(card, 'good')})</small></button>`
-      : '<button class="btn" data-act="flip">Show answer</button>'}
-      <button class="btn ghost small" data-act="say-card">🔊 Read aloud</button>${undo}
+      : '<button class="btn big" data-act="flip" title="Or press Space">Show answer</button>'}
+      </div><div class="row"><button class="btn ghost small" data-act="say-card">🔊 Read aloud</button>${undo}
       <button class="btn ghost small" data-act="card-type" aria-pressed="${!!state.settings.cardType}">⌨️ Type answers: ${state.settings.cardType ? 'on' : 'off'}</button>
       <div class="grow"></div><button class="btn ghost small" data-act="study-exit">Stop</button></div>`}`;
 }
@@ -1122,9 +1137,9 @@ const qList = src => ({ practice: practiceUI.data?.questions, mock: mockUI.writt
 const SOURCE = { bank: 'Question bank', ai: 'AI-written (saved to your bank)', mine: 'Added by you' };
 function renderQuestions(qs, src) {
   if (!qs.length) return '<p class="muted">No questions found. Try another topic, or allow longer questions.</p>';
-  return qs.map((q, i) => `<div class="card" data-src="${src}" data-i="${i}">
-    <div class="row"><h3 class="grow" style="margin:0">Question ${i + 1} <span class="muted" style="font-weight:normal">· ${esc(q.topic)}</span></h3>
-      <span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span><span class="tag">${esc(SOURCE[q.source] || '')}</span>${speakBtn}</div>
+  return qs.map((q, i) => `<div class="card q-card" data-src="${src}" data-i="${i}">
+    <div class="row q-head"><h3 class="grow" style="margin:0"><span class="q-no">Question ${i + 1}</span> <span class="muted" style="font-weight:normal">· ${esc(q.topic)}</span></h3>
+      <span class="tag marks">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span><span class="tag">${esc(SOURCE[q.source] || '')}</span>${speakBtn}</div>
     ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${figureBox(q)}
     <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>${cmdTip(q.question)}
     <div class="row"><button class="btn small" data-act="q-mark">✍️ Answer &amp; get AI-marked</button>
@@ -1158,7 +1173,7 @@ function renderMark(r, bands) {
   const pct = r.max ? Math.round((r.awarded / r.max) * 100) : 0;
   const lv = Math.max(0, Math.min(bands.length, Math.round(Number(r.level) || 0)));
   return `<div class="card ${pct >= 70 ? 'good-box' : pct < 40 ? 'bad-box' : 'warn-box'}">
-      <div class="row"><div class="score">${esc(r.awarded)} / ${esc(r.max)}</div>
+      <div class="row"><div class="score">${ring(pct, `${pct}%`, pct >= 70 ? 'good' : pct < 40 ? 'bad' : 'warn')}<span>${esc(r.awarded)} / ${esc(r.max)}</span></div>
       <div class="grow">${r.type === 'levels' ? `<span class="tag">Level ${lv} of ${bands.length}${lv ? ` (${esc(r.within || 'low')} of ${bands[lv - 1][0]}-${bands[lv - 1][1]})` : ''}</span>` : ''}
       <span class="tag">${r.mark_scheme_used === 'official' ? 'Marked with your mark scheme' : 'Estimated: no mark scheme given'}</span>
       <span class="tag">Confidence: ${esc(r.confidence)}</span></div>${speakBtn}</div>
@@ -1370,6 +1385,7 @@ function mcqTestView() {
   };
   const last = m.i === m.qs.length - 1;
   return `<h1>Multiple choice <span class="muted" style="font-size:.6em">Question ${m.i + 1} of ${m.qs.length}</span></h1>
+    <span class="bar mcq-bar"><span class="good" style="width:${((m.i + (shown ? 1 : 0)) / m.qs.length) * 100}%"></span></span>
     ${learn ? '' : `<div class="card row"><span class="grow">⏱️ Time left: <b id="mcq-clock">${mcqClock()}</b></span><span class="muted">${m.picks.filter(x => x != null).length} of ${m.qs.length} answered</span></div>`}
     <div class="card stack">${q.topic ? `<span class="tag">${esc(q.topic)}</span>` : ''}
       ${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${figureBox(q)}
@@ -1393,7 +1409,7 @@ setInterval(() => {
 function mcqDoneView() {
   const m = mcqUI, right = m.qs.filter((q, i) => m.picks[i] === q.answer).length, pct = Math.round((right / m.qs.length) * 100);
   return `<h1>Multiple choice: results</h1>
-    <div class="card"><h2 style="margin:0">${right} / ${m.qs.length} ${pctTag(pct)} ${gradeTag(pct, m.ctx.level)}</h2>
+    <div class="card"><h2 class="score" style="margin:0">${ring(pct, `${pct}%`, pct >= 70 ? 'good' : pct < 40 ? 'bad' : 'warn')}<span>${right} / ${m.qs.length}</span> ${gradeTag(pct, m.ctx.level)}</h2>
       <p>${pct >= 80 ? 'Excellent work.' : pct >= 50 ? 'Good effort. Look at the ones you got wrong below.' : 'Keep going: read the explanations below, then try again.'}</p>
       <div class="row"><button class="btn" data-act="mcq-new">New test</button>
         <button class="btn ghost" data-act="mcq-again">Try these again</button>
@@ -2339,7 +2355,7 @@ view.addEventListener('submit', async e => {
     let qs = Logic.spread(inBank.filter(q => !had.has(q.id) && Logic.suits(q, d.difficulty)), d.topic, want);
     if (qs.length < want) {
       let failed = null;
-      $('#practice-out').innerHTML = `<div class="card"><span class="spinner"></span>${qs.length ? `Found ${qs.length} in the bank. Writing ${want - qs.length} more…` : 'Writing questions…'}</div>`;
+      $('#practice-out').innerHTML = `<div class="card skeleton"><span class="spinner"></span>${qs.length ? `Found ${qs.length} in the bank. Writing ${want - qs.length} more…` : 'Writing questions…'}</div>`;
       try {
         const need = want - qs.length;
         qs = [...qs, ...Logic.bestOf(await writeQuestions(d, need, max, d.difficulty, btn, qs), d.topic, need, d.difficulty, qs)]; // any extra ones stay in the bank

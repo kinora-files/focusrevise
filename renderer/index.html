@@ -6,12 +6,13 @@
   <title>FocusRevise</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="look.css">
 </head>
 <body>
   <button id="nav-toggle" class="nav-toggle" aria-label="Show or hide the menu" aria-expanded="true" title="Show or hide the menu">☰</button>
   <nav class="sidebar" aria-label="Main">
     <div class="side-top"><div class="brand">FocusRevise</div>
-    <input id="search" type="search" placeholder="🔍 Search" aria-label="Search"></div>
+    <div class="search-box"><i class="ic ic-search" aria-hidden="true"></i><input id="search" type="search" placeholder="Search" aria-label="Search"><button id="pal-btn" class="key" title="Go to any page, deck or topic (Ctrl+K)" aria-label="Go to any page, deck or topic">Ctrl K</button></div></div>
     <button class="nav" data-view="home">🏠 <span>Home</span></button>
     <button class="nav" data-view="planner">✅ <span>Planner</span></button>
     <button class="nav" data-view="focus">⏱️ <span>Focus timer</span></button>
@@ -83,6 +84,7 @@
   <script src="paper.js"></script>
   <script src="safety.js"></script>
   <script src="ui.js"></script>
+  <script src="look.js"></script>
   <script src="start.js"></script>
 </body>
 </html>

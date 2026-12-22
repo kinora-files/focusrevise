@@ -317,6 +317,11 @@ const L2 = require('../renderer/logic2.js');
   assert.strictEqual(ctx.out.decks[0].name, 'Bio');
   assert.strictEqual(ctx.out.notes.length, 1);
   assert.strictEqual(ctx.out.settings.size, 22);
-  assert.strictEqual(ctx.out.settings.font, 'Verdana, Tahoma, sans-serif'); // defaults still fill the gaps
+  assert(/Segoe UI/.test(ctx.out.settings.font)); // defaults still fill the gaps
+  // v1.25: the old standard font changes once. A font the student chose, or Verdana picked again later, stays.
+  const fontAfter = s => { const c = { ...ctx, localStorage: { getItem: () => JSON.stringify({ settings: s }), setItem() {} } }; vm.runInNewContext(`${boot}; this.out = state;`, c); return c.out.settings.font; };
+  assert(/Segoe UI/.test(fontAfter({ font: 'Verdana, Tahoma, sans-serif' })));
+  assert.strictEqual(fontAfter({ font: 'Verdana, Tahoma, sans-serif', look25: true }), 'Verdana, Tahoma, sans-serif');
+  assert.strictEqual(fontAfter({ font: 'OpenDyslexic, Verdana, sans-serif' }), 'OpenDyslexic, Verdana, sans-serif');
 }
 console.log('startup load test passed');

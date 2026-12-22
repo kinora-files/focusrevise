@@ -584,7 +584,7 @@ const THEMES = { lavender: 'Lavender', sunset: 'Sunset', mint: 'Mint', night: 'N
 function tintOptions(sel) {
   const base = [['cream', 'Cream'], ['blue', 'Soft blue'], ['green', 'Soft green'], ['peach', 'Peach'], ['grey', 'Grey'], ['dark', 'Dark']];
   const all = earned();
-  return opts(base, sel) + all.filter(b => b.theme).map(b => `<option value="${b.theme}" ${b.got ? '' : 'disabled'} ${b.theme === sel ? 'selected' : ''}>${esc(THEMES[b.theme])}${b.got ? ' ✨' : ` (🔒 ${esc(b.need.toLowerCase())})`}</option>`).join('');
+  return opts(base, sel) + all.filter(b => b.theme).map(b => `<option value="${b.theme}" ${b.got ? '' : 'disabled'} ${b.theme === sel ? 'selected' : ''}>${esc(THEMES[b.theme])}${b.got ? '' : ` (${esc(b.need.toLowerCase())})`}</option>`).join('');
 }
 hooks.render.push(() => {
   const fresh = Logic.badges(badgeStats()).filter(b => b.got && !state.badges.includes(b.id));
@@ -673,6 +673,19 @@ actions.dictate = el => { const t = $(el.dataset.target); if (t) t.focus(); dict
 hooks.key.push(e => { if (e.key === 'Escape' && mic.rec) { mic.rec.stop(); return true; } return false; });
 
 // ---------- Weekly summary and the report for a parent or teacher ----------
+// The last 12 weeks, one square a day: darker = more done.
+function heatCard() {
+  const today = new Date(), back = (today.getDay() + 6) % 7 + 77, cells = [];
+  for (let i = back; i >= 0; i--) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    const k = d.toLocaleDateString('en-CA'), n = (state.activity[k] || 0) + (state.focusLog[k] || 0) * 3;
+    cells.push([d, n, n ? Math.min(4, Math.ceil(n / 5)) : 0]);
+  }
+  const days = cells.filter(c => c[1]).length; if (!days) return '';
+  return `<div class="card"><h2 style="margin-top:0">Last 12 weeks</h2><div class="heat" role="img" aria-label="${days} days revised in the last 12 weeks">${cells.map(([d, n, l]) =>
+    `<span class="h${l}" title="${esc(d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}: ${n ? 'revised' : 'rest day'}"></span>`).join('')}</div>
+    <p class="muted" style="margin:10px 0 0">${days} ${days === 1 ? 'day' : 'days'} revised. Darker squares are days you did more.</p></div>`;
+}
 function weekCard() {
   const w = Logic.weekSummary({ focusLog: state.focusLog, activity: state.activity, results: state.results, exams: state.exams, red: redTopics() }, todayStr());
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">📅 Your last 7 days</h2>${speakBtn}</div>

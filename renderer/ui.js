@@ -27,7 +27,7 @@
     });
     const bar = document.createElement('div');
     bar.className = 'set-bar';
-    bar.innerHTML = `<input id="set-find" type="search" placeholder="🔍 Find a setting, e.g. font, reminder, backup" aria-label="Find a setting" autocomplete="off">
+    bar.innerHTML = `<input id="set-find" type="search" placeholder="Find a setting, e.g. font, reminder, backup" aria-label="Find a setting" autocomplete="off">
       <div class="set-chips">${cards.map(c => `<button type="button" data-jump="${c.id}">${title(c).textContent.trim()}</button>`).join('')}</div>`;
     cards[0].before(bar);
     const box = bar.querySelector('#set-find');

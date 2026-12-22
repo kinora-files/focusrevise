@@ -158,6 +158,13 @@
       '📷 New button: Mark my paper from photos. Do your test paper on paper, then add photos of your answers. Scores are saved by chapter.',
       '✔ Fairer maths marking: rounding costs one mark at most.',
     ],
+    '1.25.0': [
+      '✨ A new, calmer look on every page, with line icons and clearer buttons. All 10 background colours are redone.',
+      '📈 Home shows today at a glance: focus, days in a row, cards due and your next exam. My progress has a 12-week chart.',
+      '⏱️ The focus timer has a full screen mode. On a PC, press Ctrl + K to jump to any page.',
+      '📱 On a phone, a bar at the bottom opens Home, Cards, Practice and Focus.',
+      '⚙️ The standard font has changed. Liked the old one? Pick Verdana in Settings, under Reading comfort.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

@@ -86,9 +86,20 @@
   click('.today [data-act-change=plan-tick]'); ok('ticked', state.day.items[0].done);
   ok('one main action', document.querySelectorAll('#view .btn.big').length - document.querySelectorAll('#view details:not([open]) .btn.big').length === 1);
 
+  // ---------- The 1.25 look: bottom bar, Ctrl+K box, lists shown as buttons, full-screen timer, icons ----------
+  document.querySelector('.tabbar [data-tab=cards]').click(); ok('bottom bar opens a page', current === 'cards' && document.querySelector('.tabbar [aria-current]').dataset.tab === 'cards');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+  { const box = document.querySelector('#palette input'); ok('Ctrl+K opens', box);
+    if (box) { box.value = 'planner'; box.dispatchEvent(new Event('input')); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); ok('Ctrl+K goes to the page', current === 'planner' && !document.querySelector('#palette')); } }
+  go('practice'); { const sel = view.querySelector('select[name=difficulty]'); sel.parentElement.querySelector('[data-v=harder]').click(); ok('difficulty buttons set the list', sel.value === 'harder' && sel.parentElement.querySelector('.on').dataset.v === 'harder'); }
+  go('focus'); { const sel = view.querySelector('select[name=work]'); sel.parentElement.querySelector('[data-v="25"]').click(); ok('timer length buttons save', Number(state.settings.work) === 25); view.querySelector('select[name=work]').parentElement.querySelector('[data-v="15"]').click(); }
+  actions.zen(); ok('full screen hides the menu', getComputedStyle(document.querySelector('.tabbar')).display === 'none'); go('home'); ok('leaving the page ends full screen', !document.body.classList.contains('zen'));
+  toast('✅ Saved'); await new Promise(r => setTimeout(r, 30)); { const t = document.querySelector('#toast'); ok('icon in a message, words kept', t.querySelector('.ic-circlecheck') && t.textContent === '✅ Saved'); }
+  { const n = document.createElement('div'); n.contentEditable = 'true'; n.textContent = 'my 🔥 note'; view.append(n); await new Promise(r => setTimeout(r, 30)); ok("a student's own emoji stay", !n.querySelector('.ic')); n.remove(); }
+
   // ---------- Easy to read: every colour theme, and the biggest text ----------
   const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  const rgb = s => (s.match(/[\d.]+/g) || [0, 0, 0, 0]).map(Number);
+  const rgb = s => { const n = (s.match(/[\d.]+(?:e-?\d+)?/g) || [0, 0, 0, 0]).map(Number); return s.startsWith('color(') ? n.map((v, i) => (i < 3 ? v * 255 : v)) : n; }; // color-mix() gives "color(srgb 0.9 0.9 0.8)"
   const over = (a, b) => { const t = a[3] ?? 1; return [0, 1, 2].map(i => a[i] * t + b[i] * (1 - t)); };
   const back = e => { const layers = []; for (let x = e; x; x = x.parentElement) { const s = getComputedStyle(x); if (s.backgroundImage !== 'none') return null; const c = rgb(s.backgroundColor); if ((c[3] ?? 1) > 0) layers.push(c); if ((c[3] ?? 1) === 1) break; } return layers.reverse().reduce((b, c) => over(c, b), [255, 255, 255]); };
   document.body.classList.add('reduce-motion');
@@ -100,8 +111,8 @@
       go(v);
       for (const e of document.querySelectorAll('#view *, .side *, nav *')) {
         if (e.closest('.katex, svg, [disabled], [hidden]') || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || !e.getClientRects().length) continue;
-        const s = getComputedStyle(e), b = back(e); if (!b || Number(s.opacity) < 1) continue;
-        const a = lum(over(rgb(s.color), b)), c = lum(b), ratio = (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05), size = parseFloat(s.fontSize), big = size >= 24 || (size >= 18.6 && Number(s.fontWeight) >= 700);
+        const pic = e.classList.contains('ic'), s = getComputedStyle(e), b = back(pic ? e.parentElement : e); if (!b || Number(s.opacity) < 1) continue;
+        const a = lum(over(rgb(s.color), b)), c = lum(b), ratio = (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05), size = parseFloat(s.fontSize), big = pic || size >= 24 || (size >= 18.6 && Number(s.fontWeight) >= 700);
         if (ratio < (big ? 3 : 4.5)) { const k = `${tint}: ${e.tagName.toLowerCase()}.${e.className} ${s.color} on ${b.map(Math.round)} = ${ratio.toFixed(2)}`; if (!seen.has(k)) { seen.add(k); if (seen.size <= 25) out.push(`hard to read, ${v}, ${k}`); } }
       }
     }

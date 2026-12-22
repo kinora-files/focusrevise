@@ -97,7 +97,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 640,
     title: 'FocusRevise',
-    backgroundColor: '#FBF5E6',
+    backgroundColor: '#F6F3EC',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
