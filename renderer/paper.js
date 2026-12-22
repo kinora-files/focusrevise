@@ -116,7 +116,7 @@
     keep();
     const r = run(), i = P.i, q = r.qs[i], imgs = P.img[q.n] || [], typed = (q.answer || '').trim();
     if (!typed && !imgs.length) { toast('Write your answer, or add a photo of it.'); return; }
-    const bands = q.type === 'levels' ? Logic.schemeBands(q.scheme, q.marks) || Logic.defaultBands(q.marks) : [];
+    const bands = q.type === 'levels' ? Logic.schemeBands(q.scheme, q.marks) || Logic.defaultBands(q.marks, r) : [];
     const msgs = Logic.PROMPTS.mark({ subject: r.subject, level: r.level, board: r.board, question: q.question, marks: q.marks, type: q.type, bands, markScheme: q.scheme.join('\n'), caseStudy: q.case, hasAnswerImages: imgs.length > 0, answer: typed || '(see the photos)' });
     if (imgs.length) msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...photos(imgs, "Photo of the student's handwritten answer:")];
     const here = () => current === 'paper' && P.run === r.id && P.i === i;

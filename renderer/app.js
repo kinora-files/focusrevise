@@ -1,4 +1,4 @@
-/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ, MathsBook */
+/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ, MathsBook, SubjectBook */
 'use strict';
 
 // ---------- State (saved in a file on this PC; older versions used localStorage) ----------
@@ -646,7 +646,7 @@ const views = {
       <form id="practice-form" class="card stack">${ctxFields()}
         <div><label>Topic</label><input name="topic" required placeholder="e.g. Rates of reaction" value="${esc(practiceUI.topic || '')}"></div>
         <div class="row"><label>Questions <select name="count">${opts([2, 3, 4, 5, 8, 12].map(n => [n, n]), Number(practiceUI.count) || 3)}</select></label>
-        <label>Marks per question <select name="maxMarks">${opts([[3, '1-3 (short)'], [6, 'Up to 6'], [9, 'Up to 9'], [20, 'Include long ones (10+)']], Number(practiceUI.maxMarks) || 9)}</select></label>
+        <label>Marks per question <select name="maxMarks">${opts([[3, '1-3 (short)'], [6, 'Up to 6'], [9, 'Up to 9'], [25, 'Include long ones (10+)']], Number(practiceUI.maxMarks) || 9)}</select></label>
         <label>Difficulty <select name="difficulty">${opts([['easier', 'Easier'], ['mixed', 'Mixed, like a real paper'], ['harder', 'Harder (top grades)']], practiceUI.difficulty || 'mixed')}</select></label></div>
         <label><input type="checkbox" name="useBank" ${practiceUI.useBank === false ? '' : 'checked'}> Use the question bank first (works offline, no AI needed)</label>
         <button class="btn" type="submit">Get questions</button>
@@ -837,16 +837,17 @@ const markerUI = { topic: '', question: '', marks: '', qtype: 'auto', bands: '',
 // Which marking type and level bands apply, from the form (or what the student chose).
 function markSetup(d = markerUI) {
   const type = d.qtype === 'auto' ? Logic.markType(d.question, d.marks, state.settings.subject) : d.qtype;
-  const bands = Logic.parseBands(d.bands, d.marks) || Logic.defaultBands(d.marks);
+  const bands = Logic.parseBands(d.bands, d.marks) || Logic.defaultBands(d.marks, { ...state.settings, ...(d.board ? d : {}) });
   return { type, bands };
 }
+const bandNames = (bands, w = '') => bands.map((b, i) => `${b[2] ? `Evaluation ${i - bands.filter(x => !x[2]).length + 1}` : `Level ${i + 1}`} = ${b[0]}-${b[1]}${w}`);
 function markTypeBox() {
   const d = markerUI, { type, bands } = markSetup();
   const name = { points: 'Point-marked', calc: 'Calculation (method + answer)', levels: 'Levels of response' }[type];
   return `${cmdTip(d.question)}<p class="muted" style="margin:0">${d.qtype === 'auto' ? 'Marking as: ' : ''}<b>${name}</b>${d.qtype === 'auto' ? ' (change it above if this is wrong)' : ''}</p>
     ${type === 'levels' && Number(d.marks) > 0 ? `<label style="margin-top:8px">Level bands (edit to match your mark scheme)</label>
       <input name="bands" placeholder="${esc(Logic.bandsText(bands))}" value="${esc(d.bands)}">
-      <p class="muted">Using: ${bands.map((b, i) => `Level ${i + 1} = ${b[0]}-${b[1]}`).join(' · ')}. The AI picks the level; the app works out the mark, so the same level always gets the same mark.</p>` : ''}`;
+      <p class="muted">Using: ${bandNames(bands).join(' · ')}. ${bands.some(b => b[2]) ? 'Evaluation has its own marks here, as in the real paper. ' : ''}The AI picks the level; the app works out the mark, so the same level always gets the same mark.</p>` : ''}`;
 }
 // What the command word wants, e.g. "Explain: say WHY or HOW".
 function cmdTip(question) {
@@ -1078,7 +1079,7 @@ function renderBulk(rows, live) {
 // Cached: marking the very same answer again gives the same mark and uses no AI go.
 // answer: shown back with the words that earned marks highlighted. job/btn: see askAI.
 async function markAnswer(msgs, marks, type, bands, { btn, job, answer = '' } = {}) {
-  const check = r => (type === 'levels' ? r?.level != null && Number.isFinite(Number(r.level)) : Array.isArray(r?.points));
+  const check = r => (type === 'levels' ? r?.level != null && Number.isFinite(Number(r.level)) && (!bands.some(b => b[2]) || (r.ev_level != null && Number.isFinite(Number(r.ev_level)))) : Array.isArray(r?.points));
   const r = await askAI(msgs, { btn, job, cache: true, check });
   if (!check(r)) throw new Error("The AI's reply had no mark in it. Try again.");
   return { ...Logic.cleanMark({ ...r, type }, marks, bands), answer };
@@ -1134,7 +1135,7 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Questions (practice + bank) ----------
-const allBank = () => [...BANK.map(Logic.fromBank), ...MathsBook.questions(), ...state.bank];
+const allBank = () => [...BANK.map(Logic.fromBank), ...MathsBook.questions(), ...SubjectBook.questions(state.settings.board), ...state.bank];
 const qList = src => ({ practice: practiceUI.data?.questions, mock: mockUI.written, warm: warmUI.short }[src] ?? bankUI.list) || [];
 const SOURCE = { bank: 'Question bank', ai: 'AI-written (saved to your bank)', mine: 'Added by you' };
 function renderQuestions(qs, src) {
@@ -1155,10 +1156,12 @@ const scored = new WeakSet(); // questions already counted in My progress
 // Self-marking with the mark scheme: tick points, or pick the level. Works offline.
 function selfMarkBox(q) {
   if (q.type === 'levels') {
-    const bands = Logic.schemeBands(q.mark_scheme, q.marks) || Logic.defaultBands(q.marks);
+    const all = Logic.schemeBands(q.mark_scheme, q.marks) || Logic.defaultBands(q.marks, { ...state.settings, ...q }), bands = all.filter(b => !b[2]), ev = all.filter(b => b[2]);
+    const where = name => `<label>Where in the level? <select name="${name}">${opts([['low', 'Bottom'], ['mid', 'Middle'], ['high', 'Top']], 'low')}</select></label>`;
     return `<div class="card step stack"><b>Read the level descriptors in the mark scheme, then be honest: which level fits your answer best?</b>
       <div class="row"><label>Level <select name="lv">${opts([[0, 'No creditworthy content'], ...bands.map((b, i) => [i + 1, `Level ${i + 1} (${b[0]}-${b[1]} marks)`])], 1)}</select></label>
-      <label>Where in the level? <select name="within">${opts([['low', 'Bottom'], ['mid', 'Middle'], ['high', 'Top']], 'low')}</select></label>
+      ${where('within')}
+      ${ev.length ? `<label>Evaluation level <select name="elv">${opts([[0, 'No evaluation'], ...ev.map((b, i) => [i + 1, `Evaluation level ${i + 1} (${b[0]}-${b[1]} marks)`])], 0)}</select></label>${where('ewithin')}` : ''}
       <button class="btn small" data-act="q-self-done">Save my mark</button></div>
       <p class="muted">Not sure between two levels? Pick the lower one, like a real examiner.</p></div>`;
   }
@@ -1173,15 +1176,16 @@ function renderMark(r, bands) {
   const bits = Logic.markedWords(str(r.answer), quotes), lit = bits.filter(b => b.hit).length;
   const WHY = { knowledge: '📖 Learn this', technique: '✏️ Exam technique', misread: '👀 Misread the question' };
   const pct = r.max ? Math.round((r.awarded / r.max) * 100) : 0;
-  const lv = Math.max(0, Math.min(bands.length, Math.round(Number(r.level) || 0)));
+  const levelTag = (name, l, level, within) => { const n = Math.max(0, Math.min(l.length, Math.round(Number(level) || 0))); return `<span class="tag">${name} ${n} of ${l.length}${n ? ` (${esc(within || 'low')} of ${l[n - 1][0]}-${l[n - 1][1]})` : ''}</span>`; };
+  const ev = bands.filter(b => b[2]);
   return `<div class="card ${pct >= 70 ? 'good-box' : pct < 40 ? 'bad-box' : 'warn-box'}">
       <div class="row"><div class="score">${ring(pct, `${pct}%`, pct >= 70 ? 'good' : pct < 40 ? 'bad' : 'warn')}<span>${esc(r.awarded)} / ${esc(r.max)}</span></div>
-      <div class="grow">${r.type === 'levels' ? `<span class="tag">Level ${lv} of ${bands.length}${lv ? ` (${esc(r.within || 'low')} of ${bands[lv - 1][0]}-${bands[lv - 1][1]})` : ''}</span>` : ''}
+      <div class="grow">${r.type === 'levels' ? levelTag(ev.length ? 'Analysis: level' : 'Level', bands.filter(b => !b[2]), r.level, r.within) + (ev.length ? ' ' + levelTag('Evaluation: level', ev, r.ev_level, r.ev_within) : '') : ''}
       <span class="tag">${r.mark_scheme_used === 'official' ? 'Marked with your mark scheme' : 'Estimated: no mark scheme given'}</span>
       <span class="tag">Confidence: ${esc(r.confidence)}</span></div>${speakBtn}</div>
       <p style="margin-top:8px">${esc(r.examiner_comment)}</p></div>
     ${r.type === 'levels'
-      ? `<div class="card"><h3 style="margin-top:0">Why this level</h3><p>${esc(r.level_reasoning)}</p>
+      ? `<div class="card"><h3 style="margin-top:0">Why this level</h3><p>${esc(r.level_reasoning)}</p>${r.ev_reasoning ? `<p><b>Evaluation:</b> ${esc(r.ev_reasoning)}</p>` : ''}
           ${(r.level_evidence || []).length ? `<h4>Where you earned it</h4>${r.level_evidence.map(x => `<div class="task"><span>✅ "${esc(str(x.quote) || x.quote)}"<br><span class="muted">${esc(x.why)}</span></span></div>`).join('')}` : ''}
           ${(r.ao_comments || []).map(a => `<p><b>${esc(a.ao)}</b>${a.comment ? `: ${esc(a.comment)}` : ''}${a.well ? `<br>✅ ${esc(a.well)}` : ''}${a.fix ? `<br>🔧 ${esc(a.fix)}` : ''}</p>`).join('')}
           ${r.to_next_level ? `<p><b>To reach the next level:</b> ${esc(r.to_next_level)}</p>` : ''}</div>`
@@ -1316,8 +1320,10 @@ function aiPractice(list, d, max) {
     id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), topics: (Array.isArray(q.topics) ? q.topics : []).map(str).filter(Boolean).slice(0, 5), marks: Math.max(1, Math.min(Math.round(Number(q.marks)), max)),
     type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
     question: Logic.fixBreaks(str(q.question)), case_study: Logic.fixBreaks(str(q.case_study)), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
-    answer_graph: q.answer_graph && typeof q.answer_graph === 'object' ? q.answer_graph : null, mark_scheme: lines(q.mark_scheme).map(Logic.fixBreaks),
-    model_answer: Logic.fixBreaks(str(q.model_answer)), source: 'ai', checked: !!q.checked, stars: Number(q.stars) || 0, chapters: (Array.isArray(q.chapters) ? q.chapters : []).map(str).filter(Boolean).slice(0, 4) })).filter(q => Logic.topicMatch(q, parts));
+    answer_graph: q.answer_graph && typeof q.answer_graph === 'object' && (d.subject !== 'Economics' || Graph.pointsFit(q.answer_graph)) ? q.answer_graph : null, mark_scheme: lines(q.mark_scheme).map(Logic.fixBreaks),
+    model_answer: Logic.fixBreaks(str(q.model_answer)), source: 'ai', checked: !!q.checked, stars: Number(q.stars) || 0, chapters: (Array.isArray(q.chapters) ? q.chapters : []).map(str).filter(Boolean).slice(0, 4) }))
+    .map(q => (Logic.isMaths(d.subject) ? q : Logic.boardLevels({ ...q, ...Object.fromEntries(['question', 'case_study', 'model_answer'].map(k => [k, Logic.plainNumbers(q[k])])), mark_scheme: q.mark_scheme.map(Logic.plainNumbers) }, d)))
+    .filter(q => Logic.topicMatch(q, parts));
   // Never the same question again: not from the bank, not from a past paper added here, not twice in one set.
   const had = [...allBank().filter(q => q.subject === d.subject).map(q => q.question), ...(state.paperRuns || []).flatMap(r => r.qs.map(q => q.question))];
   const fresh = made.filter(q => !had.some(h => Logic.tooClose(q.question, h)) && had.push(q.question));
@@ -1375,7 +1381,7 @@ function addCards(name, subject, cards) {
 const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
 // About a minute a question, plus the student's own extra time (more.js).
 const mcqEnd = (n, level) => Date.now() + Math.ceil(n * (level === 'gcse' ? 1 : 1.25) * (1 + (Number(state.settings.accessExtra) || 0) / 100)) * 60000;
-const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...MathsBook.mcqs(), ...state.mcqBank];
+const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...MathsBook.mcqs(), ...SubjectBook.mcqs(), ...state.mcqBank];
 const LETTERS = ['A', 'B', 'C', 'D'];
 function mcqTestView() {
   const m = mcqUI, q = m.qs[m.i], pick = m.picks[m.i], learn = m.mode === 'learn', shown = learn && pick != null;
@@ -1744,8 +1750,8 @@ const actions = {
     const max = Number(q.marks) || 0;
     let got;
     if (q.type === 'levels') {
-      const bands = Logic.schemeBands(q.mark_scheme, q.marks) || Logic.defaultBands(q.marks);
-      got = Logic.bandMark(bands, self.querySelector('[name=lv]').value, self.querySelector('[name=within]').value);
+      const bands = Logic.schemeBands(q.mark_scheme, q.marks) || Logic.defaultBands(q.marks, { ...state.settings, ...q }), val = n => self.querySelector(`[name=${n}]`)?.value;
+      got = Logic.bandMark(bands, val('lv'), val('within'), val('elv'), val('ewithin'));
     } else {
       const { points, cap } = Logic.schemePoints(q.mark_scheme);
       got = [...self.querySelectorAll('[name=pt]:checked')].reduce((n, c) => n + points[c.value].marks, 0);
@@ -1846,7 +1852,7 @@ const actions = {
       const markQ = async q => {
         if (!q.marks) return { ...q, error: 'The number of marks is missing. Add it to the question, e.g. [4 marks], then mark again.' };
         if (!q.answer && !(q.drawn && baImg.length)) return { ...q, awarded: 0, html: '<p>No answer found for this question, so it scores 0.</p>' };
-        const { type, bands } = markSetup({ qtype: 'auto', question: q.question, marks: q.marks });
+        const { type, bands } = markSetup({ qtype: 'auto', question: q.question, marks: q.marks, subject: d.subject, level: d.level, board: d.board });
         const m = Logic.PROMPTS.mark({ subject: d.subject, level: d.level, board: d.board, question: q.question, marks: q.marks, type, bands, markScheme: q.scheme, caseStudy: q.caseStudy,
           hasAnswerImages: q.drawn && baImg.length > 0, answer: q.answer });
         if (q.drawn && baImg.length) m[1].content = [{ type: 'text', text: m[1].content }, ...tagged(baImg, `Photo of the student's handwritten answers. Look only at question ${q.n}:`)];

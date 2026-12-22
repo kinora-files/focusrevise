@@ -55,20 +55,23 @@
     });
   });
   const chosen = inp => new Set(inp.value.split(/\s*[,;]\s*/).map(s => s.trim().toLowerCase()).filter(Boolean));
-  // "Graphs and transformations" would be split into two topics: drop the "and".
-  const clean = t => t.replace(/\s+and\s+/gi, ' ');
+  // A comma in a name would split it into two topics.
+  const clean = Logic.plainTopic;
   function drawBox(f) {
     const box = f.querySelector('.tp-box'), inp = f.querySelector('input[name=topic]');
-    const at = [f.querySelector('[name=subject]').value, f.querySelector('[name=level]')?.value || S.settings.level], book = isBook(...at), list = topicsFor(...at);
+    const at = [f.querySelector('[name=subject]').value, f.querySelector('[name=level]')?.value || S.settings.level], book = isBook(...at), list = topicsFor(...at), heads = at[1] === 'alevel' && window.TOPIC_LIST.groups(at[0]);
     const have = chosen(inp), filter = (box.dataset.q || '').toLowerCase();
     const item = (label, value) => `<label class="tp-item"><input type="checkbox" value="${esc(value)}" ${have.has(value.toLowerCase()) ? 'checked' : ''}> ${esc(label)}</label>`;
     const groups = l => [...new Set(Logic2.BOOK.map(b => b.group))].map(g => [g, Logic2.BOOK.filter(b => b.group === g && l.includes(b.label))]).filter(([, bs]) => bs.length)
       .map(([g, bs]) => `<h4 class="tp-h">${esc(g)}</h4><div class="tp-grid">${bs.map(b => item(`${b.c}. ${b.t}`, b.label)).join('')}</div>`).join('');
+    // Topics in course order under headings; anything else the app knows goes last.
+    const course = l => { const inIt = new Set(heads.flatMap(([, ts]) => ts)); return [...heads, ['More topics', l.filter(t => !inIt.has(t))]].map(([g, ts]) => [g, ts.filter(t => l.includes(t))]).filter(([, ts]) => ts.length)
+      .map(([g, ts]) => `<h4 class="tp-h">${esc(g)}</h4><div class="tp-grid">${ts.map(t => item(t, clean(t))).join('')}</div>`).join(''); };
     const shown = list.filter(t => !filter || t.toLowerCase().includes(filter));
     box.innerHTML = `<div class="row"><div class="grow"><input class="tp-q" placeholder="Filter the list…" value="${esc(box.dataset.q || '')}" aria-label="Filter topics"></div>
       <button type="button" class="btn ghost small tp-clear">Clear</button><button type="button" class="btn small tp-done">Done</button></div>
       <p class="muted" style="margin:6px 0">${book ? 'The chapters of the A-level Maths books. Questions stay inside the chapters you tick.' : `${list.length} topics.`} Type in the filter box to find one fast.</p>
-      ${shown.length ? book ? groups(shown) : `<div class="tp-grid">${shown.map(t => item(t, clean(t))).join('')}</div>` : '<p class="muted">No topics saved for this subject yet. Type one in the box, or add some on the Topic checklist page.</p>'}
+      ${shown.length ? book ? groups(shown) : heads ? course(shown) : `<div class="tp-grid">${shown.map(t => item(t, clean(t))).join('')}</div>` : '<p class="muted">No topics saved for this subject yet. Type one in the box, or add some on the Topic checklist page.</p>'}
       <p class="muted" style="margin:6px 0 0">Tick as many as you like: they go into the topic box, separated by commas.</p>`;
   }
   view.addEventListener('click', e => {

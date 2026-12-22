@@ -123,13 +123,23 @@
   const SPLIT = /,|;|\/|&|\+|\band\b|\bvs\.?\b|\bversus\b/i;
   const CHAPTER = / Year \d Ch \d/;
   // A chapter of the maths book ("Pure Year 1 Ch 3: Equations and inequalities") stays whole.
-  const topicList = topic => String(topic || '').split(/[,;]/).flatMap(t => (CHAPTER.test(t) ? [t] : t.split(SPLIT))).map(t => t.trim()).filter(Boolean);
+  // So does a topic picked from the app's own list ("Merit and demerit goods", "Supply and demand").
+  let listed; // kept once the list has loaded
+  const isListed = t => {
+    if (!listed?.size) listed = new Set(Object.values(topicNames()).flatMap(l => Object.values(l).flat()).map(x => plainTopic(x).toLowerCase()));
+    return listed.has(t.trim().toLowerCase());
+  };
+  const topicNames = () => (typeof module !== 'undefined' && module.exports ? require('./topiclist.js') : root.TOPIC_LIST) || {};
+  // Commas separate topics in the topic box, so a name can't hold one.
+  const plainTopic = t => String(t).replace(/\s*[,;]\s*/g, ' ');
+  const topicList = topic => String(topic || '').split(/[,;]/).flatMap(t => (CHAPTER.test(t) || isListed(t) ? [t] : t.split(SPLIT))).map(t => t.trim()).filter(Boolean);
   // What exam questions on each picked chapter look like (mathsbook.js). Batches are for one chapter, so this stays short.
   const mathsBook = () => (typeof module !== 'undefined' && module.exports ? require('./mathsbook.js') : root.MathsBook);
-  const chapterNotes = list => list.slice(0, 6).map(t => { const n = mathsBook()?.note(t); return n ? `\nIn "${t}" exam questions use: ${n}` : ''; }).join('');
+  const subjectBook = () => (typeof module !== 'undefined' && module.exports ? require('./subjectbook.js') : root.SubjectBook);
+  const chapterNotes = list => list.slice(0, 6).map(t => { const n = mathsBook()?.note(t) || subjectBook()?.note(t); return n ? `\nIn "${t}" exam questions use: ${n}` : ''; }).join('');
   const topicRule = topic => {
     const t = topicList(topic);
-    return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.${t.some(x => CHAPTER.test(x)) ? ' These are chapters of the textbook, and the student has not picked the others: no part may test a method from another chapter, even where the style notes above say to join chapters. Routine steps such as solving or simplifying are fine and do not count as a chapter. "chapters" may only name the ones given here; if a question would need another chapter, write a different question.' + chapterNotes(t) : ''}` : '';
+    return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.${t.some(x => CHAPTER.test(x)) ? ' These are chapters of the textbook, and the student has not picked the others: no part may test a method from another chapter, even where the style notes above say to join chapters. Routine steps such as solving or simplifying are fine and do not count as a chapter. "chapters" may only name the ones given here; if a question would need another chapter, write a different question.' : ''}${chapterNotes(t)}` : '';
   };
   // The writer sometimes labels a question with the picked chapter when it needs another one: the checker looks too.
   const bookOnly = topic => {
@@ -210,6 +220,9 @@
     });
     end(); return out;
   }
+  // Essay subjects: a plain number wrapped in maths, "\\(50000\\)", is shown as normal text with commas.
+  const plainNumbers = t => String(t || '').replace(/\\\(\s*([£$€]?)(-?\d+)(\.\d+)?\s*(?:\\?(%))?\s*\\\)/g, (m, c, n, d = '', p = '') => c + (Math.abs(n) >= 10000 ? n.replace(/\B(?=(\d{3})+$)/g, ',') : n) + d + p)
+    .split(/(\\\([\s\S]*?\\\))/).map((x, i) => (i % 2 ? x : x.replace(/\\([%£$])/g, '$1'))).join('');
   const fixBreaks = t => {
     let s = String(t || '').replace(/(\\\(\s*)?(?<!\\sqrt)\[(\d+)(?: marks?)?\](?:\s*\\\))?/gi, (m, o, n) => (!o === !/\\\)$/.test(m) ? `[${n}]` : m));
     if (/\\\\\(/.test(s)) s = s.replace(/\\\\/g, '\\');
@@ -344,7 +357,7 @@ Difficulty: ${DIFFICULTY[difficulty] || DIFFICULTY.mixed}
 For "levels" questions, the mark scheme lists the level descriptors (e.g. "Level 2 (3-4 marks): ...") and then indicative content.
 If the question needs a short case study or data, put it in "case_study" (max 120 words), else "".
 ${ORIGINAL}
-${isMaths(subject) ? MATHS + '\n' + (level === 'alevel' ? MATHS_ALEVEL + '\n' : '') : ''}${STARS}
+${isMaths(subject) ? MATHS + '\n' + (level === 'alevel' ? MATHS_ALEVEL + '\n' : '') : tariffRule(subject, level, board, maxMarks) + NUMBERS + '\n' + (subject === 'Economics' ? DIAGRAMS + '\n' : '')}${STARS}
 ${chapterRule(subject, level)}
 ${topicRule(topic)} ${focusRule(isMaths(subject) && focus ? FOCUS_MATHS[FOCUS.practice.indexOf(focus)] || focus : focus)}
 ${GRAPH}
@@ -377,7 +390,7 @@ These are NOT flashcard or simple recall questions. Each question must make the 
 Exactly 4 options and exactly one correct answer. The 3 wrong options must be plausible: base each on a common mistake (formula the wrong way round, wrong unit conversion, missed ratio or factor, a common misconception).
 Put any figures or scenario the question needs in "data" (max 60 words), else "".
 ${ORIGINAL}
-${STARS}
+${isMaths(subject) ? '' : NUMBERS + '\n'}${STARS}
 ${chapterRule(subject, level)}
 ${topicRule(topic)} ${focusRule(focus)}
 ${GRAPH}
@@ -465,13 +478,16 @@ Reply with ONLY JSON: {"title": "paper name and year if shown, else empty", "que
     ],
     mark: ({ subject, level, board, question, marks, type, bands, markScheme, caseStudy, hasCaseImages, hasSchemeImages, hasAnswerImages, hasDiagramImages, answer }) => {
       const L = LEVEL_NAMES[level] || level;
-      const levelsTxt = bands.map((b, i) => `Level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ');
+      const main = bands.filter(b => !b[2]), ev = bands.filter(b => b[2]);
+      const levelsTxt = main.map((b, i) => `Level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ');
       const howTo = type === 'levels'
         ? `This is a LEVELS-OF-RESPONSE question. Bands: ${levelsTxt}. Level 0 = nothing creditworthy.
 - Read the whole answer first, then pick the ONE level whose descriptor best fits the answer as a whole (best fit, not ticking points).
 - Use the mark scheme's level descriptors if given. Otherwise use the usual ${board} ${L} descriptors: low levels = isolated, generic or asserted points, little or no use of the context; middle = some developed reasoning and some application; top = accurate detailed knowledge, used throughout with the context/case study, well-developed chains of reasoning, and (where the command word asks for it) a supported, balanced judgement.
 - Then say where in the level it sits: "low", "mid" or "high". The app turns this into the mark, so do NOT give a mark.
-- Do not reward length, repetition, or copying from the case study without using it. A judgement without support is not evaluation.`
+- Do not reward length, repetition, or copying from the case study without using it. A judgement without support is not evaluation.${skillRule(subject, level, board, marks)}${ev.length ? `
+- TWO SCALES. The levels above are for knowledge, application and analysis only. Evaluation is marked on its own: ${ev.map((b, i) => `Evaluation level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ')}. Give it in "ev_level" (0 = no evaluation) and "ev_within". Evaluation = weighing up: it depends on, how big, how likely, short run against long run, other views, a judgement with reasons. Its top level needs developed evaluation in this context and a supported judgement.
+- Judge each scale alone. Strong analysis with no evaluation keeps its high level but gets ev_level 0. The same sentence can't count twice.` : ''}`
         : type === 'calc'
           ? 'This is a CALCULATION question. Award method marks (M) for correct working shown and accuracy marks (A) for correct answers, as a real mark scheme would. Follow through (ft) errors only where the mark scheme allows. A correct final answer with no working gets only the marks the mark scheme allows for that. Rounding: a correct answer given to MORE figures than asked (24.82 for 24.8) keeps its mark; one rounded too much (7.2 for 7.24) loses one mark, once in the whole question, not once per part. Accept any equal form (0.5, \\(\\frac{1}{2}\\), 50%) unless a form was asked for. A step not written down still earns its method mark when the next correct line could only come from it.'
           : `This is a POINT-MARKED question. Each creditworthy point earns its marks (usually 1). Total available: ${marks}. List every point you award AND the key points that were missing, with the marks each is worth.`;
@@ -498,7 +514,7 @@ The student's answer:
 Reply with ONLY JSON:
 {"type": "${type}",
  ${type === 'levels'
-    ? '"level": number (0-' + bands.length + '), "within": "low" | "mid" | "high", "level_reasoning": "why this level and not the one above, quoting the answer", "level_evidence": [{"quote": "exact words from the answer (or the diagram) that earned this level", "why": "which skill it shows, e.g. AO3: a chain of reasoning from cap to price to how firms behave"}] (2-4 items), "ao_comments": [{"ao": "e.g. AO1 Knowledge", "well": "what went well, quoting the answer", "fix": "what was wrong or missing, or empty"}], "to_next_level": "exactly what would have lifted it to the next level (or full marks)",'
+    ? '"level": number (0-' + main.length + '), "within": "low" | "mid" | "high", ' + (ev.length ? `"ev_level": number (0-${ev.length}), "ev_within": "low" | "mid" | "high", "ev_reasoning": "why this evaluation level and not the one above, quoting the answer", ` : '') + '"level_reasoning": "why this level and not the one above, quoting the answer", "level_evidence": [{"quote": "exact words from the answer (or the diagram) that earned this level", "why": "which skill it shows, e.g. AO3: a chain of reasoning from cap to price to how firms behave"}] (2-4 items), "ao_comments": [{"ao": "e.g. AO1 Knowledge", "well": "what went well, quoting the answer", "fix": "what was wrong or missing, or empty"}], "to_next_level": "exactly what would have lifted it to the next level (or full marks)",'
     : '"points": [{"point": "mark scheme point", "awarded": boolean, "marks": number, "type": "e.g. M1, A1, B1 or AO1", "evidence": "exact words copied from the answer that earned it, or empty", "lost": "why the mark was lost: \\"knowledge\\" (did not know it or got it wrong), \\"technique\\" (knew it but too vague, no working, units or development), \\"misread\\" (answered a different question); \\"none\\" if awarded"}],'}
  "mark_scheme_used": "official" | "estimated",
  "confidence": "high" | "medium" | "low",
@@ -527,8 +543,8 @@ Reply with ONLY JSON:
     transcribe: { readable: 'b', transcription: 's', unclear: ['s'] },
     bulkNumbers: { numbers: ['s'] },
     bulkSplit: { questions: [{ n: 's', question: 's', marks: 'n', case: 's', scheme: 's', answer: 's', drawn: 'b' }] },
-    mark: ({ type }) => ({ type: 's',
-      ...(type === 'levels' ? { level_evidence: [{ quote: 's', why: 's' }], ao_comments: [{ ao: 's', well: 's', fix: 's' }], level_reasoning: 's', level: 'n', within: 'low|mid|high', to_next_level: 's' }
+    mark: ({ type, bands }) => ({ type: 's',
+      ...(type === 'levels' ? { level_evidence: [{ quote: 's', why: 's' }], ao_comments: [{ ao: 's', well: 's', fix: 's' }], level_reasoning: 's', level: 'n', within: 'low|mid|high', ...(bands?.some(b => b[2]) ? { ev_reasoning: 's', ev_level: 'n', ev_within: 'low|mid|high' } : {}), to_next_level: 's' }
         : { points: [{ point: 's', evidence: 's', awarded: 'b', marks: 'n', type: 's', lost: 'knowledge|technique|misread|none' }] }),
       mark_scheme_used: 'official|estimated', confidence: 'high|medium|low', diagram: 's', strengths: ['s'], missing: ['s'], next_steps: ['s'], model_answer: 's', examiner_comment: 's' }),
     cardMark: { points: [{ point: 's', got: 'yes|partly|no' }], score: 'n', missed: ['s'], feedback: 's' },
@@ -570,7 +586,7 @@ Reply with ONLY JSON:
   const words = t => String(t || '').toLowerCase().replace(/[’']/g, '').match(/[a-z0-9]+/g) || [];
   const stem = w => (w.length > 4 ? w.slice(0, Math.max(4, w.length - 3)) : w);
   // "PPF and PED" -> [["ppf", "production possibility frontier", ...], ["ped", "price elasticity of demand"]]
-  const wordParts = text => text.split(SPLIT).map(p => words(p).filter(w => !STOP.has(w) && !GENERIC.has(w)))
+  const wordParts = text => text.split(/[,;]/).flatMap(t => (isListed(t) ? [t] : t.split(SPLIT))).map(p => words(p).filter(w => !STOP.has(w) && !GENERIC.has(w)))
     .filter(p => p.length).map(p => {
       const alts = [p.join(' ')];
       if (p.length === 1 && ABBR[p[0]]) for (const a of ABBR[p[0]]) { alts.push(a); for (const b of ABBR[a] || []) alts.push(b); }
@@ -603,20 +619,21 @@ Reply with ONLY JSON:
   function schemePoints(lines) {
     let cap = Infinity; const points = [];
     for (const line of lines || []) {
-      const t = String(line);
+      const t = String(line).replace(/^\s*\((\d)(?: marks?)?\)\s*(?=.*\(\1(?: marks?)?\))/i, ''); // "(1) Definition (1 mark)" is one mark
       const max = t.match(/^\s*max(?:imum)?\s*(\d+)/i);
       if (max) { cap = Number(max[1]); continue; }
-      if (/^\s*(level \d|indicative content|do not|allow\b|accept\b)/i.test(t)) continue;
-      const m = [...t.matchAll(/\((?:[MAB])?(\d+)\)|\b[MAB](\d)\b/g)].reduce((n, x) => n + Number(x[1] || x[2]), 0);
+      if (/^\s*((evaluation )?level \d|indicative content|do not|allow\b|accept\b)/i.test(t)) continue;
+      const m = [...t.matchAll(/\((?:[MAB])?(\d+)(?: marks?)?\)|\b[MAB](\d)\b/gi)].reduce((n, x) => n + Number(x[1] || x[2]), 0) || Number(t.match(/^\s*(\d) marks? for\b/i)?.[1] || 0);
       if (m) points.push({ text: t, marks: m });
     }
     return { points, cap };
   }
   // "Level 2 (3-4 marks)" lines -> bands, or null.
   function schemeBands(lines, marks) {
-    const b = (lines || []).map(t => String(t).match(/^\s*level\s*(\d)\s*\((\d+)\s*[-–]\s*(\d+)/i)).filter(Boolean)
+    const read = re => (lines || []).map(t => String(t).match(re)).filter(Boolean)
       .map(m => [Number(m[1]), Number(m[2]), Number(m[3])]).sort((x, y) => x[0] - y[0]).map(([, a, z]) => `${a}-${z}`).join(', ');
-    return parseBands(b, marks);
+    const ev = read(/^\s*evaluation level\s*(\d)\s*\((\d+)\s*[-–]\s*(\d+)/i);
+    return parseBands(read(/^\s*level\s*(\d)\s*\((\d+)\s*[-–]\s*(\d+)/i) + (ev ? ` + ${ev}` : ''), marks);
   }
 
   // ---------- Mark types and level bands ----------
@@ -629,23 +646,80 @@ Reply with ONLY JSON:
     return 'points';
   }
   // Typical even bands (e.g. 6 marks = 1-2, 3-4, 5-6). Students can edit them to match their mark scheme.
-  function defaultBands(marks) {
+  function defaultBands(marks, about) {
+    const own = boardBands(marks, about); if (own) return own;
     const m = Math.max(1, Number(marks) || 1);
     const n = m <= 6 ? Math.min(3, m) : m === 9 ? 3 : m === 15 || m >= 25 ? 5 : 4;
     const bands = []; let lo = 1;
     for (let i = 0; i < n; i++) { const hi = Math.round((m * (i + 1)) / n); bands.push([lo, hi]); lo = hi + 1; }
     return bands;
   }
-  const bandsText = b => b.map(([a, z]) => (a === z ? `${a}` : `${a}-${z}`)).join(', ');
+  // How each exam board really marks its long A-level questions, from its published mark schemes (2019-2025).
+  // "+": evaluation has its own levels and marks, given on top of the first set.
+  const PAPERS = {
+    'Economics|Edexcel': { bands: { 8: '1-2, 3-4, 5-6 + 1-2', 10: '1-2, 3-4, 5-6 + 1-2, 3-4', 12: '1-2, 3-5, 6-8 + 1-2, 3-4', 15: '1-3, 4-6, 7-9 + 1-2, 3-4, 5-6', 25: '1-4, 5-8, 9-12, 13-16 + 1-3, 4-6, 7-9' },
+      tariffs: '1, 2, 4 or 5 marks (points or calc: define, calculate, explain), 8 (examine), 10 (assess), 12 (discuss), 15 (discuss), 25 (evaluate)' },
+    'Economics|AQA': { bands: { 9: '1-3, 4-6, 7-9', 10: '1-3, 4-7, 8-10', 15: '1-5, 6-10, 11-15', 25: '1-5, 6-10, 11-15, 16-20, 21-25' },
+      tariffs: '2 or 4 marks (points or calc: define, calculate, use data, draw a diagram), 9 (explain, levels), 10 (to what extent does the data support, levels), 15 (explain, levels, no evaluation needed), 25 (evaluate or assess, levels)' },
+    'Business|Edexcel': { bands: { 8: '1-2, 3-5, 6-8', 10: '1-2, 3-4, 5-6, 7-10', 12: '1-2, 3-4, 5-8, 9-12', 20: '1-4, 5-8, 9-14, 15-20' },
+      tariffs: '4 marks (points or calc: explain, calculate, construct), 8 (discuss, levels), 10 (assess, levels), 12 (assess, levels), 20 (evaluate, levels)' },
+    'Business|AQA': { bands: { 6: '1-2, 3-4, 5-6', 9: '1-3, 4-6, 7-9', 12: '1-4, 5-8, 9-12', 16: '1-4, 5-8, 9-12, 13-16', 20: '1-4, 5-8, 9-12, 13-16, 17-20', 24: '1-5, 6-10, 11-15, 16-20, 21-24', 25: '1-5, 6-10, 11-15, 16-20, 21-25' },
+      tariffs: '1 to 5 marks (points or calc: explain, calculate), 9 (analyse, levels), 12 (analyse, levels), 16 (evaluate or justify, levels), 20, 24 or 25 (evaluate, levels)' },
+    'Psychology|AQA': { bands: { 6: '1-2, 3-4, 5-6', 8: '1-2, 3-4, 5-6, 7-8', 12: '1-3, 4-6, 7-9, 10-12', 16: '1-4, 5-8, 9-12, 13-16' },
+      tariffs: '1 to 4 marks (points or calc: identify, outline, explain, calculate), 6 (describe or explain), 8 (describe and evaluate, or discuss, levels: 3 marks knowledge and 5 marks evaluation), 16 (discuss, or describe and evaluate, levels: 6 marks knowledge and 10 marks evaluation)' },
+  };
+  // How many marks go to each skill, so an answer that shows only one of them can't score as if it showed them all.
+  const SKILLS = {
+    'Psychology|AQA': { 8: '3 marks for knowledge (AO1) and 5 for evaluation (AO3): description with no evaluation gets level 2 low at most', 16: '6 marks for knowledge (AO1) and 10 for evaluation (AO3): description with no evaluation gets level 2 low at most, however accurate and detailed it is' },
+    'Business|AQA': { 16: '2 for knowledge, 3 for application, 4 for analysis and 7 for evaluation: theory that is not used on this business stays in level 1, and analysis with no judgement gets level 2 at most', 20: '4 for knowledge, 3 for application, 5 for analysis and 8 for evaluation', 24: '5 for knowledge, 4 for application, 6 for analysis and 9 for evaluation', 25: '5 for knowledge, 4 for application, 6 for analysis and 10 for evaluation' },
+    'Business|Edexcel': { 8: '2 each for knowledge, application, analysis and evaluation', 10: '2 for knowledge, 2 for application, 3 for analysis and 3 for evaluation', 12: '2 for knowledge, 2 for application, 4 for analysis and 4 for evaluation', 20: '4 for knowledge, 4 for application, 6 for analysis and 6 for evaluation' },
+  };
+  const skillRule = (subject, level, board, marks) => { const t = level === 'alevel' && SKILLS[`${subject}|${board}`]?.[Number(marks)]; return t ? `\n- Marks behind the levels: ${t}. A mark scheme given above that says otherwise wins.` : ''; };
+  const paper = ({ subject, level, board } = {}) => (level === 'alevel' && PAPERS[`${subject}|${board}`]) || null;
+  const boardBands = (marks, about) => { const t = paper(about)?.bands[Number(marks)]; return t ? parseBands(t, marks) : null; };
+  const tariffRule = (subject, level, board, max) => {
+    const p = paper({ subject, level, board }); if (!p) return '';
+    const lv = Object.entries(p.bands).filter(([m]) => Number(m) <= max).map(([m, t]) => { const [a, e] = t.split(' + '); return `${m} marks: ${a}${e ? ` for knowledge, application and analysis, plus separate evaluation levels ${e} (written "Evaluation level 1 (${e.split(',')[0]} marks): ...")` : ''}`; });
+    return `Real ${board} ${subject} papers only use these tariffs and command words, so use no others (and none above ${max} marks): ${p.tariffs}. A definition is worth 2 marks at most.
+${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
+  };
+  // Money and numbers in subjects that are not maths.
+  const NUMBERS = 'Write money and plain numbers as normal text with the unit and commas (£12,000, 1,500 units, 12.5%, £50 billion and not £50,000,000,000), never inside \\( and \\) and never without the £ or unit. Do not repeat the case study inside the question. Every figure must be sensible for a real business, person or country: a rate of return, price or percentage a real exam would use. Work out every answer yourself first.';
+  const DIAGRAMS = 'A full-mark answer to most 9, 12, 15 or 25 mark Economics questions has a diagram: give it in "answer_graph", with every curve, the old and new equilibrium and both axes labelled. First work out by algebra where the lines cross, and put each labelled point (Q1, P1, the optimum) exactly on the right crossing, or straight above or below it: a point beside a crossing is a wrong diagram. Where the diagram does not help, use null.';
+  // Descriptors for a set of levels, when the AI's own do not fit the board's bands.
+  const LEVEL_IS = ['Isolated facts or opinions. Little or no use of the context. No chain of reasoning.', 'Some correct knowledge, used in the context in places. Short, broken chains of reasoning.', 'Accurate knowledge, used in the context. Clear chains of reasoning with some gaps.', 'Precise knowledge, used in the context throughout. Full, logical chains of reasoning.'];
+  const JUDGE_IS = ['Evaluation points are named but not explained.', 'Evaluation is partly explained, with some use of the context. Weak or one-sided judgement.', 'Evaluation is explained and balanced, and leads to a supported judgement.'];
+  const pickText = (list, i, n) => list[n === 1 ? 0 : Math.round((i * (list.length - 1)) / (n - 1))];
+  function levelLines(bands, judge) {
+    const ev = bands.filter(b => b[2]), main = bands.filter(b => !b[2]), line = (n, [a, z], t) => `evel ${n} (${a}-${z} marks): ${t}`;
+    return [...main.map((b, i) => 'L' + line(i + 1, b, pickText(LEVEL_IS, i, main.length) + (!ev.length && judge && i >= main.length - 2 ? (i === main.length - 1 ? ' Balanced evaluation and a supported judgement.' : ' Some evaluation.') : ''))),
+      ...ev.map((b, i) => 'Evaluation l' + line(i + 1, b, pickText(JUDGE_IS, i, ev.length)))];
+  }
+  // The board's real bands go in the mark scheme when the AI made up its own.
+  function boardLevels(q, about) {
+    const bands = q.type === 'levels' && boardBands(q.marks, about);
+    if (!bands || bandsText(schemeBands(q.mark_scheme, q.marks) || []) === bandsText(bands)) return q;
+    const judge = /evaluat|assess|discuss|justify|to what extent|recommend/i.test(q.question);
+    return { ...q, mark_scheme: [...levelLines(bands, judge), ...q.mark_scheme.filter(t => !/^\s*[a-z ,&]{0,40}[:-]?\s*level \d/i.test(t))] };
+  }
+  const bandsText = b => { const t = l => l.map(([a, z]) => (a === z ? `${a}` : `${a}-${z}`)).join(', '), ev = b.filter(x => x[2]); return t(b.filter(x => !x[2])) + (ev.length ? ` + ${t(ev)}` : ''); };
   // "1-2, 3-4, 5-6" -> [[1,2],[3,4],[5,6]], or null if it doesn't run 1..marks with no gaps.
+  // "1-4, 5-8 + 1-3": evaluation levels after the +, each marked with a third entry, 'e'.
   function parseBands(text, marks) {
+    const both = String(text || '').split('+');
+    if (both.length === 2) {
+      const top = t => Number(t.match(/(\d+)\s*$/)?.[1]), a = parseBands(both[0], top(both[0])), e = parseBands(both[1], top(both[1]));
+      return a && e && top(both[0]) + top(both[1]) === Number(marks) ? [...a, ...e.map(x => [...x, 'e'])] : null;
+    }
     const b = String(text || '').split(/[,;]/).map(x => x.trim()).filter(Boolean).map(x => x.split(/\s*[-–]\s*/).map(Number)).map(([a, z]) => [a, z ?? a]);
     if (!b.length || b.some(([a, z]) => !(a >= 1 && z >= a))) return null;
     for (let i = 0; i < b.length; i++) if (b[i][0] !== (i ? b[i - 1][1] + 1 : 1)) return null;
     return b[b.length - 1][1] === Number(marks) ? b : null;
   }
   // The app, not the AI, turns a level into a mark, so the same level always gives the same mark.
-  function bandMark(bands, level, within) {
+  function bandMark(bands, level, within, evLevel, evWithin) {
+    const ev = bands.filter(b => b[2]);
+    if (ev.length) return bandMark(bands.filter(b => !b[2]), level, within) + bandMark(ev.map(([a, z]) => [a, z]), evLevel, evWithin);
     const l = Math.max(0, Math.min(bands.length, Math.round(Number(level) || 0)));
     if (!l) return 0;
     const [a, z] = bands[l - 1];
@@ -722,7 +796,7 @@ Reply with ONLY JSON:
     const m = Number(max) || 0;
     let awarded;
     const points = Array.isArray(r.points) ? r.points.filter(p => p && typeof p === 'object').map(p => ({ ...p, awarded: yes(p.awarded) })) : r.points;
-    if (r.type === 'levels' && bands && r.level != null) awarded = bandMark(bands, r.level, r.within);
+    if (r.type === 'levels' && bands && r.level != null) awarded = bandMark(bands, r.level, r.within, r.ev_level, r.ev_within);
     else if (Array.isArray(points) && points.length) awarded = points.reduce((n, p) => n + (p.awarded ? Math.max(0, Number(p.marks) || 0) : 0), 0);
     else awarded = Number(r.awarded) || 0;
     return { ...r, ...(points ? { points } : {}), awarded: Math.round(Math.max(0, Math.min(awarded, m || Infinity))), max: m };
@@ -1021,7 +1095,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

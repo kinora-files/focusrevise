@@ -1,0 +1,66 @@
+// A-level Economics, Business and Psychology: real exam-board levels, separate evaluation marks, whole topic names, built-in questions.
+'use strict';
+const assert = require('assert');
+const L = require('../renderer/logic.js'), S = require('../renderer/subjectbook.js'), T = require('../renderer/topiclist.js');
+const Graph = require('../renderer/graph.js');
+
+const econ = { subject: 'Economics', level: 'alevel', board: 'Edexcel' };
+// Levels: the board's own, and the old even ones everywhere else.
+const bands = L.defaultBands(25, econ);
+assert.strictEqual(L.bandsText(bands), '1-4, 5-8, 9-12, 13-16 + 1-3, 4-6, 7-9');
+assert.deepStrictEqual(L.parseBands(L.bandsText(bands), 25), bands);
+assert.strictEqual(L.bandsText(L.defaultBands(15, { ...econ, board: 'AQA' })), '1-5, 6-10, 11-15');
+assert.strictEqual(L.bandsText(L.defaultBands(20, { ...econ, subject: 'Business' })), '1-4, 5-8, 9-14, 15-20');
+assert.deepStrictEqual(L.defaultBands(9, { ...econ, level: 'gcse' }), L.defaultBands(9));
+assert.strictEqual(L.parseBands('1-4 + 1-3', 25), null);
+assert.strictEqual(L.parseBands('1-4 + ', 4), null);
+// Two scales add up; no evaluation means no evaluation marks.
+assert.strictEqual(L.cleanMark({ type: 'levels', level: 3, within: 'mid', ev_level: 2, ev_within: 'low' }, 25, bands).awarded, 14);
+assert.strictEqual(L.cleanMark({ type: 'levels', level: 4, within: 'high', ev_level: 0, ev_within: 'high' }, 25, bands).awarded, 16);
+assert.strictEqual(L.cleanMark({ type: 'levels', level: 4, within: 'high', ev_level: 3, ev_within: 'high' }, 25, bands).awarded, 25);
+const m = L.PROMPTS.mark({ ...econ, question: 'Evaluate x', marks: 25, type: 'levels', bands, answer: 'a' });
+assert.ok(/ev_level/.test(m[1].content) && m.schema.properties.ev_level && /Level 4: 13-16/.test(m[1].content) && !/Level 5/.test(m[1].content));
+const m2 = L.PROMPTS.mark({ subject: 'Psychology', level: 'alevel', board: 'AQA', question: 'Discuss x', marks: 16, type: 'levels', bands: L.defaultBands(16), answer: 'a' });
+assert.ok(!m2.schema.properties.ev_level && /10 for evaluation/.test(m2[1].content));
+// The AI's made-up levels are replaced; right ones are kept.
+const q = { type: 'levels', marks: 25, question: 'Evaluate x', mark_scheme: ['Level 1 (1-10 marks): a', 'Level 2 (11-25 marks): b', 'Application level 1-2 (3-4 marks): c', 'Tax shifts supply'] };
+const fixed = L.boardLevels(q, econ);
+assert.deepStrictEqual(L.schemeBands(fixed.mark_scheme, 25), bands);
+assert.strictEqual(fixed.mark_scheme.filter(x => /^Tax|^Appl/.test(x)).join(), 'Tax shifts supply');
+assert.strictEqual(L.boardLevels(fixed, econ), fixed);
+assert.strictEqual(L.schemePoints(fixed.mark_scheme).points.length, 0);
+// Mark scheme lines the AI writes: "(1 mark)", "(1) ... (1 mark)", "1 mark for".
+assert.deepStrictEqual(L.schemePoints(['A (1 mark)', '(1) B (1 mark)', '2 marks for C', 'D (1)', 'M1 E']).points.map(p => p.marks), [1, 1, 2, 1, 1]);
+assert.strictEqual(L.plainNumbers('costs \\(50000\\), up \\(12.5\\%\\), 15\\% and \\(x^2\\) in \\(2024\\)'), 'costs 50,000, up 12.5%, 15% and \\(x^2\\) in 2024');
+// Topics from the list stay whole; typed ones still split.
+assert.deepStrictEqual(L.topicList('Merit and demerit goods, PPF and PED'), ['Merit and demerit goods', 'PPF', 'PED']);
+const goods = L.topicParts('Merit and demerit goods');
+assert.ok(!L.topicMatch({ topic: 'Public goods and free riders', question: 'x' }, goods) && L.topicMatch({ topic: 'Merit and demerit goods', question: 'x' }, goods));
+for (const s of Object.keys(S.NOTES)) {
+  const all = T[s].alevel, heads = T.groups(s);
+  assert.deepStrictEqual(heads.flatMap(([, t]) => t), all); assert.strictEqual(new Set(all).size, all.length);
+  assert.ok(!all.some(t => t.startsWith('#')), s);
+  for (const t of all) assert.strictEqual(L.topicList(L.plainTopic(t)).length, 1, t); // picked from the list: one topic
+  for (const t of Object.keys(S.NOTES[s])) assert.ok(all.includes(t), `note for an unknown topic: ${t}`);
+}
+assert.strictEqual(T.groups('Biology'), null);
+assert.ok(L.PROMPTS.practice('Monopoly', 'Economics', 'alevel', 'Edexcel', 3, 12)[1].content.includes(S.note('Monopoly')));
+assert.ok(!/25 marks: /.test(L.PROMPTS.practice('Monopoly', 'Economics', 'alevel', 'Edexcel', 3, 12)[1].content));
+// Built-in questions: marks add up, levels fit the board, picked topics find them, options are sound.
+for (const board of ['AQA', 'Edexcel', 'OCR']) for (const x of S.questions(board)) {
+  const at = `${board} ${x.id} ${x.topic}`;
+  assert.ok(T[x.subject].alevel.includes(x.topic) && x.model_answer && x.stars, at);
+  assert.ok(L.bankMatch([x], { subject: x.subject, level: 'alevel', topic: x.topic }).length, at);
+  if (x.type === 'levels') assert.ok(L.schemeBands(x.mark_scheme, x.marks), at);
+  else { const p = L.schemePoints(x.mark_scheme), n = p.points.reduce((a, b) => a + b.marks, 0); assert.ok(Math.min(n, p.cap) === x.marks, `${at}: ${n} of ${x.marks}`); }
+  if (x.answer_graph) assert.ok(Graph.pointsFit(x.answer_graph), at);
+}
+for (const x of S.mcqs()) assert.ok(T[x.subject].alevel.includes(x.topic) && x.options.length === 4 && new Set(x.options).size === 4 && x.why, x.id);
+assert.strictEqual(L.schemeBands(S.questions('Edexcel').find(x => x.marks === 25).mark_scheme, 25).length, 7);
+// A labelled point beside the crossing makes the diagram wrong. Points along one line, or on two PPFs, are fine.
+const sd = (x, more = []) => ({ x: [0, 10], y: [0, 10], numbers: false, lines: [{ label: 'D', points: [[1, 9], [9, 1]] }, { label: 'S', points: [[1, 1], [9, 9]] }, ...more], points: [{ x, y: 5, label: 'Q1' }] });
+assert.ok(Graph.pointsFit(sd(5)) && !Graph.pointsFit(sd(4)));
+assert.ok(Graph.pointsFit(sd(3, [{ label: 'Pmax', points: [[0, 3], [10, 3]] }])));
+assert.ok(Graph.pointsFit({ ...sd(4), lines: [{ label: 'D', points: [[1, 9], [9, 1]] }] }) && !Graph.pointsFit(null));
+assert.ok(Graph.pointsFit({ ...sd(4), lines: [4, 6].map(r => ({ label: 'PPF', curve: true, points: [[0, r], [r / 2, r * 0.8], [r, 0]] })) }));
+console.log('subject tests passed');

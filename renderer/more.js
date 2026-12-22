@@ -169,6 +169,13 @@
       '📄 Test paper PDF: questions come one after another, with no answer lines. Write your answers on your own lined paper.',
       '🔍 Fractions and powers are bigger in the test paper and mark scheme PDFs.',
     ],
+    '1.26.0': [
+      '📘 A-level Economics, Business and Psychology: 131 new questions, written for this app. They work offline.',
+      '🎯 Long answers in these subjects are marked with the real exam levels (Edexcel and AQA). In Edexcel Economics, evaluation has its own marks.',
+      '📚 Economics, Business and Psychology topics are now in course order, under headings. New questions stay closer to the topic you tick.',
+      '📈 Economics diagrams are checked. If the points are in the wrong place, the diagram is left out.',
+      '📝 "Include long ones" now goes up to 25 marks.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

@@ -38,7 +38,7 @@ async function mockStart(d, btn) {
   const mins = Number(d.mins) || 45, target = Math.max(8, Math.round(mins / (d.level === 'alevel' ? 1.2 : 1)));
   const ctx = { subject: d.subject, level: d.level, board: d.board, topic: d.topic.trim() };
   const mcqs = Logic.spread(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), ctx.topic, Math.round(target * 0.25));
-  const maxMarks = mins <= 20 ? 9 : 20;
+  const maxMarks = mins <= 20 ? 9 : 25;
   // Written questions: unseen first, added until the paper's marks are reached. Copies, so marks from before don't show.
   const pick = (list, left) => {
     const out = [];

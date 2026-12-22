@@ -76,6 +76,21 @@
   const COLOURS = ['#1f6fb2', '#c0392b', '#2e7d32', '#8e44ad', '#b9770e', '#555'];
   const DASH = ['', '8 5', '2 4', '10 4 2 4', '', '8 5'];
 
+  // Economics diagrams: does every labelled point sit level (in x) with a place where two lines cross? The AI sometimes puts
+  // "Q1" beside the crossing, which teaches the wrong thing. One line, or lines that never cross (two PPFs), can't be judged: true.
+  function pointsFit(spec) {
+    const g = clean(spec); if (!g) return false;
+    if (g.numbers) return true;
+    const [x0, x1] = g.x, N = 400, xs = Array.from({ length: N + 1 }, (_, i) => x0 + (x1 - x0) * i / N), cross = [];
+    const yAt = (l, x) => {
+      if (l.fn) return l.fn(x);
+      for (let i = 1; i < l.points.length; i++) { const [a, b] = [l.points[i - 1], l.points[i]], lo = Math.min(a[0], b[0]), hi = Math.max(a[0], b[0]); if (hi > lo && x >= lo && x <= hi) return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); }
+      return NaN;
+    };
+    const upright = l => !l.fn && l.points.every(p => Math.abs(p[0] - l.points[0][0]) < 1e-9);
+    g.lines.forEach((l, i) => { if (upright(l)) { cross.push(l.points[0][0]); return; } g.lines.slice(i + 1).filter(o => !upright(o)).forEach(o => { for (let k = 0; k < N; k++) { const a = yAt(l, xs[k]) - yAt(o, xs[k]), b = yAt(l, xs[k + 1]) - yAt(o, xs[k + 1]); if (Number.isFinite(a) && Number.isFinite(b) && (a === 0) !== (b === 0) || a * b < 0) cross.push(xs[k]); } }); });
+    return !cross.length || g.points.every(p => cross.some(c => Math.abs(c - p.x) <= (x1 - x0) * 0.03));
+  }
   // Smooth curve through points (Catmull-Rom as cubic Béziers).
   function smooth(p) {
     let d = `M${p[0][0]},${p[0][1]}`;
@@ -131,7 +146,9 @@
       } else {
         const p = l.points.map(([x, y]) => [X(x), Y(y)]);
         d = l.curve && p.length > 2 ? smooth(p) : 'M' + p.map(q => q.join(',')).join(' L');
-        end = l.curve && p.length > 2 ? p[Math.floor((p.length - 1) * 0.7)] : p[p.length - 1];
+        // A curve is named at its end (cost curves cross in the middle), or part way along if it ends on an axis (PPF) or where another line ends (Lorenz).
+        const last = p[p.length - 1], shared = g.lines.some((o, j) => { const q = j !== k && o.points?.[o.points.length - 1]; return q && Math.hypot(X(q[0]) - last[0], Y(q[1]) - last[1]) < 24; });
+        end = l.curve && p.length > 2 && (shared || last[1] > H - B - 14) ? p[Math.floor((p.length - 1) * 0.7)] : last;
       }
       if (!d) return;
       out.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="2.5" ${dash ? `stroke-dasharray="${dash}"` : ''} clip-path="url(#${id}p)"/>`);
@@ -925,7 +942,7 @@ ${out.join('\n')}
     return `<svg class="graph mindmap" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(desc)}" xmlns="http://www.w3.org/2000/svg">${out.join('')}</svg>`;
   }
 
-  const api = { compileFn, clean, svg, triangle, circle, shape, mindmap };
+  const api = { compileFn, clean, pointsFit, svg, triangle, circle, shape, mindmap };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.Graph = api;
 })();
