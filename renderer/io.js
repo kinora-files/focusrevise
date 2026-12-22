@@ -73,7 +73,7 @@
     'paste-open': () => { ui.paste = !ui.paste; render(); },
     'apkg-export': async el => {
       el.disabled = true;
-      const r = await A.cardsExport(S.decks.map(d => ({ name: d.name, cards: d.cards.map(c => ({ front: c.front, back: c.back, img: c.img })) })), `FocusRevise cards ${todayStr()}`);
+      const r = await A.cardsExport(S.decks.map(d => ({ name: d.name, group: d.group || '', cards: d.cards.map(c => ({ front: c.front, back: c.back, img: c.img })) })), `FocusRevise cards ${todayStr()}`);
       el.disabled = false;
       if (!r.ok) toast(r.error); else if (r.data) toast(`✅ ${r.data} cards saved. Double-click the file to open it in Anki.`);
     },

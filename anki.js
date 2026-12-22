@@ -215,4 +215,34 @@ function importFile(file) {
   return decks;
 }
 
-module.exports = { importFile, parseText, parseApkg, htmlToText, clozeCard, unzip };
+// The folders a file sits in, outermost first, without the drive or the user's own home folder.
+function foldersOf(file, home = os.homedir()) {
+  const dir = path.dirname(path.resolve(file)), rel = path.relative(home, dir);
+  const inHome = rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+  return (inHome ? rel : path.relative(path.parse(dir).root, dir)).split(path.sep).filter(Boolean);
+}
+// Every card file in a folder and the folders inside it. Shortcuts and hidden folders are not followed.
+// shortcut: stops at 500 files and 8 folders deep, raise if someone has more.
+function cardFiles(root) {
+  const out = [];
+  const walk = (dir, depth) => {
+    let list; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; } // a folder Windows won't open
+    for (const e of list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
+      if (out.length >= 500 || e.name.startsWith('.') || e.name.startsWith('~$')) continue;
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 8) walk(f, depth + 1); }
+      else if (e.isFile() && /\.(apkg|colpkg|txt|tsv|csv)$/i.test(e.name)) out.push(f);
+    }
+  };
+  walk(root, 0);
+  return out;
+}
+// A folder can hold ordinary notes and tables too: a text file counts as cards only if it has Anki's header, or most lines have a tab.
+function looksLikeCards(file) {
+  if (/\.(apkg|colpkg)$/i.test(file)) return true;
+  const text = decodeText(fs.readFileSync(file)), lines = text.split(/\r?\n/).filter(l => l.trim());
+  return /^#(separator|html|deck|notetype)\b/i.test(text.replace(/^\uFEFF/, '')) || (lines.length > 0 && lines.filter(l => /\S\t+\S/.test(l)).length >= lines.length / 2)
+    || (/\.csv$/i.test(file) && /^\W*(front|question|term|word)\W*[,;]/i.test(lines[0] || ''));
+}
+
+module.exports = { foldersOf, cardFiles, looksLikeCards, importFile, parseText, parseApkg, htmlToText, clozeCard, unzip };

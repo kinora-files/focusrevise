@@ -66,7 +66,7 @@ function buildApkg(decks) {
     let id = now, due = 0, n = 0;
     decks.forEach((d, i) => {
       const did = now + 1000 + i;
-      deckJson[did] = deckObj(did, `FocusRevise::${String(d.name || 'Deck').replace(/::/g, ' ')}`);
+      deckJson[did] = deckObj(did, ['FocusRevise', ...String(d.group || '').split('::').filter(Boolean), String(d.name || 'Deck').replace(/::/g, ' ')].join('::'));
       for (const c of d.cards || []) {
         // A fill-the-gap card goes as question and answer: "{{glucose}}" on the front would give it away.
         const [f, b] = isCloze(c.front) ? clozeSides(c.front, c.back) : [c.front, c.back];

@@ -618,9 +618,10 @@ const views = {
       <div class="row dl-bar"><button class="btn" data-act="deck-new" data-path="">＋ Create deck</button>
         <button class="btn ghost" data-act="folder-new" data-path="">📁 Create folder</button>
         <button class="btn ghost" data-act="anki-import">⬆ Import file</button>
+        <button class="btn ghost" data-act="anki-import" data-folder="1">📁 Import a folder</button>
         <button class="btn ghost" data-act="go" data-view="cardbrowse" ${state.decks.length ? '' : 'disabled'}>🔎 Browse</button></div>
       <p class="muted">Click a deck to study it. ▸ opens a folder. Drag decks and folders onto a folder to move them.
-        Import takes Anki packages (.apkg) and text files (front, tab, back on each line), and keeps Anki's folders.</p>${slot('cards')}`;
+        Import takes Anki packages (.apkg) and text files (front, tab, back on each line). It puts the cards in the right folders by itself: it copies Anki's folders, or the folders the file is in on your PC.</p>${slot('cards')}`;
   },
 
   explain() {
@@ -1616,17 +1617,22 @@ const actions = {
   }),
   'anki-import': async el => {
     el.disabled = true;
-    const r = await window.api.cardsImport();
+    const r = await window.api.cardsImport(!!el.dataset.folder);
     el.disabled = false;
     if (!r.ok) { toast(r.error); return; }
-    let n = 0, pics = 0, had = 0; const added = []; // the cards that came in now
+    let n = 0, pics = 0, had = 0, moved = 0; const added = [], went = new Set(); // the cards that came in now
     if (r.data.some(d => d.cards.some(c => c.img))) toast('Importing pictures…');
     for (const d of r.data) {
-      const parts = String(d.name).split('::').map(folderName).filter(Boolean), full = parts.join('::');
-      const isParent = r.data.some(o => String(o.name).startsWith(d.name + '::'));
-      const name = parts[parts.length - 1] || d.name, group = isParent ? full : parts.slice(0, -1).join('::');
-      // The same file again (or a newer copy of it) only adds the cards that are new.
-      const old = state.decks.find(x => x.name === name && (x.group || '') === group), known = new Set((old?.cards || []).map(c => `${c.front}\n${c.back}`));
+      const parent = r.data.some(o => String(o.name).startsWith(d.name + '::') && String(o.dirs) === String(d.dirs));
+      const { path: group, name, subject } = Logic.placeDeck({ ...d, parent }, folderPaths(), SUBJECTS);
+      // The same file again (or a newer copy of it) only adds the cards that are new. A deck from an older import that was
+      // left outside every folder is moved to its place; one the student filed stays where they put it.
+      const sides = new Set(d.cards.map(c => `${c.front}\n${c.back}`));
+      const old = state.decks.find(x => x.name === name && (x.group || '') === group)
+        || state.decks.find(x => x.name === name && x.cards.length && x.cards.filter(c => sides.has(`${c.front}\n${c.back}`)).length >= x.cards.length / 2);
+      if (old && !old.group && group) { old.group = group; moved++; }
+      went.add((old || { group }).group || '');
+      const known = new Set((old?.cards || []).map(c => `${c.front}\n${c.back}`));
       const cards = [];
       for (const c of d.cards) {
         if (known.has(`${c.front}\n${c.back}`)) { had++; continue; }
@@ -1635,7 +1641,7 @@ const actions = {
         if (c.img) { try { card.img = await shrink(c.img, 700); pics++; } catch { /* skip unreadable picture */ } }
         cards.push(card);
       }
-      if (old) old.cards.push(...cards); else state.decks.push({ id: uid(), name, group, subject: state.settings.subject, cards });
+      if (old) old.cards.push(...cards); else state.decks.push({ id: uid(), name, group, subject: subject || state.decks.find(x => group && inFolder(x, group.split('::')[0]))?.subject || state.settings.subject, cards });
       added.push(...cards);
       n += cards.length;
     }
@@ -1645,7 +1651,11 @@ const actions = {
       added.forEach(c => delete c.img);
       save(); toast('Storage full: cards imported without their pictures.'); render(); return;
     }
-    state.folders = folderPaths(); render(); toast(`Imported ${n} cards in ${r.data.length} deck(s)${pics ? ` with ${pics} pictures` : ''}, in Anki's folders.${had ? ` ${had} you already had.` : ''}${bad}`, bad ? 8000 : undefined);
+    state.folders = folderPaths();
+    // Open the folders the cards went into, so the student sees them.
+    const shut = closedFolders(); went.forEach(p => { for (; p; p = parentOf(p)) shut.delete(p); }); localStorage.setItem(FOLDED, JSON.stringify([...shut]));
+    const to = [...went].filter(Boolean), where = to.length === 1 && went.size === 1 ? `, in ${to[0].split('::').join(' › ')}` : to.length ? `, sorted into ${to.length} folder${to.length === 1 ? '' : 's'}` : '';
+    save(); render(); toast(`Imported ${n} cards in ${r.data.length} deck${r.data.length === 1 ? '' : 's'}${pics ? ` with ${pics} pictures` : ''}${where}.${moved ? ` ${moved} older deck${moved === 1 ? '' : 's'} moved into place.` : ''}${had ? ` ${had} you already had.` : ''}${bad}`, bad ? 8000 : undefined);
   },
   'timing-reset': () => { state.timing = structuredClone(DEFAULTS.timing); save(); render(); toast('Timings reset'); },
   'say-card': () => { const c = cardsUI.queue[0]; if (!c) return; const [q, a] = cardSides(c); speak(cardsUI.flipped ? `${q}. ${a}` : q); },

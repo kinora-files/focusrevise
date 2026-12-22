@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   libraryImport: () => ipcRenderer.invoke('library:import'),
   libraryOpen: file => ipcRenderer.invoke('library:open', file),
   libraryRemove: file => ipcRenderer.invoke('library:remove', file),
-  cardsImport: () => ipcRenderer.invoke('cards:import'),
+  cardsImport: folder => ipcRenderer.invoke('cards:import', !!folder),
   cardsExport: (decks, name) => ipcRenderer.invoke('cards:export', decks, name),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   updateCheck: () => ipcRenderer.invoke('update:check'),

@@ -302,12 +302,15 @@ app.whenReady().then(() => {
       return { file: name, original: path.basename(src) };
     } catch (e) { log('paper:', e.message); return { error: true, original: path.basename(src) }; } });
   });
-  ipcMain.handle('cards:import', async () => {
-    const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Anki decks or text', extensions: ['apkg', 'colpkg', 'txt', 'tsv', 'csv'] }] });
+  ipcMain.handle('cards:import', async (_e, folder) => {
+    const r = await dialog.showOpenDialog(folder ? { title: 'Pick a folder of flashcards', properties: ['openDirectory'] } : { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Anki decks or text', extensions: ['apkg', 'colpkg', 'txt', 'tsv', 'csv'] }] });
     if (r.canceled) return { ok: true, data: [] };
     // One bad file must not lose the good ones.
-    const data = [], failed = [];
-    for (const f of r.filePaths) { try { data.push(...anki.importFile(f)); } catch (err) { log('anki:', err.message); failed.push(`${path.basename(f)}: ${err.message}`); } }
+    // dirs (and base, the folder that was picked): the app builds the same folders from them.
+    const data = [], failed = [], root = folder ? r.filePaths[0] : '', files = folder ? anki.cardFiles(root) : r.filePaths;
+    const base = folder ? Math.max(0, anki.foldersOf(path.join(root, 'x')).length - 1) : null;
+    for (const f of files) { try { if (!folder || anki.looksLikeCards(f)) data.push(...anki.importFile(f).map(d => ({ ...d, dirs: anki.foldersOf(f), base }))); } catch (err) { log('anki:', err.message); failed.push(`${path.basename(f)}: ${err.message}`); } }
+    if (folder && !data.length && !failed.length) return { ok: false, error: 'No flashcards found in that folder. It looks for Anki files (.apkg) and text files with a tab between front and back.' };
     return data.length || !failed.length ? { ok: true, data, failed } : { ok: false, error: failed[0] };
   });
   ipcMain.handle('cards:export', async (_e, decks, name) => {

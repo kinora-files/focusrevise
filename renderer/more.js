@@ -176,6 +176,11 @@
       '📈 Economics diagrams are checked. If the points are in the wrong place, the diagram is left out.',
       '📝 "Include long ones" now goes up to 25 marks.',
     ],
+    '1.27.0': [
+      '📁 Imported flashcards now sort themselves. Import from psychC and they go in Psychology › psychC, with no dragging.',
+      '🃏 New button in the Windows app: Import a folder. Pick your whole Psychology folder and every deck goes in with the same folders.',
+      '📤 Export to Anki now keeps your folders.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

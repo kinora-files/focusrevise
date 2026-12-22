@@ -861,6 +861,51 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
     return best ? { word: best.word, tip: COMMAND_WORDS[best.word] } : null;
   }
 
+  // ---------- Where an imported deck belongs ----------
+  // Folders everyone has on a PC say nothing about the cards.
+  const PC_PLACE = /^(onedrive\b.*|dropbox|google drive|my drive|icloud ?drive|(my )?documents|desktop|downloads)$/i;
+  const PC_FOLDER = /^(anki\d?|(my )?(flash ?)?cards|(anki )?decks|exports?|imports?|backups?|temp|tmp|new folder.*)$/i;
+  // "Paper 1" or "Topic 3" can be in any subject, so the name alone never picks a folder.
+  const ANY_SUBJECT = /^(paper|unit|topic|chapter|week|year|module|component|section|lesson|term|part|book|deck)s?\s*\w{0,3}$/i;
+  // The subject a folder name is about ("A-level Psychology notes"), or ''. The longest name wins: Further Maths, not Maths.
+  const subjectIn = (text, subjects) => subjects.filter(s => s !== 'Other').sort((a, b) => b.length - a.length)
+    .find(s => new RegExp('(^|[^a-z])' + s.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&') + '($|[^a-z])', 'i').test(String(text).replace(/\bmathematics\b/gi, 'Maths').replace(/[_-]+/g, ' '))) || '';
+  // name: the deck's own name ("Psychology::psychC::Memory" keeps Anki's tree). dirs: the folders the file sits in on the PC, outermost first.
+  // base: which of dirs was picked with "Import a folder" (that one and all below it are copied). paths: folders in the app now.
+  // Returns { path: the folder names, name: the deck name, subject }.
+  function placeDeck({ name, dirs = [], base = null, parent = false }, paths, subjects) {
+    const tidy = n => String(n || '').replace(/::/g, '-').trim().slice(0, 40), same = (a, b) => a.toLowerCase() === b.toLowerCase();
+    const about = x => subjectIn(x, subjects), top = x => paths.some(p => same(p, x)), last = p => p.split('::').pop();
+    const parts = String(name).split('::').map(tidy).filter(Boolean);
+    if (parts.length > 1 && parts[0] === 'FocusRevise') parts.shift(); // this app's own export puts everything in that folder
+    // Everything down to Downloads, Documents... is where the PC keeps files, not the student's own order.
+    let from = 1 + dirs.findLastIndex((x, i) => PC_PLACE.test(x.trim()) && (base === null || i <= base));
+    while (from < dirs.length && PC_FOLDER.test(dirs[from].trim())) from++;
+    // Start at the folder named after a subject, or one the app already has at the top; else at the picked folder.
+    let start = dirs.findIndex((x, i) => i >= from && (about(x) || top(tidy(x))));
+    if (base !== null) start = Math.max(from, start < 0 ? base : Math.min(start, base));
+    // Anki's own tree is better than folders on the PC that say nothing about the subject.
+    let disk = start >= 0 ? dirs.slice(start) : parts.length > 1 ? [] : dirs.slice(Math.max(from, dirs.length - 2)); // nothing known: only the nearest two, not the whole drive
+    disk = disk.map(tidy).filter(Boolean);
+    if (parts.length > 1 && about(parts[0]) && !disk.some(x => same(x, parts[0]))) disk = [];
+    // Both trees share a folder: join them there, so Psychology does not end up inside Psychology.
+    const join = parts.length > 1 ? disk.findIndex(x => same(x, parts[0])) : disk.length && same(disk[disk.length - 1], parts[0] || '') ? disk.length - 1 : -1;
+    const inOwn = parts.length === 1 && join >= 0; // psychC/psychC.apkg: the deck goes in the folder psychC
+    let full = [...(join >= 0 ? disk.slice(0, join) : disk), ...parts];
+    // Not under a folder at the top yet: if exactly one folder in the app has this name (psychC, inside Psychology), use that one.
+    if ((start < 0 || base !== null) && !top(full[0]) && !about(full[0])) {
+      for (let i = start < 0 ? full.length - 1 : 0; i >= 0; i--) {
+        const hits = ANY_SUBJECT.test(full[i]) ? [] : paths.filter(p => same(last(p), full[i]));
+        if (hits.length === 1) { full = [...hits[0].split('::'), ...full.slice(i + 1)]; break; }
+      }
+    }
+    // The app's own spelling: "psychology" goes in "Psychology".
+    let known = '';
+    full = full.map(x => { const want = known ? known + '::' + x : x, hit = paths.find(p => same(p, want)); known = hit || want; return hit ? last(hit) : x; });
+    const isFolder = inOwn || parent || paths.includes(full.join('::'));
+    return { path: (isFolder ? full : full.slice(0, -1)).join('::'), name: full[full.length - 1], subject: full.map(about).find(Boolean) || '' };
+  }
+
   // Cards -> Anki text export (tab-separated). Fields with a tab, newline or quote are quoted, as Anki does.
   // Any YouTube address (phone app, live, shorts, with a time or playlist) as a plain video link, or ''.
   function youtubeLink(text) {
@@ -1095,7 +1140,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
     });
   }
 
-  const api = { plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);
