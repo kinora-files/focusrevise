@@ -50,6 +50,54 @@
     'S2.7': 'a particle in equilibrium under forces at angles, statics on rough planes, ladders and rods against walls (moments and resolving), connected particles on slopes.',
     'S2.8': 'constant acceleration with i and j vectors, projectiles in vectors, position, velocity and acceleration as vector functions of time by calculus.',
   };
+  // Where real students lose marks on each chapter, from the examiners' reports (2023-2025), in our own words.
+  const LOST = {
+    'P1.1': 'only rationalising part of the denominator; writing 8x^(-1/2) as 1/(8 root x).',
+    'P1.2': 'no concluding sentence after the discriminant; keeping an answer the question rules out; a sign slip when completing the square with a negative x^2.',
+    'P1.3': 'choosing the region between the critical values when it is outside; not turning the inequality round when dividing by a negative; "and" where "or" is needed; set notation without the union sign.',
+    'P1.4': 'forgetting to scale by a constant found from one more point on the curve; giving an expression when an equation was asked; moving f(x - 2) to the left.',
+    'P1.5': 'leaving the equation in the wrong form; saying what the gradient is but not what it means in the context with units.',
+    'P1.6': 'the signs of the centre; leaving the radius squared or not simplified; showing a point is inside without comparing the distance with the radius and saying so.',
+    'P1.7': 'no final statement such as "so there is only one real root"; checking only some of the cases in a proof by exhaustion; no conclusion at the end of a proof.',
+    'P1.8': 'not raising the number in front of x to the power; missing brackets round (bx)^2; stopping before the coefficient asked for.',
+    'P1.9': 'using sin in the cosine rule; missing the second angle; rounding too early.',
+    'P1.10': 'missing solutions in the interval; dividing by sin x or cos x and losing solutions; not changing the interval for 2x or x + 30.',
+    'P1.11': 'adding vectors that should be subtracted; missing one of two possible positions of a point; no diagram.',
+    'P1.12': "leaving out the limit or the \"f'(x) =\" in first principles; a stray + c; not saying which way the inequality goes for decreasing; giving x but not y.",
+    'P1.13': 'no + c; not showing the limits put in; ignoring an area below the axis.',
+    'P1.14': 'log(a + b) treated as log a + log b; keeping an answer that makes a log of a negative number; not writing out the full model at the end; no units (£1500, not 1500).',
+    'P2.1': 'missing the constant or linear part of an improper fraction; mixing up quotient and remainder; a contradiction that is never stated.',
+    'P2.2': 'not rejecting the extra solution of a modulus equation; confusing f inverse with f dashed or with 1/f; doing combined transformations in the wrong order.',
+    'P2.3': 'using the wrong common difference sign; keeping a second value of n that makes no sense in the context; (n - 1)d without brackets.',
+    'P2.4': 'not taking the constant out of the bracket first; missing brackets round a negative term; no range of validity.',
+    'P2.5': 'calculator in degrees; cos 3x approximated as 1 - 3x^2/2 with no brackets; forgetting to subtract the triangle; thinking "x is small" means the answer is 0.',
+    'P2.6': 'skipping a line in a proof; using theta when the equation has 2 theta; losing a solution when square rooting.',
+    'P2.7': 'using the wrong quadrant for alpha; not using the result just proved in the "hence" part; only one of the two solutions.',
+    'P2.8': 'using a value of t outside the given range; giving the equation with no domain.',
+    'P2.9': 'dividing dx/dt by dy/dt the wrong way up; no product rule; differentiating e^(4x^2) without multiplying by 8x; using the x coordinate as t.',
+    'P2.10': 'a change of sign with no mention that the function is continuous; not writing the numbers substituted into Newton-Raphson; stopping the iteration too soon; wrong number of decimal places.',
+    'P2.11': 'no constant of integration, so the model cannot be found; signs in integration by parts; not multiplying by 1/k when the bracket is (a - kx); time left in hours when minutes were asked.',
+    'P2.12': 'stating "isosceles" without saying which two sides are equal; no final conclusion; missing the second possible position of a point.',
+    'S1.1': 'confusing stratified with quota; an advantage that is not about this context; no random step in the method.',
+    'S1.2': 'giving the variance for the standard deviation; using a rounded mean in the next step; dividing by the number of classes and not the total frequency.',
+    'S1.3': 'comparing only averages; no context; frequency read straight from the height of a histogram bar.',
+    'S1.4': 'an interpretation with no units or context (say how much y changes for each extra 1 of x); saying "non-linear" with no reason from the diagram.',
+    'S1.5': 'leaving out a case for "at least"; adding along branches; saying "they do not affect each other" in place of "independent".',
+    'S1.6': 'P(X > 3) worked out as 1 - P(X <= 2); not saying which distribution is used; answers cut off and not rounded to 3 significant figures.',
+    'S1.7': 'finding P(X = 8) in place of P(X >= 8); comparing with 5% in each tail of a two-tailed test; leaving out one tail or X = 0; no conclusion in context, or one that is too certain.',
+    'S1.8': 'criticising something that is not part of the model; saying a particle has no mass.',
+    'S1.9': 'giving a fraction or 4 figures after using g = 9.8; wrong units for acceleration; a sign chosen halfway through.',
+    'S1.10': 'using mass in place of weight; subtracting a resistance that should be added; no direction shown on the diagram.',
+    'S1.11': 'using suvat when acceleration is not constant; no constant when integrating; giving velocity when speed was asked.',
+    'S2.1': 'H0 written about r in place of rho; comparing r with the significance level; a conclusion that contradicts itself.',
+    'S2.2': 'swapping P(A | B) and P(B | A); using P(A) x P(B) without knowing they are independent.',
+    'S2.3': 'a missing minus sign on the z value below the mean; z values with fewer than 4 decimal places; a continuity correction where none is needed; variance used for the standard deviation; testing with the sample mean in place of the H0 mean.',
+    'S2.4': 'leaving out the weight of the rod; missing distances; not saying which point moments are taken about.',
+    'S2.5': 'sin and cos swapped; R taken as mg on a slope; saying "forces balance" when the question asks what happens (it stays at rest).',
+    'S2.6': 'not splitting the velocity into components; upwards and downwards signs mixed; assuming the time to the top is half the flight when it lands lower; vague limits of the model.',
+    'S2.7': 'a reaction drawn vertically when it should be at right angles to the rod; missing the weight; sin and cos swapped in moments.',
+    'S2.8': 'giving a velocity when speed was asked; losing i and j; a bearing found from the wrong angle.',
+  };
   // [chapter, stars, question, mark scheme (one line = 1 mark), model answer, graph the answer needs]
   const sketch = (title, x, y, fn, points) => ({ title, x_label: 'x', y_label: 'y', x, y, numbers: true, lines: [{ label: title, fn }], points });
   const Q = [
@@ -784,7 +832,8 @@ A load of weight \(W\) newtons is now placed on the beam at \(B\). The beam is o
   const book = () => (typeof module !== 'undefined' && module.exports ? require('./logic2.js') : root.Logic2).BOOK;
   const chapter = code => { const [, b, y, c] = code.match(/^([PS])(\d)\.(\d+)$/); return book().find(x => x.group.startsWith(b === 'P' ? 'Pure' : 'Stats') && x.y === +y && x.c === +c); };
   // The note for a chapter label, or ''.
-  const note = label => { const k = Object.keys(NOTES).find(k => chapter(k).label === label); return k ? NOTES[k] : ''; };
+  const note = (label, from = NOTES) => { const k = Object.keys(from).find(k => chapter(k).label === label); return k ? from[k] : ''; };
+  const lost = label => note(label, LOST);
   // Ready for the question bank: same shape as an AI question.
   let made; // built once; callers get copies, as marks and drafts are written on them
   const questions = () => (made ||= Q.map(([code, stars, question, mark_scheme, model_answer, answer_graph, graph], i) => {
@@ -797,6 +846,6 @@ A load of weight \(W\) newtons is now placed on the beam at \(B\). The beam is o
     const c = chapter(code);
     return { id: 'mbm' + i, subject: 'Maths', level: 'alevel', topic: c.label, chapters: [c.label], stars, data: '', graph: null, question, options, answer: 0, why, source: 'bank' };
   })).map(q => ({ ...q }));
-  const api = { NOTES, note, questions, mcqs };
+  const api = { NOTES, LOST, note, lost, questions, mcqs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MathsBook = api;
 })(typeof window !== 'undefined' ? window : globalThis);

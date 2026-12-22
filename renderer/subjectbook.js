@@ -134,6 +134,90 @@
       'Relationships': 'sexual selection, self-disclosure, social exchange, equity, investment model, virtual and parasocial relationships.',
     },
   };
+  // Where real students lose marks on each topic, from the examiners' reports (2022-2025), in our own words.
+  const LOST = {
+    Economics: {
+      'Production possibility frontiers': 'movement along the curve described as growth; opportunity cost with no figures.',
+      'Price elasticity of demand': 'the change divided by the new value and not the first; no link from elastic or inelastic to total revenue.',
+      'Price elasticity of supply': 'a negative sign on PES; using reasons for elastic demand (such as substitutes) to explain supply.',
+      'Price determination and equilibrium': 'no old and new equilibrium marked; axes not labelled.',
+      'Consumer and producer surplus': 'shading the wrong triangle; not saying whether the area got bigger or smaller.',
+      'Indirect taxes and subsidies': 'the cost of a subsidy drawn with the old quantity (it is subsidy per unit times the new quantity); saying the whole tax is paid by buyers.',
+      'Behavioural economics': 'naming a bias without showing it in the case given.',
+      'Externalities': 'welfare loss triangle pointing the wrong way; not using "third party"; private and external costs mixed up.',
+      'Information gaps and asymmetric information': 'defining it but never showing how resources end up in the wrong place (too much or too little bought).',
+      'Maximum and minimum prices': 'a minimum price drawn below equilibrium; excess supply not marked.',
+      'GDP and real vs nominal': 'more than one limitation when one was asked; no figure from the data.',
+      'Inflation and CPI': 'causes given when effects were asked; saying prices fall when inflation falls.',
+      'Unemployment measures and types': 'mixing up unemployed and inactive (not looking for work); a number quoted as a rate.',
+      'Balance of payments': 'the current account mixed up with the government budget.',
+      'Aggregate demand and its components': 'axes labelled price and quantity (they are price level and real output).',
+      'Aggregate supply (short run)': 'calling a left shift an increase; mixing up SRAS with productive capacity.',
+      'The multiplier': 'no formula; not saying what happens to real GDP in the end.',
+      'Economic growth: causes and constraints': 'short-run and long-run growth not separated; living standards treated as income only.',
+      'Conflicts between objectives': 'policies described with no conflict between two named objectives.',
+      'Fiscal policy': 'a deficit (one year) mixed up with the debt (the total).',
+      'Business objectives': 'the wrong output on the diagram: revenue is highest at MR = 0 and profit at MC = MR.',
+      'Oligopoly': 'a list of features with no explanation of how firms react to each other.',
+      'Game theory': 'a payoff table that does not show why a firm would cheat; the table never used in the text.',
+      'Perfect competition': 'allocative efficiency defined without P = MC.',
+      'Monopoly': 'profit area drawn to the wrong curve; no evidence of market power from the case.',
+      'Contestable markets': 'judging it by the number of firms and not by how easy it is to enter and leave; sunk costs mixed up with all fixed costs.',
+      'Wage determination': 'axes not labelled wage and quantity of labour; no reason why demand or supply moved.',
+      'National minimum wage': 'drawn below equilibrium; the gap called unemployment without marking the two quantities.',
+      'Comparative and absolute advantage': 'opportunity cost worked out the wrong way round.',
+      'Terms of trade': 'export prices minus import prices (it is an index: export over import times 100); saying a rise always helps the current account.',
+      'Exchange rate changes and the economy': 'reading which currency rose the wrong way round.',
+      'Marshall-Lerner and J-curve': 'used for changes that are not about the exchange rate.',
+      'Inequality and the Lorenz curve': 'income and wealth mixed up.',
+      'Measures of development (HDI)': 'a definition of HDI with no figure from the data; faults of GDP given as faults of HDI.',
+      'Public sector finances: deficit and debt': 'defining both terms but not saying how one adds to the other.',
+    },
+    Business: {
+      'Market research and sampling': 'a general answer that fits any business; primary and secondary mixed up; saying a sample is biased with no reason from the case.',
+      'Price and income elasticity': 'the calculation upside down (price over quantity); "elastic" and "inelastic" swapped.',
+      'The marketing mix (7Ps)': 'describing the Ps with no reason why they suit this business.',
+      'Capacity utilisation': 'output divided the wrong way round; no effect on unit cost.',
+      'Lean production': 'just in time defined as "stock arriving just in time" and no more; no risk weighed up.',
+      'Inventory control': 're-order lines drawn with the wrong slope.',
+      'Profitability ratios': 'quoting a profit figure without working out the margin; answers not to 2 decimal places; £ written on a percentage.',
+      'Sources of finance': 'saying organic growth can only use its own money; risk never weighed up when the question is about risk.',
+      'Investment appraisal': 'ignoring a negative cash flow; forgetting to take away the first cost; no £ sign or thousands.',
+      'Motivation theories': 'mixing up Taylor, Maslow and Herzberg; pay called a motivator in Herzberg; commission mixed up with a bonus.',
+      "Porter's generic strategies": 'cost leadership mixed up with low prices; differentiation described but not used to answer the question.',
+      "Ansoff's matrix": 'market development and product development swapped.',
+      'Mergers and takeovers': 'organic and inorganic growth described with no limits of each; no recommendation.',
+      'Organisational culture': 'power culture treated as just a bossy leader; no link to the kind of business.',
+      'Globalisation and multinationals': 'ethnocentric and polycentric swapped; a stronger pound read as a stronger dollar; no link back to profit when profit is the aim.',
+      'Corporate social responsibility': 'health and safety law given as CSR; good and bad points of CSR listed with no link to the decision asked about.',
+    },
+    Psychology: {
+      'Conformity': 'types and explanations mixed up; theory with no quote or detail from the scenario.',
+      'Obedience (Milgram)': 'telling the story of the study and not explaining the behaviour asked about.',
+      'Minority influence': 'only one of the processes asked for; criticising a lab study without saying what that means for the theory.',
+      'Multi-store model of memory': 'evaluating the study and not the model.',
+      'Explanations for forgetting': 'mixing up interference and retrieval failure.',
+      'Eyewitness testimony': 'the wrong factor (leading questions, post-event discussion and anxiety are different); no use of the information given.',
+      'Explanations of attachment': 'learning theory and Bowlby mixed up; critical period with no link to what happens later.',
+      'Strange Situation': 'the types named but not how each behaves.',
+      'Maternal deprivation': 'deprivation and privation treated as the same.',
+      'Phobias': 'only classical conditioning (getting the fear), with nothing on operant conditioning (keeping it).',
+      'Treating phobias': 'steps listed with no reason why they work.',
+      'Depression': 'emotional, behavioural and cognitive features mixed up.',
+      'OCD': 'low mood or obsessions put under the wrong kind of characteristic.',
+      'Learning approaches': 'negative reinforcement called punishment; vicarious reinforcement defined but not used on the person in the scenario.',
+      'Biological approach': 'copying phrases from the scenario and calling it application; genotype and phenotype swapped.',
+      'Cognitive approach': 'cognitive neuroscience answered as brain scanning only.',
+      'Biological rhythms': 'no example when an example was asked for; pacemakers and zeitgebers swapped.',
+      'Localisation of function': 'Phineas Gage used as proof of recovery; cases told as stories with no link to the question.',
+      'Experimental design': 'a design named with no reason from this study.',
+      'Sampling': 'stratified sampling with no proportions or no random choice inside each group.',
+      'Data handling and statistics': 'answers not to the decimal places asked; a graph with no title or labels.',
+      'Statistical tests': 'the right test with reasons that do not mention this study (difference or link, design, kind of data); a Type I error defined but not put in context.',
+      'Issues and debates': 'general points on ethics or validity that are never tied back to the theory asked about.',
+      'Schizophrenia': 'symptoms described when an explanation was asked for.',
+    },
+  };
 
   // Diagram helpers: axes run 0-10 with no numbers.
   const D = (title, x_label, y_label, lines, points = []) => ({ title, x_label, y_label, x: [0, 10], y: [0, 10], numbers: false, lines, points });
@@ -451,7 +535,8 @@
   // Tariff of the long essay for each board. Other boards: the AQA one.
   const LONG = { Economics: { Edexcel: 25, AQA: 25 }, Business: { Edexcel: 20, AQA: 16 }, Psychology: { AQA: 16 } };
   const logic = () => (typeof module !== 'undefined' && module.exports ? require('./logic.js') : root.Logic);
-  const note = label => { for (const s of Object.values(NOTES)) if (s[label]) return s[label]; return ''; };
+  const note = (label, from = NOTES) => { for (const s of Object.values(from)) if (s[label]) return s[label]; return ''; };
+  const lost = label => note(label, LOST);
   const made = {}; // built once for each board; callers get copies, as marks and drafts are written on them
   const questions = (board = 'AQA') => (made[board] ||= Q.map(([subject, topic, stars, m, type, question, points, model_answer, case_study, answer_graph, graph], i) => {
     const marks = m === 'L' ? LONG[subject][board] || LONG[subject].AQA : m, L = logic();
@@ -461,6 +546,6 @@
   })).map(q => ({ ...q }));
   let madeMc;
   const mcqs = () => (madeMc ||= MC.map(([subject, topic, stars, question, options, why, data], i) => ({ id: 'sbm' + i, subject, level: 'alevel', topic, chapters: [topic], stars, data: data || '', graph: null, question, options, answer: 0, why, source: 'bank' }))).map(q => ({ ...q }));
-  const api = { NOTES, note, questions, mcqs };
+  const api = { NOTES, LOST, note, lost, questions, mcqs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SubjectBook = api;
 })(typeof window !== 'undefined' ? window : globalThis);

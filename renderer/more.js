@@ -181,6 +181,11 @@
       '🃏 New button in the Windows app: Import a folder. Pick your whole Psychology folder and every deck goes in with the same folders.',
       '📤 Export to Anki now keeps your folders.',
     ],
+    '1.28.0': [
+      '📝 New questions and explanations now target the mistakes examiners say students really make, in Maths, Economics, Business and Psychology.',
+      '📐 Maths questions follow the real Edexcel paper design, and hypothesis test questions with a wrong critical region are thrown away.',
+      '🎯 Edexcel Economics 8-mark questions are marked by points, like the real paper. A curve with the wrong label no longer gets its marks.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

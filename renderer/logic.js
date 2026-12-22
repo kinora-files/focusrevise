@@ -136,7 +136,9 @@
   // What exam questions on each picked chapter look like (mathsbook.js). Batches are for one chapter, so this stays short.
   const mathsBook = () => (typeof module !== 'undefined' && module.exports ? require('./mathsbook.js') : root.MathsBook);
   const subjectBook = () => (typeof module !== 'undefined' && module.exports ? require('./subjectbook.js') : root.SubjectBook);
-  const chapterNotes = list => list.slice(0, 6).map(t => { const n = mathsBook()?.note(t) || subjectBook()?.note(t); return n ? `\nIn "${t}" exam questions use: ${n}` : ''; }).join('');
+  // What examiner reports say students get wrong in this topic.
+  const lostMarks = t => mathsBook()?.lost(t) || subjectBook()?.lost(t) || '';
+  const chapterNotes = list => list.slice(0, 6).map(t => { const n = mathsBook()?.note(t) || subjectBook()?.note(t), l = lostMarks(t); return `${n ? `\nIn "${t}" exam questions use: ${n}` : ''}${l ? `\nReal students lose marks on "${t}" like this: ${l} Let some questions test for these, and never warn about them in the question.` : ''}`; }).join('');
   const topicRule = topic => {
     const t = topicList(topic);
     return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.${t.some(x => CHAPTER.test(x)) ? ' These are chapters of the textbook, and the student has not picked the others: no part may test a method from another chapter, even where the style notes above say to join chapters. Routine steps such as solving or simplifying are fine and do not count as a chapter. "chapters" may only name the ones given here; if a question would need another chapter, write a different question.' : ''}${chapterNotes(t)}` : '';
@@ -272,6 +274,10 @@ Solve every part yourself and check the numbers work before you reply. Before yo
 - Where a shape has lettered points, name every point, length and angle.
 - For sketches ask for where the curve meets the axes, turning points and equations of asymptotes.
 - Sometimes show a student's wrong working and ask for the mistake and the correct answer.
+- One part is worth 5 marks at most: split anything longer. One fact per sentence, short sentences, and a list for three or more given facts.
+- A mistake in one part must not block the next: give the result with "Show that", then use it, or make the next part stand alone.
+- Easy questions (1 or 2 stars) are short, familiar and one method. Across a set about half the marks are for methods, a quarter for reasoning and proof, a quarter for problems and models.
+- The mark scheme says what the last mark needs: a conclusion in words for "show" and "prove", units in a model, "continuous" with a change of sign, 2 or 3 significant figures after \\(g = 9.8\\), and a hypothesis test's conclusion in context and not too certain.
 - Harder questions give less help: fewer parts, methods not named, and ideas from 2 or 3 chapters joined together. Hide a known method inside a new form, such as a quadratic in a power, a logarithm or a square root.`;
   const STARS = `"stars": how hard the question is, 1 to 5, against every question on this course (not against the others in this set). Most questions are 2 or 3. Never give a high rating to make a set look varied:
 1 = one routine step. 2 = one standard method, however many lines (at A-level: rationalise a denominator, complete the square, find a tangent). 3 = a standard exam question that links two ideas or needs an equation set up. 4 = several steps, unknown constants or mixed topics, method not given. 5 = unfamiliar, needs an idea the student must find alone.`;
@@ -338,7 +344,7 @@ Reply with ONLY a JSON object with these keys:
  "analogy": "an everyday comparison that makes it click",
  "key_terms": [{"term": string, "meaning": "one short sentence"}],
  "exam_tips": ["what examiners look for, from mark schemes and examiner reports"],
- "common_mistakes": [string],
+ "common_mistakes": [string]${lostMarks(topic) ? ` (examiners report these, so include them: ${lostMarks(topic)})` : ''},
  "check_questions": [{"q": string, "a": string}] (3 quick questions to test understanding),
  "diagram": the key diagram or graph for this topic if it has one (e.g. a PPF, supply and demand, a function graph), else null, in this format: ${GRAPH.slice(GRAPH.indexOf('{'))}}` },
     ],
@@ -490,7 +496,7 @@ Reply with ONLY JSON: {"title": "paper name and year if shown, else empty", "que
 - Judge each scale alone. Strong analysis with no evaluation keeps its high level but gets ev_level 0. The same sentence can't count twice.` : ''}`
         : type === 'calc'
           ? 'This is a CALCULATION question. Award method marks (M) for correct working shown and accuracy marks (A) for correct answers, as a real mark scheme would. Follow through (ft) errors only where the mark scheme allows. A correct final answer with no working gets only the marks the mark scheme allows for that. Rounding: a correct answer given to MORE figures than asked (24.82 for 24.8) keeps its mark; one rounded too much (7.2 for 7.24) loses one mark, once in the whole question, not once per part. Accept any equal form (0.5, \\(\\frac{1}{2}\\), 50%) unless a form was asked for. A step not written down still earns its method mark when the next correct line could only come from it.'
-          : `This is a POINT-MARKED question. Each creditworthy point earns its marks (usually 1). Total available: ${marks}. List every point you award AND the key points that were missing, with the marks each is worth.`;
+          : `This is a POINT-MARKED question. Each creditworthy point earns its marks (usually 1). Total available: ${marks}. List every point you award AND the key points that were missing, with the marks each is worth.${skillRule(subject, level, board, marks)}`;
       return [
         { role: 'system', content: `You are a strict, fair, senior ${board} ${L} ${subject} examiner. You mark exactly as a real ${board} examiner would, and you are harsh rather than generous.
 Rules:
@@ -501,7 +507,7 @@ Rules:
 5. Spelling and grammar only matter where they make the meaning unclear (or where the mark scheme gives marks for them). Wrong key terms are wrong.
 6. Feedback must be specific, objective and kind: say what went well as clearly as what went wrong.
 7. Before saying a figure, date or fact in the answer is wrong, check it word for word against the case study and the photos. If it matches, it is NOT an error. Never invent mistakes.
-8. Diagrams count as part of the answer. Look at every diagram in the photos: credit correct axes, labels, curves, shifts and equilibrium points, and say exactly what is wrong if anything is. Never say there is no diagram when a photo shows one. ${STYLE}` },
+8. Diagrams count as part of the answer. Look at every diagram in the photos: credit correct axes, labels, curves, shifts and equilibrium points, and say exactly what is wrong if anything is. A curve with the wrong label is the wrong curve: it loses its own mark and the marks for any shift or new equilibrium that depend on it. Unlabelled axes lose their mark. Never say there is no diagram when a photo shows one. ${STYLE}` },
         { role: 'user', content: `Exam board: ${board}. Level: ${L}. Subject: ${subject}.
 Question (${marks} marks): ${question}
 ${caseStudy ? `Case study / extract:\n"""${caseStudy}"""\n` : ''}${hasCaseImages ? 'The case study / extract is also in the photo(s).\n' : ''}Mark scheme: ${markScheme || (hasSchemeImages ? '(see the mark scheme photo)' : '(none supplied)')}
@@ -639,8 +645,9 @@ Reply with ONLY JSON:
   // ---------- Mark types and level bands ----------
   // Command words that usually mean a levels-of-response (essay-style) mark scheme.
   const LEVEL_WORDS = /\b(evaluate|assess|discuss|to what extent|justify|analy[sz]e|examine|how far|recommend|compare and contrast|debate|do you agree)\b/i;
-  function markType(question, marks, subject) {
+  function markType(question, marks, subject, about) {
     const m = Number(marks) || 0, q = String(question || '');
+    if (paper({ subject, ...about })?.points?.includes(m)) return 'points';
     if (/maths|mathematics|further maths/i.test(subject || '') || (/\b(calculate|work out|show that|determine the value)\b/i.test(q) && m <= 9)) return 'calc';
     if (m >= 6 && (LEVEL_WORDS.test(q) || m >= 9 || (/\b(explain|describe)\b/i.test(q) && m === 6))) return 'levels';
     return 'points';
@@ -657,8 +664,8 @@ Reply with ONLY JSON:
   // How each exam board really marks its long A-level questions, from its published mark schemes (2019-2025).
   // "+": evaluation has its own levels and marks, given on top of the first set.
   const PAPERS = {
-    'Economics|Edexcel': { bands: { 8: '1-2, 3-4, 5-6 + 1-2', 10: '1-2, 3-4, 5-6 + 1-2, 3-4', 12: '1-2, 3-5, 6-8 + 1-2, 3-4', 15: '1-3, 4-6, 7-9 + 1-2, 3-4, 5-6', 25: '1-4, 5-8, 9-12, 13-16 + 1-3, 4-6, 7-9' },
-      tariffs: '1, 2, 4 or 5 marks (points or calc: define, calculate, explain), 8 (examine), 10 (assess), 12 (discuss), 15 (discuss), 25 (evaluate)' },
+    'Economics|Edexcel': { bands: { 10: '1-2, 3-4, 5-6 + 1-2, 3-4', 12: '1-2, 3-5, 6-8 + 1-2, 3-4', 15: '1-3, 4-6, 7-9 + 1-2, 3-4, 5-6', 25: '1-4, 5-8, 9-12, 13-16 + 1-3, 4-6, 7-9' },
+      points: [8], tariffs: '1, 2, 4 or 5 marks (points or calc: define, calculate, explain, draw), 8 (examine two..., type "points": 2 knowledge, 2 application, 2 analysis and 2 evaluation marks), 10 (assess), 12 (discuss), 15 (discuss), 25 (evaluate)' },
     'Economics|AQA': { bands: { 9: '1-3, 4-6, 7-9', 10: '1-3, 4-7, 8-10', 15: '1-5, 6-10, 11-15', 25: '1-5, 6-10, 11-15, 16-20, 21-25' },
       tariffs: '2 or 4 marks (points or calc: define, calculate, use data, draw a diagram), 9 (explain, levels), 10 (to what extent does the data support, levels), 15 (explain, levels, no evaluation needed), 25 (evaluate or assess, levels)' },
     'Business|Edexcel': { bands: { 8: '1-2, 3-5, 6-8', 10: '1-2, 3-4, 5-6, 7-10', 12: '1-2, 3-4, 5-8, 9-12', 20: '1-4, 5-8, 9-14, 15-20' },
@@ -670,11 +677,13 @@ Reply with ONLY JSON:
   };
   // How many marks go to each skill, so an answer that shows only one of them can't score as if it showed them all.
   const SKILLS = {
-    'Psychology|AQA': { 8: '3 marks for knowledge (AO1) and 5 for evaluation (AO3): description with no evaluation gets level 2 low at most', 16: '6 marks for knowledge (AO1) and 10 for evaluation (AO3): description with no evaluation gets level 2 low at most, however accurate and detailed it is' },
+    'Economics|Edexcel': { 4: 'usually 2 for knowledge, 1 or 2 for application and 1 for analysis. No evaluation marks. A labelled diagram can earn knowledge, application or analysis marks', 5: '3 for knowledge and analysis together and 2 for application to the data. A diagram alone earns 2 at most. No evaluation marks', 8: 'two separate points, each with 1 knowledge, 1 application (a figure or fact from the data) and 1 analysis mark, then 2 for evaluation: two short comments that weigh up (which matters more, how big, short run or long run) or one that is developed. Never give more than 2 marks to one skill', 10: '2 knowledge, 2 application, 2 analysis, 4 evaluation', 12: '2 knowledge, 2 application, 4 analysis, 4 evaluation', 15: '3 knowledge, 3 application, 3 analysis, 6 evaluation', 25: '4 knowledge, 4 application, 8 analysis, 9 evaluation' },
+    'Economics|AQA': { 9: 'explanation only, no evaluation marks. The top level needs an accurate, labelled diagram that the text uses, when the question asks for one', 15: 'explanation only: evaluation earns nothing extra', 25: 'the top level needs supported evaluation all through the answer and in the conclusion. Good analysis with little or weak evaluation gets level 3 at most' },
+    'Psychology|AQA': { 6: 'when the question gives a scenario, all 6 marks are for applying theory to it: theory with no link to the scenario gets 1 mark at most, and covering only one of two parts gets 3 at most', 8: '3 marks for knowledge (AO1) and 5 for evaluation (AO3): description with no evaluation gets level 2 low at most. If the question gives a scenario to refer to, it is 3 knowledge, 2 application and 3 evaluation', 16: '6 marks for knowledge (AO1) and 10 for evaluation (AO3): description with no evaluation gets level 2 low at most, however accurate and detailed it is. If the question gives a scenario to refer to, it is 6 knowledge, 4 application and 6 evaluation' },
     'Business|AQA': { 16: '2 for knowledge, 3 for application, 4 for analysis and 7 for evaluation: theory that is not used on this business stays in level 1, and analysis with no judgement gets level 2 at most', 20: '4 for knowledge, 3 for application, 5 for analysis and 8 for evaluation', 24: '5 for knowledge, 4 for application, 6 for analysis and 9 for evaluation', 25: '5 for knowledge, 4 for application, 6 for analysis and 10 for evaluation' },
     'Business|Edexcel': { 8: '2 each for knowledge, application, analysis and evaluation', 10: '2 for knowledge, 2 for application, 3 for analysis and 3 for evaluation', 12: '2 for knowledge, 2 for application, 4 for analysis and 4 for evaluation', 20: '4 for knowledge, 4 for application, 6 for analysis and 6 for evaluation' },
   };
-  const skillRule = (subject, level, board, marks) => { const t = level === 'alevel' && SKILLS[`${subject}|${board}`]?.[Number(marks)]; return t ? `\n- Marks behind the levels: ${t}. A mark scheme given above that says otherwise wins.` : ''; };
+  const skillRule = (subject, level, board, marks) => { const t = level === 'alevel' && SKILLS[`${subject}|${board}`]?.[Number(marks)]; return t ? `\n- Marks for each skill in this question: ${t}. A mark scheme given above that says otherwise wins.` : ''; };
   const paper = ({ subject, level, board } = {}) => (level === 'alevel' && PAPERS[`${subject}|${board}`]) || null;
   const boardBands = (marks, about) => { const t = paper(about)?.bands[Number(marks)]; return t ? parseBands(t, marks) : null; };
   const tariffRule = (subject, level, board, max) => {
@@ -697,6 +706,8 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
   }
   // The board's real bands go in the mark scheme when the AI made up its own.
   function boardLevels(q, about) {
+    // A tariff this board marks by points (Edexcel Economics, 8 marks): any levels the AI made up go.
+    if (q.type === 'levels' && paper(about)?.points?.includes(Number(q.marks))) return { ...q, type: 'points', mark_scheme: q.mark_scheme.filter(t => !/^\s*[a-z ,&]{0,40}[:-]?\s*level \d/i.test(t)) };
     const bands = q.type === 'levels' && boardBands(q.marks, about);
     if (!bands || bandsText(schemeBands(q.mark_scheme, q.marks) || []) === bandsText(bands)) return q;
     const judge = /evaluat|assess|discuss|justify|to what extent|recommend/i.test(q.question);

@@ -63,4 +63,26 @@ assert.ok(Graph.pointsFit(sd(5)) && !Graph.pointsFit(sd(4)));
 assert.ok(Graph.pointsFit(sd(3, [{ label: 'Pmax', points: [[0, 3], [10, 3]] }])));
 assert.ok(Graph.pointsFit({ ...sd(4), lines: [{ label: 'D', points: [[1, 9], [9, 1]] }] }) && !Graph.pointsFit(null));
 assert.ok(Graph.pointsFit({ ...sd(4), lines: [4, 6].map(r => ({ label: 'PPF', curve: true, points: [[0, r], [r / 2, r * 0.8], [r, 0]] })) }));
+// Edexcel Economics marks 8-mark questions by points; other papers use levels there.
+const ab = board => ({ level: 'alevel', board });
+assert.strictEqual(L.markType('Examine two effects of a rise in price.', 8, 'Economics', ab('Edexcel')), 'points');
+assert.strictEqual(L.markType('Assess the effect of a rise in price.', 8, 'Business', ab('Edexcel')), 'levels');
+const eight = L.boardLevels({ type: 'levels', marks: 8, question: 'Examine two effects.', mark_scheme: ['Level 1: 1-2 marks', 'Demand falls (1)'] }, { subject: 'Economics', ...ab('Edexcel') });
+assert.ok(eight.type === 'points' && eight.mark_scheme.join() === 'Demand falls (1)');
+// What students lose marks on: every note is for a real topic, and reaches the questions and the explanations.
+const M = require('../renderer/mathsbook.js');
+for (const s of Object.keys(S.LOST)) for (const x of Object.keys(S.LOST[s])) assert.ok(T[s].alevel.some(o => L.plainTopic(o) === L.plainTopic(x)), `lost marks for an unknown topic: ${x}`);
+const L2 = require('../renderer/logic2.js'), chapters = L2.BOOK.map(x => x.label).filter(x => M.note(x));
+assert.ok(chapters.length >= 40 && chapters.every(x => M.lost(x)), 'a maths chapter has no lost marks: ' + chapters.filter(x => !M.lost(x)));
+assert.ok(S.lost('Monopoly') && !S.lost('Not a topic'));
+assert.ok(L.PROMPTS.practice('Monopoly', 'Economics', 'alevel', 'Edexcel', 3, 12)[1].content.includes(S.lost('Monopoly')));
+assert.ok(L.PROMPTS.explain('Monopoly', 'Economics', 'alevel', 'Edexcel').some(m => m.content.includes(S.lost('Monopoly'))));
+assert.ok(!L.PROMPTS.explain('Not a topic', 'Economics', 'alevel', 'Edexcel').some(m => m.content.includes('examiners report')));
+// A binomial critical region that is one out is caught; the right one, and one-tailed ones, pass.
+const region = (n, p, pct, h1, r) => L2.wrongSum({ question: `Using a \\(${pct}\\%\\) significance level, find the critical region.`, model_answer: `\\(X \\sim B(${n}, ${p})\\). \\(H_1: p ${h1} ${p}\\).\nThe critical region is ${r}.` });
+assert.ok(region(40, 0.15, 10, '\\neq', '\\(X \\le 2\\) and \\(X \\ge 10\\)'));
+assert.strictEqual(region(40, 0.15, 10, '\\neq', '\\(X \\le 2\\) and \\(X \\ge 11\\)'), null);
+assert.strictEqual(region(20, 0.2, 5, '>', '\\(X \\ge 8\\)'), null);
+assert.strictEqual(region(20, 0.2, 5, '>', '\\(X > 7\\)'), null);
+assert.ok(region(20, 0.2, 5, '>', '\\(X \\ge 7\\)') && region(20, 0.2, 5, '>', '\\(X \\ge 9\\)'));
 console.log('subject tests passed');

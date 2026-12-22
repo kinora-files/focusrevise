@@ -362,6 +362,16 @@
       // Normal tables round z to 2 decimal places, so allow a little more there.
       if (v !== null && Math.abs(v - said) > (bi ? 10 ** -d : 0.003)) return `P(${m[1]} ${m[2]} ${m[3]}) = ${m[4]}`;
     }
+    // A binomial critical region: each tail is the largest one that stays within the significance level.
+    const levels = new Set([...tidy.matchAll(/(\d+\.?\d*)\s*\\?%[\s\\)]*(?:level of )?significance/g)].map(m => +m[1]));
+    if (bi && levels.size === 1 && !/as close|closest|nearest/i.test(tidy)) for (const m of tidy.matchAll(/[Cc]ritical region[^.\nP]{0,60}?\bX\s*(<=|>=|<|>)\s*(\d+)(?:[^.\nP\d]{0,25}?\bX\s*(<=|>=|<|>)\s*(\d+))?/g)) {
+      const max = [...levels][0] / 100 / (m[3] || /\\neq?(?![a-z])|≠|two-tail/i.test(tidy) ? 2 : 1), F = x => binomial(+bi[0], +bi[1], x);
+      for (const [sign, k] of [[m[1], +m[2]], [m[3], +m[4]]]) {
+        if (!sign) continue;
+        const c = sign === '<' ? k - 1 : sign === '>' ? k + 1 : k, low = sign[0] === '<', tail = x => (low ? F(x) : 1 - F(x - 1));
+        if (tail(c) > max || tail(low ? c + 1 : c - 1) <= max) return `critical region X ${sign} ${k}`;
+      }
+    }
     return null;
   }
 

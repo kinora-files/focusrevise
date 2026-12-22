@@ -837,7 +837,7 @@ const markerUI = { topic: '', question: '', marks: '', qtype: 'auto', bands: '',
   bulk: false, bq: '', ba: '', bs: '', bqImg: [], baImg: [], bsImg: [], bhtml: '', ctx: null, paper: null }; // ctx, paper: set by "Mark my paper" (features.js)
 // Which marking type and level bands apply, from the form (or what the student chose).
 function markSetup(d = markerUI) {
-  const type = d.qtype === 'auto' ? Logic.markType(d.question, d.marks, state.settings.subject) : d.qtype;
+  const type = d.qtype === 'auto' ? Logic.markType(d.question, d.marks, d.subject || state.settings.subject, { ...state.settings, ...(d.board ? d : {}) }) : d.qtype;
   const bands = Logic.parseBands(d.bands, d.marks) || Logic.defaultBands(d.marks, { ...state.settings, ...(d.board ? d : {}) });
   return { type, bands };
 }
@@ -1319,7 +1319,7 @@ function aiPractice(list, d, max) {
   const lines = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split('\n') : []).map(x => (str(x) || String(x ?? '')).trim()).filter(Boolean);
   const made = list.filter(q => str(q?.question) && Number(q.marks) > 0).map(q => ({
     id: uid(), subject: d.subject, level: d.level, topic: str(q.topic).trim() || d.topic.trim(), topics: (Array.isArray(q.topics) ? q.topics : []).map(str).filter(Boolean).slice(0, 5), marks: Math.max(1, Math.min(Math.round(Number(q.marks)), max)),
-    type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject),
+    type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : Logic.markType(q.question, q.marks, d.subject, d),
     question: Logic.fixBreaks(str(q.question)), case_study: Logic.fixBreaks(str(q.case_study)), graph: q.graph && typeof q.graph === 'object' ? q.graph : null,
     answer_graph: q.answer_graph && typeof q.answer_graph === 'object' && (d.subject !== 'Economics' || Graph.pointsFit(q.answer_graph)) ? q.answer_graph : null, mark_scheme: lines(q.mark_scheme).map(Logic.fixBreaks),
     model_answer: Logic.fixBreaks(str(q.model_answer)), source: 'ai', checked: !!q.checked, stars: Number(q.stars) || 0, chapters: (Array.isArray(q.chapters) ? q.chapters : []).map(str).filter(Boolean).slice(0, 4) }))
