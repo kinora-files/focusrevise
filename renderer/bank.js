@@ -295,11 +295,11 @@ window.BANK = [
     ms: ['ρ = RA / L = 0.12 × 2.0 × 10^-7 ÷ 1.5 (M1)', '= 1.6 × 10^-8 Ω m (A1)'] },
 
   // ---------- A-level Maths ----------
-  { s: 'Maths', l: 'alevel', t: 'Differentiation', m: 3, ty: 'calc', q: 'Given y = 3x^4 − 5x^2 + 2x − 7, find dy/dx.',
+  { s: 'Maths', l: 'alevel', t: 'Differentiation', ch: 'Pure Year 1 Ch 12: Differentiation', m: 3, ty: 'calc', q: 'Given y = 3x^4 − 5x^2 + 2x − 7, find dy/dx.',
     ms: ['12x^3 (A1)', '− 10x (A1)', '+ 2 (A1)'] },
-  { s: 'Maths', l: 'alevel', t: 'Integration', m: 4, ty: 'calc', q: 'Find the exact value of the integral of (6x^2 + 4x) with respect to x, from x = 1 to x = 2.',
+  { s: 'Maths', l: 'alevel', t: 'Integration', ch: 'Pure Year 1 Ch 13: Integration', m: 4, ty: 'calc', q: 'Find the exact value of the integral of (6x^2 + 4x) with respect to x, from x = 1 to x = 2.',
     ms: ['Integrates: 2x^3 + 2x^2 (M1)', 'substitutes the limits: (16 + 8) − (2 + 2) (M1)', 'correct values for both limits (A1)', '= 20 (A1)'] },
-  { s: 'Maths', l: 'alevel', t: 'Exponentials and logarithms', m: 2, ty: 'calc', q: 'Solve 2^x = 50, giving your answer to 3 significant figures.',
+  { s: 'Maths', l: 'alevel', t: 'Exponentials and logarithms', ch: 'Pure Year 1 Ch 14: Exponentials and logarithms', m: 2, ty: 'calc', q: 'Solve 2^x = 50, giving your answer to 3 significant figures.',
     ms: ['x = ln 50 ÷ ln 2, or x = log₂ 50 (M1)', 'x = 5.64 (A1)'] },
 
   // ---------- A-level Business ----------

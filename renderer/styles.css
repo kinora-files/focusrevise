@@ -416,6 +416,7 @@ mark.earned { background: #bfe8c4; color: #14301a; border-radius: 4px; padding: 
 @media (max-width: 760px) {
   .task, #view .row { flex-wrap: wrap; }
   .task > *, #view .row > * { min-width: 0; max-width: 100%; }
+  #view .row > .grow { min-width: 55%; } /* a wide button goes under the text, not beside a thin column of it */
   .tag { white-space: normal; overflow-wrap: anywhere; }
   #view .btn { max-width: 100%; overflow-wrap: anywhere; }
 }

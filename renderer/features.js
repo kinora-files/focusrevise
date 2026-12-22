@@ -37,7 +37,7 @@ views.mock = () => {
 async function mockStart(d, btn) {
   const mins = Number(d.mins) || 45, target = Math.max(8, Math.round(mins / (d.level === 'alevel' ? 1.2 : 1)));
   const ctx = { subject: d.subject, level: d.level, board: d.board, topic: d.topic.trim() };
-  const mcqs = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen).slice(0, Math.round(target * 0.25));
+  const mcqs = Logic.spread(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), ctx.topic, Math.round(target * 0.25));
   const maxMarks = mins <= 20 ? 9 : 20;
   // Written questions: unseen first, added until the paper's marks are reached. Copies, so marks from before don't show.
   const pick = (list, left) => {
@@ -46,11 +46,12 @@ async function mockStart(d, btn) {
     return out;
   };
   const inBank = Logic.unseenFirst(Logic.bankMatch(allBank(), { ...ctx, maxMarks }), state.seen), had = new Set(state.seen);
-  let written = pick(inBank.filter(q => !had.has(q.id)), target - mcqs.length);
+  const fresh = inBank.filter(q => !had.has(q.id));
+  let written = pick(Logic.spread(fresh, ctx.topic, fresh.length), target - mcqs.length);
   const gap = () => target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0), short = gap();
   if (short > target * 0.3 && (navigator.onLine || state.settings.provider === 'ollama')) {
     try {
-      written = [...written, ...pick(await writeQuestions(ctx, Math.min(6, Math.ceil(short / 6)), Math.min(maxMarks, short), 'mixed', btn), short)];
+      written = [...written, ...pick(await writeQuestions(ctx, Math.min(6, Math.ceil(short / 6)), Math.min(maxMarks, short), 'mixed', btn, written), short)];
     } catch (e) { if (!mcqs.length && !written.length && !inBank.length) { toast(e.message); return; } }
   }
   written = [...written, ...pick(inBank.filter(q => had.has(q.id)), gap())]; // questions done before only fill what is left
@@ -352,8 +353,9 @@ function savePdf(title, body, file) {
 
 // The practice questions on screen as a paper to print: room to write under each part. The mark scheme is a separate file.
 // Lines go after each part that shows its marks, "(a) ... [2]"; a question without such parts gets them all at the end.
+// Split at each part, and after each [marks]: a line such as "Given that r > 1," belongs below the answer space of the part before it.
 const answerParts = q => {
-  const parts = String(q.question).split(/\n(?=\s*\([a-h]\)\s)/).map(t => ({ t, marks: [...t.matchAll(/\[(\d+)\]/g)].reduce((n, m) => n + Number(m[1]), 0) }));
+  const parts = String(q.question).split(/(?<=(?<!\\sqrt)\[\d+\])[ \t]*\n|\n(?=\s*\([a-h]\)\s)/).map(t => ({ t, marks: [...t.matchAll(/(?<!\\sqrt)\[(\d+)\]/g)].reduce((n, m) => n + Number(m[1]), 0) }));
   return parts.reduce((n, p) => n + p.marks, 0) === Number(q.marks) ? parts : [{ t: q.question, marks: Number(q.marks) || 1 }];
 };
 function paperHtml(qs, ctx, answers) {
@@ -371,6 +373,18 @@ function paperHtml(qs, ctx, answers) {
   return box.innerHTML;
 }
 Object.assign(actions, {
+  // The test paper was done on paper: its questions and mark scheme go into bulk marking, so only photos of the answers are needed.
+  'paper-mark': () => {
+    const qs = practiceUI.data?.questions || [], M = markerUI; if (!qs.length) return;
+    if (M.busy) { toast('Still marking the last set. Try again when it is done.'); return; }
+    if ((M.ba.trim() || M.baImg.length) && !confirm('Bulk marking already has answers in it. Clear them and mark this paper?')) return;
+    const num = (q, i, body) => `Question ${i + 1} (${q.marks} mark${Number(q.marks) === 1 ? '' : 's'})\n${body}`;
+    Object.assign(M, { bulk: true, ctx: practiceUI.ctx, paper: qs.map(q => q.topic), ba: '', bqImg: [], baImg: [], bsImg: [], bhtml: '',
+      bq: qs.map((q, i) => num(q, i, [q.case_study, q.graph && `Graph shown: ${JSON.stringify(q.graph).slice(0, 700)}`, q.question].filter(Boolean).join('\n'))).join('\n\n'),
+      bs: qs.map((q, i) => num(q, i, (q.mark_scheme || []).join('\n'))).join('\n\n') });
+    go('marker');
+    toast('The questions and mark scheme are in. Now add photos of your answers, then press "Mark them all".');
+  },
   'paper-save': el => {
     const qs = practiceUI.data?.questions || []; if (!qs.length) return;
     const answers = !!el.dataset.answers, ctx = { subject: qs[0].subject, level: qs[0].level }, name = `${ctx.subject} (${Logic.LEVEL_NAMES[ctx.level] || ctx.level})`;

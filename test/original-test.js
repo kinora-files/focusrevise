@@ -17,6 +17,39 @@ assert.deepStrictEqual(L.stars({ marks: 25, level: 'alevel' }), { n: 5, about: t
 assert.strictEqual(L.stars({ stars: 9, options: ['a'] }), null);
 assert.strictEqual(L.stars({}), null);
 
+// ---------- built-in A-level Maths questions: two per chapter ----------
+{
+  const M = require('../renderer/mathsbook.js'), qs = M.questions();
+  for (const b of L2.BOOK) {
+    assert.ok(M.note(b.label), `${b.label}: exam note`);
+    assert.ok(L.bankMatch(qs, { subject: 'Maths', level: 'alevel', topic: b.label }).length >= 2, `${b.label}: two questions`);
+  }
+  for (const q of qs) {
+    assert.strictEqual([...q.question.matchAll(/(?<!\\sqrt)\[(\d+)\]/g)].reduce((n, m) => n + +m[1], 0), q.marks, `${q.id}: marks add up`);
+    assert.strictEqual(L2.wrongSum(q), null, `${q.id}: sums`);
+    assert.ok(q.stars >= 1 && q.stars <= 5 && !L.offCourse(q, q) && L.noFigure(q, !!q.graph) && L.fixBreaks(q.question) === q.question, `${q.id}: tidy`);
+  }
+  for (const b of L2.BOOK) assert.ok(L.mcqMatch(M.mcqs(), { subject: 'Maths', level: 'alevel', topic: b.label }).length, `${b.label}: multiple choice`);
+  for (const q of M.mcqs()) assert.ok(L2.wrongSum(q) === null && !L.offCourse(q, q) && L.noFigure(q), `${q.id}: tidy`);
+  // Sets are shared out between the ticked chapters; missing chapters go to the AI first.
+  const six = L2.BOOK.slice(0, 6).map(b => b.label), topic = six.join(', '), pool = L.bankMatch(qs, { subject: 'Maths', level: 'alevel', topic });
+  assert.strictEqual(new Set(L.spread(pool, topic, 6).map(q => q.chapters[0])).size, 6, 'six questions, six chapters');
+  assert.strictEqual(L.spread(pool, topic, 50).length, pool.length, 'never the same one twice');
+  const have = pool.filter(q => q.chapters[0] !== six[4]);
+  assert.strictEqual(L.topicList(L.topicOrder(topic, have))[0], six[4], 'the chapter with no question comes first');
+  assert.deepStrictEqual(L.topicList(L.topicOrder(topic)).sort(), [...six].sort(), 'no chapter lost');
+  const ai = [0, 0, 1, 2].map((c, i) => ({ id: 'x' + i, subject: 'Maths', level: 'alevel', question: 'q', chapters: [six[c]], stars: i === 1 ? 4 : 2 })), three = six.slice(0, 3).join(', ');
+  assert.deepStrictEqual(L.bestOf(ai, three, 3, 'harder').map(q => q.id).sort(), ['x1', 'x2', 'x3'], 'every chapter once, and the harder of two');
+  assert.strictEqual(L.bestOf(ai, three, 1, 'mixed', [ai[0], ai[2]])[0].id, 'x3', 'the chapter still missing');
+  assert.strictEqual(L.topicOrder('memory'), 'memory');
+  assert.ok(L.suits({ stars: 4 }, 'harder') && !L.suits({ stars: 2 }, 'harder') && !L.suits({ stars: 4 }, 'easier') && L.suits({ stars: 4 }, 'mixed'));
+  assert.ok(L.suits({ marks: 6, level: 'gcse' }, 'harder') && !L.suits({ marks: 2, level: 'gcse' }, 'harder'), 'no stars: by marks');
+  assert.ok(/negative and fractional powers/.test(L.PROMPTS.practice(six[0], 'Maths', 'alevel', 'Edexcel', 2, 9)[1].content), 'the AI is told what the chapter is about');
+  const diff = { question: 'X \\sim B(20, 0.35)', model_answer: '\\(P(X \\leq 9) - P(X \\leq 4) = 0.8782 - 0.1182\\)' };
+  assert.strictEqual(L2.wrongSum(diff), null, 'a difference is not a wrong probability');
+  assert.ok(L2.wrongSum({ ...diff, model_answer: '\\(P(X \\leq 4) = 0.8782\\)' }), 'a wrong one is still caught');
+}
+
 // ---------- picking chapters of the maths book ----------
 {
   const am = (topic, question, chapters) => ({ subject: 'Maths', level: 'alevel', marks: 4, topic, question, ...(chapters ? { chapters } : {}) });

@@ -146,7 +146,7 @@ assert.ok(L.PROMPTS.practice('Forces', 'Physics', 'gcse', 'AQA', 3, 9, 'harder')
 
 // Question bank: every built-in entry is complete, and matching works
 global.window = global.window || {}; require('../renderer/bank.js');
-const bank = global.window.BANK.map(L.fromBank);
+const bank = [...global.window.BANK.map(L.fromBank), ...require('../renderer/mathsbook.js').questions()];
 assert.ok(bank.length >= 60);
 for (const q of bank) {
   assert.ok(q.subject && q.level && q.topic && q.question && q.mark_scheme.length, 'incomplete bank entry: ' + q.question);
@@ -179,8 +179,10 @@ assert.deepStrictEqual(A.parseText(L.ankiText(exp), 'd')[0].cards, exp);
 // Unseen questions first
 // Multiple-choice bank: 4 different options and a valid answer each
 require('../renderer/mcq.js');
-const mcq = global.window.MCQ.map(L.fromMCQ);
+const mcq = [...global.window.MCQ.map(L.fromMCQ), ...require('../renderer/mathsbook.js').mcqs()];
 assert.ok(mcq.length >= 40);
+// Every built-in A-level Maths question names its chapter, so none can turn up under a chapter that was not ticked.
+for (const q of [...bank, ...mcq].filter(q => q.subject === 'Maths' && q.level === 'alevel')) assert.strictEqual(require('../renderer/logic2.js').bookChapters(q.chapters?.[0]).length, 1, q.question);
 for (const q of mcq) assert.strictEqual(L.cleanMCQ([{ ...q, explanation: q.why }]).length, 1, 'bad MCQ: ' + q.question);
 assert.ok(new Set(mcq.map(q => q.answer)).size === 4, 'right answers should not all be in one position');
 assert.strictEqual(L.cleanMCQ([{ question: 'q', options: ['a', 'a', 'b', 'c'], answer: 0 }]).length, 0);

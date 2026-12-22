@@ -112,9 +112,9 @@
 "fn" may only use x, numbers, + - * / ^, brackets and sqrt, sin, cos, tan, ln, exp, abs, pi. Straight lines need 2 points; curves 4-6 points. The graph must match the question exactly (same labels and values).`;
 
   const DIFFICULTY = {
-    easier: 'easier: recall and simple application, like the first questions on a paper (grades 1-4 / E-D).',
+    easier: 'easier: recall and simple application, like the first questions on a paper (grades 1-4 / E-D). Every question must be 1 or 2 stars on the scale below.',
     mixed: 'a realistic mix, like a real paper: start easy, end with harder questions.',
-    harder: 'harder: multi-step, unfamiliar contexts and extended answers, like the last questions on a paper (grades 7-9 / A-A*).',
+    harder: 'harder: multi-step, unfamiliar contexts and extended answers, like the last questions on a paper (grades 7-9 / A-A*). Every question must be 4 or 5 stars on the scale below: a routine question with a standard method is too easy, so do not write one. Make it hard with unknown constants, a method the student must spot, a result to prove, or working backwards from an answer; stay inside the topics given.',
   };
   // Exam rule of thumb: about 1 minute per mark at GCSE, 1.2 at A-level.
   const mockMinutes = (marks, level) => Math.ceil(marks * (level === 'alevel' ? 1.2 : 1));
@@ -124,9 +124,12 @@
   const CHAPTER = / Year \d Ch \d/;
   // A chapter of the maths book ("Pure Year 1 Ch 3: Equations and inequalities") stays whole.
   const topicList = topic => String(topic || '').split(/[,;]/).flatMap(t => (CHAPTER.test(t) ? [t] : t.split(SPLIT))).map(t => t.trim()).filter(Boolean);
+  // What exam questions on each picked chapter look like (mathsbook.js). Batches are for one chapter, so this stays short.
+  const mathsBook = () => (typeof module !== 'undefined' && module.exports ? require('./mathsbook.js') : root.MathsBook);
+  const chapterNotes = list => list.slice(0, 6).map(t => { const n = mathsBook()?.note(t); return n ? `\nIn "${t}" exam questions use: ${n}` : ''; }).join('');
   const topicRule = topic => {
     const t = topicList(topic);
-    return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.${t.some(x => CHAPTER.test(x)) ? ' These are chapters of the textbook, and the student has not picked the others: no part may test a method from another chapter, even where the style notes above say to join chapters. Routine steps such as solving or simplifying are fine and do not count as a chapter. "chapters" may only name the ones given here; if a question would need another chapter, write a different question.' : ''}` : '';
+    return t.length ? `Every question must be about ${t.length > 1 ? 'one of these topics only: ' : 'this topic only: '}${t.map(x => `"${x}"`).join('; ')}. Do not write any question on another topic, even a related one. Set "topic" to the one it is about, written exactly as given.${t.some(x => CHAPTER.test(x)) ? ' These are chapters of the textbook, and the student has not picked the others: no part may test a method from another chapter, even where the style notes above say to join chapters. Routine steps such as solving or simplifying are fine and do not count as a chapter. "chapters" may only name the ones given here; if a question would need another chapter, write a different question.' + chapterNotes(t) : ''}` : '';
   };
   // The writer sometimes labels a question with the picked chapter when it needs another one: the checker looks too.
   const bookOnly = topic => {
@@ -138,6 +141,31 @@
     mcq: ['calculations from given figures', 'interpreting data, a table or a diagram', 'applying a concept to a short real-world scenario'],
     practice: ['shorter questions', 'questions using data, a case study or a diagram', 'longer questions near the mark limit'],
   };
+  // More topics ticked than questions asked for: the ones not covered yet (have: questions already found) come first, in a new order each time.
+  function topicOrder(topic, have = [], rnd = Math.random) {
+    const all = topicList(topic); if (all.length < 2) return topic;
+    const met = t => { const p = topicParts(t); return have.some(q => topicMatch(q, p)); };
+    return shuffle(all, rnd).map(t => [met(t), t]).sort((a, b) => a[0] - b[0]).map(x => x[1]).join(', ');
+  }
+  // The first n of a list, taking turns between the topics, so one topic can't fill the whole set.
+  // have: questions already in the set, so a topic without one goes first.
+  function spread(list, topic, n, have = []) {
+    const all = topicList(topicOrder(topic, have)); if (all.length < 2) return list.slice(0, n);
+    const left = new Set(list), groups = all.map(t => { const p = topicParts(t); return list.filter(q => topicMatch(q, p)); }), out = [];
+    while (out.length < n) {
+      const before = out.length;
+      for (const g of groups) { const q = g.find(x => left.has(x)); if (q && out.length < n) { left.delete(q); out.push(q); } }
+      if (out.length === before) break;
+    }
+    return [...out, ...[...left].slice(0, n - out.length)]; // questions that need two of the topics at once
+  }
+  // Does a saved question suit the difficulty asked for? Without a star rating, its marks decide.
+  const suits = (q, difficulty) => {
+    const s = stars(q); if (!s || !['easier', 'harder'].includes(difficulty)) return true;
+    return difficulty === 'easier' ? (s.about ? Number(q.marks) <= 4 : s.n <= 2) : (s.about ? Number(q.marks) >= 6 : s.n >= 4);
+  };
+  // The best n of the questions the AI wrote (it writes a spare): the right difficulty first, shared between the topics.
+  const bestOf = (list, topic, n, difficulty, have) => spread([...list].sort((a, b) => suits(b, difficulty) - suits(a, difficulty)), topic, n, have);
   function batchPlan(topic, total, kind = 'mcq', size = 3) {
     const parts = topicList(topic), n = Math.max(1, Math.ceil(total / size), Math.min(parts.length, total));
     return Array.from({ length: n }, (_, i) => ({
@@ -183,7 +211,7 @@
     end(); return out;
   }
   const fixBreaks = t => {
-    let s = String(t || '').replace(/(\\\(\s*)?\[(\d+)(?: marks?)?\](?:\s*\\\))?/gi, (m, o, n) => (!o === !/\\\)$/.test(m) ? `[${n}]` : m));
+    let s = String(t || '').replace(/(\\\(\s*)?(?<!\\sqrt)\[(\d+)(?: marks?)?\](?:\s*\\\))?/gi, (m, o, n) => (!o === !/\\\)$/.test(m) ? `[${n}]` : m));
     if (/\\\\\(/.test(s)) s = s.replace(/\\\\/g, '\\');
     s = s.replace(/\\\(\s*(\([a-h]\))\s*\\\)/g, '$1').replace(/\\([A-Z]{1,4})\\(?=[\s.,;]|$)/g, '\\($1\\)'); // "\( (a) \)" and "\AB\"
     // Maths opened with \( but closed with $ or \>.
@@ -243,7 +271,7 @@ Solve every part yourself and check the numbers work before you reply. Before yo
 
   // Is question a nearly the same as b? Same run of words and numbers, or a long question where only the numbers changed.
   const grams = (t, mask) => {
-    const w = String(t || '').toLowerCase().replace(/\[\d+( marks?)?\]|\(\d+ marks?\)/g, ' ').replace(/\\(?:left|right|text|mathrm|[,;!() ])/g, ' ').match(/[a-z]+|\d+(?:\.\d+)?/g) || [];
+    const w = String(t || '').toLowerCase().replace(/(?<!\\sqrt)\[\d+( marks?)?\]|\(\d+ marks?\)/g, ' ').replace(/\\(?:left|right|text|mathrm|[,;!() ])/g, ' ').match(/[a-z]+|\d+(?:\.\d+)?/g) || [];
     const x = mask ? w.map(y => (/\d/.test(y) ? '#' : y)) : w;
     return new Set(x.length < 3 ? [x.join(' ')] : x.slice(2).map((_, i) => x.slice(i, i + 3).join(' ')));
   };
@@ -445,7 +473,7 @@ Reply with ONLY JSON: {"title": "paper name and year if shown, else empty", "que
 - Then say where in the level it sits: "low", "mid" or "high". The app turns this into the mark, so do NOT give a mark.
 - Do not reward length, repetition, or copying from the case study without using it. A judgement without support is not evaluation.`
         : type === 'calc'
-          ? 'This is a CALCULATION question. Award method marks (M) for correct working shown and accuracy marks (A) for correct answers, as a real mark scheme would. Follow through (ft) errors only where the mark scheme allows. A correct final answer with no working gets only the marks the mark scheme allows for that.'
+          ? 'This is a CALCULATION question. Award method marks (M) for correct working shown and accuracy marks (A) for correct answers, as a real mark scheme would. Follow through (ft) errors only where the mark scheme allows. A correct final answer with no working gets only the marks the mark scheme allows for that. Rounding: a correct answer given to MORE figures than asked (24.82 for 24.8) keeps its mark; one rounded too much (7.2 for 7.24) loses one mark, once in the whole question, not once per part. Accept any equal form (0.5, \\(\\frac{1}{2}\\), 50%) unless a form was asked for. A step not written down still earns its method mark when the next correct line could only come from it.'
           : `This is a POINT-MARKED question. Each creditworthy point earns its marks (usually 1). Total available: ${marks}. List every point you award AND the key points that were missing, with the marks each is worth.`;
       return [
         { role: 'system', content: `You are a strict, fair, senior ${board} ${L} ${subject} examiner. You mark exactly as a real ${board} examiner would, and you are harsh rather than generous.
@@ -515,7 +543,7 @@ Reply with ONLY JSON:
 
   // ---------- Question bank ----------
   // Built-in entries use short keys; turn them into the same shape as AI and student questions.
-  const fromBank = (b, i) => ({ id: 'b' + i, subject: b.s, level: b.l, topic: b.t, marks: b.m, type: b.ty, question: b.q, mark_scheme: b.ms, case_study: b.c || '', source: 'bank' });
+  const fromBank = (b, i) => ({ id: 'b' + i, subject: b.s, level: b.l, topic: b.t, marks: b.m, type: b.ty, question: b.q, mark_scheme: b.ms, case_study: b.c || '', source: 'bank', ...(b.ch ? { chapters: [b.ch] } : {}) });
   // ---------- Topic matching ----------
   // Short forms students type, and the full names questions use.
   const ABBR = {
@@ -838,7 +866,7 @@ Reply with ONLY JSON:
   const speakable = text => mathSegments(String(text || '')).map(s => s.tex !== undefined ? ` ${speakTex(s.tex)} ` : s.text).join('');
 
   // ---------- Multiple choice ----------
-  const fromMCQ = (m, i) => ({ id: 'm' + i, subject: m.s, level: m.l, topic: m.t, data: m.c || '', graph: m.g || null, question: m.q, options: m.o, answer: m.a, why: m.why, source: 'bank' });
+  const fromMCQ = (m, i) => ({ id: 'm' + i, subject: m.s, level: m.l, topic: m.t, data: m.c || '', graph: m.g || null, question: m.q, options: m.o, answer: m.a, why: m.why, source: 'bank', ...(m.ch ? { chapters: [m.ch] } : {}) });
   // Check AI (or shared) multiple-choice questions: 4 different non-empty options, one valid answer.
   // Catch AI answer keys that contradict their own working: for number answers, the marked option's number must
   // appear in the explanation. Replies that correct themselves mid-way ("Wait! ... let us fix") are dropped too.
@@ -993,7 +1021,7 @@ Reply with ONLY JSON:
     });
   }
 
-  const api = { youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

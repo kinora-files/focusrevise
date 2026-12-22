@@ -152,6 +152,12 @@
       '📄 Practice questions: save your questions as a PDF test paper, with space to write your answers. The mark scheme saves as a separate PDF.',
       '📘 A-level Maths: pick chapters from the Edexcel books (Pure, and Statistics and Mechanics, Years 1 and 2). Questions now stay inside the chapters you tick.',
     ],
+    '1.24.0': [
+      '📘 A-level Maths: 90 new exam-style questions and 45 multiple-choice questions, for every chapter of the Edexcel books. They work offline.',
+      '🎯 Questions are shared between the chapters you tick, "Easier" and "Harder" mean it, and you can ask for 12 questions at once.',
+      '📷 New button: Mark my paper from photos. Do your test paper on paper, then add photos of your answers. Scores are saved by chapter.',
+      '✔ Fairer maths marking: rounding costs one mark at most.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

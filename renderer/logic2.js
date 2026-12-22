@@ -353,7 +353,8 @@
     const one = re => { const s = new Set([...tidy.matchAll(re)].map(m => `${+m[1]}|${+m[2]}|${m[3] || ''}`)); return s.size === 1 ? [...s][0].split('|') : null; };
     const bi = one(/\bB\s*\(\s*(\d+)\s*,\s*(0?\.\d+)\s*\)/g), no = one(/\bN\s*\(\s*(-?\d+\.?\d*)\s*,\s*(\d+\.?\d*)\s*(\^\s*\{?2)?/g);
     if (!!bi === !!no) return null;
-    for (const m of tidy.matchAll(/P\s*\(\s*([A-Z])\s*(<=|>=|<|>|=)\s*(-?\d+\.?\d*)\s*\)\s*(?:=|\\approx)\s*(0?\.\d{3,})/g)) {
+    // Not after a + or -: in "P(X <= 9) - P(X <= 4) = 0.8782 - ..." the figure is not P(X <= 4).
+    for (const m of tidy.matchAll(/(?<![-+]\s*)P\s*\(\s*([A-Z])\s*(<=|>=|<|>|=)\s*(-?\d+\.?\d*)\s*\)\s*(?:=|\\approx)\s*(0?\.\d{3,})/g)) {
       if (m[1] === 'Z') continue;
       const k = +m[3], said = +m[4], d = m[4].split('.')[1].length; let v;
       if (bi) { const F = x => binomial(+bi[0], +bi[1], x); v = { '<=': F(k), '<': F(k - 1), '>': 1 - F(k), '>=': 1 - F(k - 1), '=': F(k) - F(k - 1) }[m[2]]; }

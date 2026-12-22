@@ -1,4 +1,4 @@
-/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ */
+/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ, MathsBook */
 'use strict';
 
 // ---------- State (saved in a file on this PC; older versions used localStorage) ----------
@@ -629,7 +629,7 @@ const views = {
       <p class="lead">Exam-style questions with mark schemes. Short questions first: most real exam questions are under 10 marks.</p>${slot('practice')}
       <form id="practice-form" class="card stack">${ctxFields()}
         <div><label>Topic</label><input name="topic" required placeholder="e.g. Rates of reaction" value="${esc(practiceUI.topic || '')}"></div>
-        <div class="row"><label>Questions <select name="count">${opts([2, 3, 4, 5, 8].map(n => [n, n]), Number(practiceUI.count) || 3)}</select></label>
+        <div class="row"><label>Questions <select name="count">${opts([2, 3, 4, 5, 8, 12].map(n => [n, n]), Number(practiceUI.count) || 3)}</select></label>
         <label>Marks per question <select name="maxMarks">${opts([[3, '1-3 (short)'], [6, 'Up to 6'], [9, 'Up to 9'], [20, 'Include long ones (10+)']], Number(practiceUI.maxMarks) || 9)}</select></label>
         <label>Difficulty <select name="difficulty">${opts([['easier', 'Easier'], ['mixed', 'Mixed, like a real paper'], ['harder', 'Harder (top grades)']], practiceUI.difficulty || 'mixed')}</select></label></div>
         <label><input type="checkbox" name="useBank" ${practiceUI.useBank === false ? '' : 'checked'}> Use the question bank first (works offline, no AI needed)</label>
@@ -667,7 +667,7 @@ const views = {
     const tabs = `<div class="row card-tabs" role="tablist">${tab(false, '📝 One question')}${tab(true, '📚 Bulk')}</div>`;
     if (d.bulk) return `<h1>Mark my answer</h1>
       <p class="lead">Mark a whole set at once. Put the question number next to each answer (1, 2a, 3(b)…) and the AI matches them up.</p>${tabs}
-      <form id="bulk-form" class="card stack">${ctxFields()}
+      <form id="bulk-form" class="card stack">${ctxFields(d.ctx || undefined)}
         <div><label>Questions (optional if they're in the mark scheme)</label><textarea name="bq" rows="5" placeholder="1. Identify the two components... [4 marks]&#10;2. Explain... [6 marks]">${esc(d.bq)}</textarea></div>
         <div><label>Your answers, each with its question number</label><textarea name="ba" rows="8" placeholder="1. The somatic nervous system...&#10;2. ...">${esc(d.ba)}</textarea></div>
         <div><label>Mark scheme (best: paste the official one)</label><textarea name="bs" rows="6" placeholder="1. Somatic (1) Autonomic (1)...">${esc(d.bs)}</textarea></div>
@@ -816,7 +816,7 @@ const cardsUI = { tab: 'decks', studying: null, queue: [], flipped: false, cram:
 const explainUI = { topic: '', html: '', data: null, ctx: null };
 const practiceUI = { topic: '', html: '', data: null, ctx: null };
 const markerUI = { topic: '', question: '', marks: '', qtype: 'auto', bands: '', caseText: '', scheme: '', typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', camKey: null, stream: null,
-  bulk: false, bq: '', ba: '', bs: '', bqImg: [], baImg: [], bsImg: [], bhtml: '' };
+  bulk: false, bq: '', ba: '', bs: '', bqImg: [], baImg: [], bsImg: [], bhtml: '', ctx: null, paper: null }; // ctx, paper: set by "Mark my paper" (features.js)
 // Which marking type and level bands apply, from the form (or what the student chose).
 function markSetup(d = markerUI) {
   const type = d.qtype === 'auto' ? Logic.markType(d.question, d.marks, state.settings.subject) : d.qtype;
@@ -1106,7 +1106,8 @@ function mockBar() {
     : `<div class="card row mock-bar"><span class="grow">Exam practice: answer all ${qs.length} questions (${marks} marks) on paper in <b>${mins} minutes</b>. Mark schemes stay hidden until the time is up.</span>
         <button class="btn small" data-act="mock-start" data-mins="${mins}">⏱️ Start timed mini-mock</button>
         <button class="btn ghost small" data-act="paper-save">📄 Save as a PDF test paper</button>
-        <button class="btn ghost small" data-act="paper-save" data-answers="1">✔ Save the mark scheme (PDF)</button></div>`;
+        <button class="btn ghost small" data-act="paper-save" data-answers="1">✔ Save the mark scheme (PDF)</button>
+        <button class="btn ghost small" data-act="paper-mark">📷 Mark my paper from photos</button></div>`;
 }
 setInterval(() => {
   if (!practiceUI.mockEnd) return;
@@ -1116,7 +1117,7 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Questions (practice + bank) ----------
-const allBank = () => [...BANK.map(Logic.fromBank), ...state.bank];
+const allBank = () => [...BANK.map(Logic.fromBank), ...MathsBook.questions(), ...state.bank];
 const qList = src => ({ practice: practiceUI.data?.questions, mock: mockUI.written, warm: warmUI.short }[src] ?? bankUI.list) || [];
 const SOURCE = { bank: 'Question bank', ai: 'AI-written (saved to your bank)', mine: 'Added by you' };
 function renderQuestions(qs, src) {
@@ -1330,8 +1331,9 @@ async function checkAnswers(list, ctx, btn) {
   return list.map(q => (done.has(q) ? done.get(q) : q)).filter(Boolean);
 }
 // Written questions from the AI: asked for (one spare for calculations, as some fail the check), checked, tidied, saved.
-async function writeQuestions(d, count, max, difficulty, btn) {
-  const list = await askBatches(Logic.batchPlan(d.topic, count + (Logic.isMaths(d.subject) ? 1 : 0), 'practice'),
+// have: questions already in the set, so topics without one come first.
+async function writeQuestions(d, count, max, difficulty, btn, have = []) {
+  const list = await askBatches(Logic.batchPlan(Logic.topicOrder(d.topic, have), count + (Logic.isMaths(d.subject) ? 1 : 0), 'practice'),
     b => Logic.PROMPTS.practice(b.topic, d.subject, d.level, d.board, b.count, max, difficulty, b.focus, hadBefore(d)), btn);
   const good = await checkAnswers(list, d, btn);
   if (!good.length) throw new Error('The questions the AI wrote had mistakes in them, so they were thrown away. Press the button again.');
@@ -1356,7 +1358,7 @@ function addCards(name, subject, cards) {
 const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
 // About a minute a question, plus the student's own extra time (more.js).
 const mcqEnd = (n, level) => Date.now() + Math.ceil(n * (level === 'gcse' ? 1 : 1.25) * (1 + (Number(state.settings.accessExtra) || 0) / 100)) * 60000;
-const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...state.mcqBank];
+const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...MathsBook.mcqs(), ...state.mcqBank];
 const LETTERS = ['A', 'B', 'C', 'D'];
 function mcqTestView() {
   const m = mcqUI, q = m.qs[m.i], pick = m.picks[m.i], learn = m.mode === 'learn', shown = learn && pick != null;
@@ -1403,12 +1405,12 @@ function mcqDoneView() {
 }
 async function mcqStart(ctx, btn) {
   const pool = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen);
-  let qs = pool.slice(0, ctx.count);
+  let qs = Logic.spread(pool, ctx.topic, ctx.count);
   // Up to 2 rounds: some AI questions fail the checks (wrong working, off topic), so top up what's missing.
   for (let round = 0; round < 2 && qs.length < ctx.count; round++) {
     const need = ctx.count - qs.length;
     try {
-      const list = await askBatches(Logic.batchPlan(ctx.topic, Math.min(need, 30), 'mcq'),
+      const list = await askBatches(Logic.batchPlan(Logic.topicOrder(ctx.topic, qs), Math.min(need, 30), 'mcq'),
         b => Logic.PROMPTS.mcq(b.topic, ctx.subject, ctx.level, ctx.board, b.count, b.focus), btn);
       // AI questions off the topics typed are dropped, and so are repeats.
       const parts = Logic.topicParts(ctx.topic), have = new Set(qs.map(q => q.question.toLowerCase()));
@@ -1800,7 +1802,7 @@ const actions = {
       toast(r.unclear?.length ? 'Some words were unclear: they show as [?]. Fix them, then press Mark it.' : 'Check the text matches what you wrote, then press Mark it.');
     } catch (e) { toast(e.message); }
   },
-  'mk-mode': el => { syncMarkerForm(); stopCamera(); markerUI.bulk = el.dataset.bulk === 'true'; render(); },
+  'mk-mode': el => { syncMarkerForm(); stopCamera(); markerUI.bulk = el.dataset.bulk === 'true'; markerUI.ctx = markerUI.paper = null; render(); },
   'bulk-go': async el => {
     const d = readForm($('#bulk-form')); syncMarkerForm();
     const M = markerUI, has = (t, imgs) => t.trim() || imgs.length;
@@ -1845,6 +1847,14 @@ const actions = {
       if (ok.length) state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: '', question: `Bulk marking: ${ok.length} questions (${ok.map(q => q.n).join(', ')})`.slice(0, 400),
         awarded: sum('awarded'), max: sum('marks'), html: saved }, ...state.marked.filter(m => m.html !== saved)].slice(0, 30);
       if (ok.length) logActivity();
+      // A test paper made here: each question's score goes to its own topic, once.
+      if (M.paper && ok.length) {
+        M.paper.forEach((topic, i) => {
+          const mine = ok.filter(q => Number(String(q.n).match(/\d+/)?.[0]) === i + 1), max = mine.reduce((n, q) => n + q.marks, 0);
+          if (max && topic) record(d.subject, topic, mine.reduce((n, q) => n + q.awarded, 0) / max * 100, 'mark');
+        });
+        M.paper = null;
+      }
       if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
     } catch (e) { M.bhtml = aiError(e); }
     M.busy = false; job.end();
@@ -2326,16 +2336,20 @@ view.addEventListener('submit', async e => {
     Object.assign(practiceUI, { topic: d.topic, ctx: d, difficulty: d.difficulty, count: want, maxMarks: max, useBank: !!d.useBank, mockEnd: 0, data: null, html: '' });
     // Bank first: no AI, works offline. The AI only fills the gap, and its questions are saved for next time.
     const inBank = d.useBank ? Logic.unseenFirst(Logic.bankMatch(allBank(), { subject: d.subject, level: d.level, topic: d.topic, maxMarks: max }), state.seen) : [], had = new Set(state.seen);
-    let qs = inBank.filter(q => !had.has(q.id)).slice(0, want);
+    let qs = Logic.spread(inBank.filter(q => !had.has(q.id) && Logic.suits(q, d.difficulty)), d.topic, want);
     if (qs.length < want) {
+      let failed = null;
       $('#practice-out').innerHTML = `<div class="card"><span class="spinner"></span>${qs.length ? `Found ${qs.length} in the bank. Writing ${want - qs.length} more…` : 'Writing questions…'}</div>`;
       try {
-        qs = [...qs, ...await writeQuestions(d, want - qs.length, max, d.difficulty, btn)].slice(0, want); // any extra ones stay in the bank
-      } catch (err) {
-        qs = [...qs, ...inBank.filter(q => had.has(q.id))].slice(0, want); // no new ones to be had: old ones are better than none
-        if (!qs.length) practiceUI.html = aiError(err);
-        else toast(`Showing ${qs.length} bank question(s). The AI could not write more: ${err.message}`);
-      }
+        const need = want - qs.length;
+        qs = [...qs, ...Logic.bestOf(await writeQuestions(d, need, max, d.difficulty, btn, qs), d.topic, need, d.difficulty, qs)]; // any extra ones stay in the bank
+      } catch (err) { failed = err; }
+      // Too few passed the checks, or no AI: old ones, or another difficulty, are better than none.
+      const wrote = qs.length;
+      qs = [...qs, ...Logic.bestOf(inBank.filter(q => !qs.includes(q)), d.topic, want - qs.length, d.difficulty, qs)];
+      if (!qs.length) practiceUI.html = aiError(failed);
+      else if (failed) toast(`Showing ${qs.length} bank question(s). The AI could not write more: ${failed.message}`);
+      else if (wrote < want) toast(`Some questions the AI wrote failed the accuracy check. ${qs.length > wrote ? `${qs.length - wrote} of these come from the question bank instead${d.difficulty === 'mixed' ? '' : ', so the difficulty may differ'}.` : `${qs.length} of ${want} are ready: press the button again for more.`}`);
     }
     state.seen = [...new Set([...state.seen, ...qs.map(q => q.id)])].slice(-2000); save(); // AI ones too: never the same question next time
     if (qs.length) practiceUI.data = { questions: qs.sort((a, b) => (Logic.stars(a)?.n || 0) - (Logic.stars(b)?.n || 0)) }; // easiest first
