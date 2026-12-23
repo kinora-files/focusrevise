@@ -99,8 +99,8 @@
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return `${s.length}:${h >>> 0}`; };
   async function backup(force) {
     if (!C.st.signedIn || C.busy) return false;
-    if (stamp()) writeSave();
-    const text = slim(), h = hash(text);
+    let text, h;
+    try { if (stamp()) writeSave(); text = slim(); h = hash(text); } catch (e) { failed(e); return false; }
     if (!force && h === lastSent) { dirty = false; return true; }
     C.busy = 'Backing up…'; C.err = ''; paint();
     try {
@@ -184,10 +184,12 @@
       if (!(id in next) && Array.isArray(list) && (!list.length || isList(list))) { S.gone[id] = now; changed = true; }
     }
     for (const [id, t] of Object.entries(S.gone)) if (now - t > 120 * 864e5) delete S.gone[id];
-    localStorage.setItem(SEEN, JSON.stringify(next));
+    keepSeen(next);
     return changed;
   }
-  function remember() { const next = {}; for (const [o, deck, k] of items(S)) next[o.id] = `${k}|${itemHash(o, deck)}`; localStorage.setItem(SEEN, JSON.stringify(next)); }
+  // This device's storage is full: what was seen is not kept, so next time a little more counts as changed. The sync goes on.
+  const keepSeen = next => { try { localStorage.setItem(SEEN, JSON.stringify(next)); } catch { localStorage.removeItem(SEEN); } };
+  function remember() { const next = {}; for (const [o, deck, k] of items(S)) next[o.id] = `${k}|${itemHash(o, deck)}`; keepSeen(next); }
   // Newest of each id; ids deleted after their last change are left out.
   function mergeList(mine = [], theirs = [], gone) {
     const byId = new Map(mine.map(o => [o.id, o])), other = new Map(theirs.map(o => [o.id, o])), out = [];
@@ -227,7 +229,7 @@
         // Scores in date order: "your last 3 tries" must be the last 3, whichever device they were on.
         if (all.every(x => typeof x?.date === 'string')) all.sort((x, y) => x.date.localeCompare(y.date));
         S[k] = all.slice(-5000);
-      } else if (['activity', 'focusLog'].includes(k) && a && b && typeof b === 'object') {
+      } else if (['activity', 'focusLog', 'focusMins'].includes(k) && a && b && typeof b === 'object') {
         // Work per day: the busier device counts, so the streak is the same on both.
         for (const [d, n] of Object.entries(b)) if (Number(n) > (Number(a[d]) || 0)) a[d] = Number(n);
       } else if (a == null) S[k] = b;
@@ -314,6 +316,10 @@
       if (my !== C.try) return; // the student pressed it again: that one is in charge
       C.busy = '';
       if (!r.ok) { C.err = r.error; paint(); return; }
+      // Another person's account on this device: their work and this work would be mixed for good.
+      const was = localStorage.getItem('fr-cloud-user');
+      if (was && r.email && was !== r.email && (S.decks.length || S.results.length) && !confirm(`This device has the work of ${was}. Signing in as ${r.email} puts the work of both accounts together. Go on?`)) { await A.signOut(); C.st = await A.status(); paint(); return; }
+      if (r.email) { localStorage.setItem('fr-cloud-user', r.email); if (was && was !== r.email) localStorage.removeItem(AT); }
       C.st = await A.status(); paint(); toast(`Signed in as ${r.email || 'Google'}.`);
       // Brings in everything from your other devices, then backs this one up.
       await sync(); backup(true);

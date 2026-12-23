@@ -159,7 +159,7 @@
       const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
       if (!spoke || blob.size < 1500) { tutor.state = 'idle'; render(); toast("I didn't hear anything. Press Talk and try again."); return; }
       tutor.state = 'thinking'; render();
-      const r = await window.speechToText(blob);
+      const r = await window.speechToText(blob).catch(e => ({ ok: false, error: e.message })); // else it would say "Thinking..." for ever
       if (!r.ok || !r.text) { tutor.state = 'idle'; render(); toast(r.error || "I couldn't make out the words."); return; }
       tutorReply(r.text);
     };
@@ -174,7 +174,7 @@
     'tutor-end': () => {
       speechSynthesis.cancel(); tutorDrop();
       if (tutor.log.length > 2) {
-        S.notes.unshift({ id: uid(), name: `Tutor chat: ${tutor.topic} (${todayStr()})`, pages: [tutor.log.map(m => `${m.who === 'you' ? 'Me' : 'Tutor'}: ${m.text}`).join('\n')], chunks: Logic2.chunkPages([tutor.log.map(m => m.text).join(' ')]) });
+        S.notes.unshift({ id: uid(), name: `Tutor chat: ${tutor.topic} (${todayStr()})`, subject: S.settings.subject, pages: [tutor.log.map(m => `${m.who === 'you' ? 'Me' : 'Tutor'}: ${m.text}`).join('\n')], chunks: Logic2.chunkPages([tutor.log.map(m => m.text).join(' ')]) });
         save(); toast('Saved in My notes.');
       }
       Object.assign(tutor, { msgs: [], log: [], state: 'idle' }); render();
@@ -253,6 +253,7 @@
     <div id="note-body" class="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Notes" data-ph="Type your notes. Paste screenshots, pictures and tables here too.">${cleanHtml(n.html || textHtml(n.text))}</div>
     <div class="row"><button class="btn" type="submit">💾 Save</button><button class="btn ghost small" type="button" data-act="dictate" data-target="#note-body">🎤 Say it</button>
       <div class="grow"></div><button class="btn ghost small" type="button" data-act="note-cancel">Close</button></div><p class="muted" style="margin:0"><span id="note-saved">Saves by itself as you type.</span></p></form>`;
+  const addPic = async f => { try { putHtml(`<img src="${await shrink(f)}"><br>`); } catch { toast('That picture could not be opened. Save it as a JPG or PNG and try again.'); } };
   const putHtml = h => { $('#note-body')?.focus(); document.execCommand('insertHTML', false, h); };
   view.addEventListener('paste', async e => {
     if (!e.target.closest?.('#note-body')) return;
@@ -260,13 +261,13 @@
     const html = cd.getData('text/html') ? cleanHtml(cd.getData('text/html')) : '', plain = cd.getData('text/plain');
     e.preventDefault();
     // A screenshot (no text with it) goes in as a picture; a table or formatted text keeps its layout.
-    if (files.length && !parse(html).textContent.trim()) { for (const f of files) putHtml(`<img src="${await shrink(f)}"><br>`); }
+    if (files.length && !parse(html).textContent.trim()) { for (const f of files) await addPic(f); }
     else if (html) putHtml(html);
     else document.execCommand('insertText', false, plain);
   });
   view.addEventListener('change', async e => {
     if (e.target.id !== 'note-pic' || !e.target.files[0]) return;
-    putHtml(`<img src="${await shrink(e.target.files[0])}"><br>`); e.target.value = '';
+    await addPic(e.target.files[0]); e.target.value = '';
   });
   actions.nfmt = el => { $('#note-body')?.focus(); document.execCommand(el.dataset.c, false, el.dataset.v ? `<${el.dataset.v}>` : null); };
   // Tables: start with 3 x 3; "+ Row" / "+ Column" grow the table the cursor is in.
@@ -413,7 +414,7 @@ BRAIN DUMP:
     'dump-again': () => { Object.assign(dump, { result: null, text: '', end: Date.now() + 300000 }); render(); },
     'note-new': () => { notesUI.edit = { id: uid(), name: '', text: '', subject: S.settings.subject, typed: true, isNew: true }; render(); $('#note-edit input')?.focus(); },
     'note-open': el => { const n = S.notes.find(x => x.id === el.dataset.id); if (n) { notesUI.edit = { ...n }; render(); } },
-    'note-cancel': () => { if (storeNote(false)) { notesUI.edit = null; render(); } },
+    'note-cancel': () => { if (storeNote(false) || confirm('Close without saving the last changes?')) { notesUI.edit = null; render(); } },
     'note-unsel': () => { notesUI.sel.clear(); render(); },
     'notes-add': async () => {
       const r = await window.api.notesPick();
@@ -533,7 +534,7 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
 
   // ---------- Search by meaning (search page) ----------
   hooks.render.push(() => {
-    if (current !== 'search' || !searchUI.q.trim() || $('#meaning-btn')) return;
+    if (!L || current !== 'search' || !searchUI.q.trim() || $('#meaning-btn')) return;
     view.querySelector('h1')?.insertAdjacentHTML('afterend', `<div class="row"><button id="meaning-btn" class="btn ghost small" data-act="meaning">🧠 Search by meaning (finds related ideas, not just the same words)</button></div><div id="meaning-out"></div>`);
   });
   actions.meaning = async el => {
@@ -547,12 +548,13 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
     let qv = null;
     for (let i = 0; i < items.length; i += 63) {
       const r = await L.embed(i ? items.slice(i, i + 63).map(x => x.text) : [q, ...items.slice(0, 63).map(x => x.text)]);
-      if (!r.ok) { toast(r.error); el.disabled = false; return; }
+      if (!r.ok) { toast(r.error); el.disabled = false; el.textContent = '🧠 Search by meaning'; return; }
       if (!i) { qv = r.data[0]; vecs.push(...r.data.slice(1)); } else vecs.push(...r.data);
     }
     refreshLocal();
     const top = items.map((x, i) => ({ ...x, score: Logic2.cosine(qv, vecs[i]) })).sort((a, b) => b.score - a.score).slice(0, 15).filter(x => x.score > 0.25);
-    $('#meaning-out').innerHTML = `<div class="card">${top.length ? top.map(x => `<div class="task"><span class="grow">${x.kind} ${esc(x.text.length > 160 ? x.text.slice(0, 157) + '…' : x.text)} <span class="muted">· ${esc(x.where)}</span></span>
+    const box = $('#meaning-out'); if (!box) return; // the student moved on
+    box.innerHTML = `<div class="card">${top.length ? top.map(x => `<div class="task"><span class="grow">${x.kind} ${esc(x.text.length > 160 ? x.text.slice(0, 157) + '…' : x.text)} <span class="muted">· ${esc(x.where)}</span></span>
       <button class="btn small" data-act="go" data-view="${x.view}">Open</button></div>`).join('') : '<p class="muted">Nothing related found.</p>'}</div>`;
     el.remove();
   };
@@ -656,6 +658,7 @@ JSON: {"steps": [{"line": what the student wrote (LaTeX ok), "ok": true/false, "
       const r = await askAI([{ role: 'user', content }], { btn: el });
       // The marks typed in the form win over the AI's idea of the total.
       const max = Math.max(1, Math.round(Number(d.marks || markerUI.marks) || Number(r.max) || 1)), got = Math.max(0, Math.min(max, Math.round(Number(r.awarded) || 0)));
+      logActivity();
       const out = $('#steps-out'); if (!out) return;
       out.innerHTML = `<div class="card"><h3 style="margin-top:0">Your working: ${got} / ${max}</h3>
         ${(r.steps || []).map(s => `<div class="task"><span>${s.ok ? '✅' : '❌'}</span><span class="grow">${esc(s.line)} <span class="muted">${esc(s.comment || '')}</span></span>${s.mark ? `<span class="tag">${esc(s.mark)}</span>` : ''}</div>`).join('')}

@@ -52,21 +52,40 @@ function fromSaved(s) {
 function save() {
   if (!window.api?.store) {
     // Only a browser without a database (see web/web-api.js).
-    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
-    catch { toast('Storage is full: the last change was NOT saved. Delete some pictures or old notes.'); return false; }
+    for (;;) {
+      try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+      catch { if (!makeRoom()) { toast('Storage is full: the last change was NOT saved. Delete some pictures or old notes.'); return false; } }
+    }
   }
   clearTimeout(save.t);
-  save.t = setTimeout(() => window.api.store.save(JSON.stringify(state)), 400);
+  save.t = setTimeout(() => { save.t = 0; window.api.store.save(JSON.stringify(state)); }, 400);
+}
+// Storage full: first what the app can get back by itself (saved AI answers, weather and economy data), then the oldest
+// deleted things. Without this, deleting a deck to free space freed nothing: the bin kept it. False when nothing is left to drop.
+function makeRoom() {
+  if (Object.keys(state.aiCache || {}).length || Object.keys(state.dataCache || {}).length) { state.aiCache = {}; state.dataCache = {}; return true; }
+  if (state.trash?.length) { state.trash = state.trash.slice(0, Math.floor(state.trash.length / 2)); return true; }
+  return false;
 }
 function flushSave() { if (window.api?.store && save.t) { clearTimeout(save.t); save.t = 0; return window.api.store.flush(JSON.stringify(state)); } }
 window.addEventListener('beforeunload', flushSave);
 window.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); }); // phones close apps without warning
-window.addEventListener('fr-store-full', () => toast('Storage is full: the last change was NOT saved. Free some space on this device.'));
+window.addEventListener('fr-store-full', () => makeRoom() ? save() : toast('Storage is full: the last change was NOT saved. Free some space on this device.'));
+// The app is open in another tab too, and work was saved there: take it in, or this tab's next save would write over it.
+window.addEventListener('fr-other-tab', e => {
+  // Something here is not saved yet (both tabs changed in the same moment): what is new in it goes with the rest.
+  const waiting = save.t && window.api?.addNew;
+  let s; try { s = fromSaved(JSON.parse(waiting ? waiting(e.detail, JSON.stringify(state)) : e.detail)); } catch { return; }
+  if (!waiting) { clearTimeout(save.t); save.t = 0; }
+  for (const k of Object.keys(state)) if (!(k in s)) delete state[k];
+  Object.assign(state, s); // the same object: every page holds on to it
+  if (![...view.querySelectorAll('textarea, input:not([type]), input[type=text], [contenteditable=true]')].some(x => (x.value ?? x.textContent).trim()) && !$('#view .spinner')) render();
+});
 if (window.FR_NO_DB) setTimeout(() => toast('Your saved work could not be opened just now. It is not lost: close the app fully and open it again.', 15000), 1500);
 window.api?.store?.onProblem?.((kind, day) => (kind === 'restored' ? toast(`Your saved work could not be opened, so the copy from ${day} is used. The last few changes may be missing.`, 12000)
   : toast('The last change was NOT saved. Check that the disk is not full, then change something to try again.', 8000)));
 // First run of this version: move the data out of localStorage into the file.
-if (window.api?.store && !window.api.store.load() && localStorage.getItem(KEY)) window.api.store.flush(localStorage.getItem(KEY));
+if (window.api?.store && localStorage.getItem(KEY) && !window.api.store.load()) window.api.store.flush(localStorage.getItem(KEY));
 
 // ---------- Helpers ----------
 const $ = sel => document.querySelector(sel);
@@ -81,7 +100,7 @@ const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in 
 const speakBtn = '<button class="btn ghost small" data-act="speak" title="Read aloud">🔊 Read aloud</button><button class="btn ghost small" data-act="focus-read" title="Show one sentence at a time">📖 One at a time</button>';
 
 function toast(msg, ms = 3500) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  const t = $('#toast'); t.textContent = plainError(String(msg)); t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
@@ -234,7 +253,7 @@ async function askBatches(plan, makePrompt, btn) {
   try {
     // At most 4 at a time: 10 requests at once trip the free AI's per-minute limit.
     const rs = [];
-    for (let i = 0; i < plan.length; i += 4) rs.push(...await Promise.allSettled(plan.slice(i, i + 4).map(b => askAI(makePrompt(b), { job }))));
+    for (let i = 0; i < plan.length && !rs.some(r => r.reason?.limit); i += 4) rs.push(...await Promise.allSettled(plan.slice(i, i + 4).map(b => askAI(makePrompt(b), { job })))); // the day's limit is reached: asking on only wastes time
     if (job.stopped) throw stopped();
     const seen = new Set();
     const list = rs.filter(r => r.status === 'fulfilled').flatMap(r => (Array.isArray(r.value?.questions) ? r.value.questions : []))
@@ -243,6 +262,8 @@ async function askBatches(plan, makePrompt, btn) {
     return list;
   } finally { job.end(); }
 }
+// The app's own error words ("x.map is not a function") mean nothing to a student.
+const plainError = m => (/is not a function|is not iterable|cannot read propert|of undefined|of null|is not defined|unexpected token|in JSON at/i.test(m) ? 'The answer came back in a form the app could not read. Please try again.' : m);
 function aiError(e) {
   if (e.cancelled) return '<p class="muted">Stopped. Nothing was changed.</p>';
   if (e.limit) return `<div class="card bad-box"><b>😴 The free AI is resting.</b><p>${esc(e.message)}</p>
@@ -251,7 +272,7 @@ function aiError(e) {
     <button class="btn ghost small" data-act="go" data-view="practice">📝 Practice questions</button>
     <button class="btn ghost small" data-act="go" data-view="mcq">🔘 Multiple choice</button>
     <button class="btn ghost small" data-act="go" data-view="focus">⏱️ Focus timer</button></div></div>`;
-  return `<div class="card bad-box"><b>Something went wrong.</b><p>${esc(e.message)}</p>
+  return `<div class="card bad-box"><b>Something went wrong.</b><p>${esc(plainError(e.message))}</p>
     <button class="btn ghost small" data-act="go" data-view="settings">Open Settings</button></div>`;
 }
 
@@ -259,6 +280,8 @@ function aiError(e) {
 function logActivity() { state.activity[todayStr()] = (state.activity[todayStr()] || 0) + 1; save(); }
 // Days saved by a streak freeze (study.js) count too.
 const streakDays = () => Logic.streak([...Object.keys(state.activity), ...Object.keys(state.focusLog), ...state.results.map(r => r.date), ...(state.freeze?.frozen || [])], todayStr());
+// Finishing a task counts as revision today wherever it is ticked (Home, Planner or the phone), and only once.
+function tickTask(t, on) { t.done = on; if (on && !t.counted) { t.counted = true; logActivity(); } }
 const dueCount = () => state.decks.reduce((n, d) => n + d.cards.filter(c => Logic.isDue(c)).length, 0);
 // Resolves to true once the file is saved (on the phone the student can still say no).
 async function download(name, text, type = 'text/plain') {
@@ -350,7 +373,7 @@ const BREAK_IDEAS = ['Stand up and stretch your arms over your head.', 'Get a gl
 function timerReset(phase = 'work') {
   timer.phase = phase;
   if (phase === 'break') timer.idea = BREAK_IDEAS[Math.floor(Math.random() * BREAK_IDEAS.length)];
-  timer.total = timer.left = (phase === 'work' ? state.settings.work : state.settings.brk) * 60;
+  timer.total = timer.left = (phase === 'work' ? Number(state.settings.work) || 25 : Number(state.settings.brk) || 5) * 60;
 }
 timerReset();
 function chime() {
@@ -410,7 +433,7 @@ function checkReminder() {
   const due = dueCount();
   const todays = state.tasks.filter(t => !t.done && t.day === todayStr()).length;
   const exam = state.exams.filter(e => Logic.daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
-  notify('Time to revise 📚', [todays && `${todays} task(s) planned today.`, due && `${due} flashcards due.`,
+  notify('Time to revise 📚', [todays && `${todays} task${todays === 1 ? '' : 's'} planned today.`, due && `${due} flashcard${due === 1 ? '' : 's'} due.`,
     exam && `${exam.subject} exam ${Logic.inDays(Logic.daysUntil(exam.date))}.`].filter(Boolean).join(' ') || 'Start one short focus block.');
 }
 setInterval(checkReminder, 30000);
@@ -428,7 +451,8 @@ function tick() {
   if (timer.left <= 0) {
     chime();
     if (timer.phase === 'work') {
-      state.focusLog[todayStr()] = (state.focusLog[todayStr()] || 0) + 1; logActivity();
+      state.focusLog[todayStr()] = (state.focusLog[todayStr()] || 0) + 1;
+      (state.focusMins ||= {})[todayStr()] = focusMinutes([todayStr()], 1) + Math.round(timer.total / 60); logActivity(); // a 5-minute block is 5 minutes
       if (state.focusLog[todayStr()] === Number(state.settings.goal)) toast('🎯 Daily goal reached! Brilliant work.');
       if (state.settings.flow) {
         // Keep-going mode: don't break the flow. Start another block; the student takes a break when ready.
@@ -446,6 +470,8 @@ function tick() {
   }
   drawTimer();
 }
+// Minutes really worked on these days. Days from before the app kept minutes count each block as the usual length.
+const focusMinutes = (days, less = 0) => days.reduce((n, d) => n + (state.focusMins?.[d] ?? Math.max(0, (state.focusLog[d] || 0) - less) * (Number(state.settings.work) || 25)), 0);
 function timerToggle() {
   timer.running = !timer.running;
   clearInterval(timer.id);
@@ -881,7 +907,8 @@ const libUI = { filter: '' };
 const bankUI = { subject: '', level: '', maxMarks: 9, q: '', list: [] };
 const plannerUI = { week: 0, day: '' };
 const searchUI = { q: '' };
-const dayName = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const dayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); // one for all: making it anew for each task was most of the Planner's time
+const dayName = d => { const x = new Date(d + 'T12:00'); return isNaN(x) ? 'No day' : dayFormat.format(x); };
 function weekView() {
   const days = Logic.weekDays(new Date(), plannerUI.week), today = todayStr();
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">Week of ${esc(dayName(days[0]))}</h2>
@@ -1069,6 +1096,8 @@ function render() {
   if (due) nav.insertAdjacentHTML('beforeend', `<span class="badge" aria-label="${due} due">${due > 99 ? '99+' : due}</span>`);
   hooks.render.forEach(f => { try { f(); } catch (e) { console.error(e); window.reportError?.(e); } });
 }
+// Reading a photo replaces the answer box: ask first if something else is typed there.
+const keepTyped = () => !String(markerUI.typed || '').trim() || confirm('Replace what is in the answer box with the words from the photo?');
 function syncMarkerForm() {
   const b = $('#bulk-form');
   if (b) { const d = new FormData(b); Object.assign(markerUI, { bq: d.get('bq'), ba: d.get('ba'), bs: d.get('bs') }); return; }
@@ -1393,11 +1422,17 @@ async function writeQuestions(d, count, max, difficulty, btn, have = []) {
 const hadBefore = d => Logic.bankMatch(state.bank, d).slice(-6).map(q => q.question);
 
 // Adds cards to a deck (found by name, or made), skipping ones already in it. Returns how many were new.
+// A card answered outside the Flashcards page (warm-up, phone by QR code): the same timing, history and Daily cards.
+function gradeAway(card, g) {
+  Object.values(state.daily || {}).forEach(r => { if (r.day === Logic.today() && r.ids.includes(card.id) && !r.done.includes(card.id)) r.done.push(card.id); });
+  return { ...nextCard(card, g), hist: [...(card.hist || []).slice(-9), { again: 0, hard: 50, good: 100 }[g] ?? 100], lastSeen: Logic.today() };
+}
 function addCards(name, subject, cards) {
   let deck = state.decks.find(d => d.name === name);
   if (!deck) { deck = { id: uid(), name, subject, cards: [] }; state.decks.push(deck); }
   const have = new Set(deck.cards.map(c => `${c.front}\n${c.back}`));
   const fresh = cards.filter(c => !have.has(`${c.front}\n${c.back}`));
+  if (!deck.cards.length && !fresh.length) { state.decks = state.decks.filter(d => d !== deck); toast('There were no cards to add.'); return 0; }
   deck.cards.push(...fresh.map(c => ({ id: uid(), box: 1, ...c }))); save();
   toast(fresh.length ? `Added ${fresh.length} card${fresh.length === 1 ? '' : 's'} to "${name}"` : `These cards are already in "${name}".`);
   return fresh.length;
@@ -1406,7 +1441,7 @@ function addCards(name, subject, cards) {
 // ---------- Multiple choice ----------
 const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
 // About a minute a question, plus the student's own extra time (more.js).
-const mcqEnd = (n, level) => Date.now() + Math.ceil(n * (level === 'gcse' ? 1 : 1.25) * (1 + (Number(state.settings.accessExtra) || 0) / 100)) * 60000;
+const mcqEnd = (n, level) => Date.now() + Math.ceil(n * (level === 'alevel' ? 1.25 : 1) * (1 + (Number(state.settings.accessExtra) || 0) / 100)) * 60000;
 const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...MathsBook.mcqs(), ...SubjectBook.mcqs(), ...state.mcqBank];
 const LETTERS = ['A', 'B', 'C', 'D'];
 function mcqTestView() {
@@ -1420,7 +1455,7 @@ function mcqTestView() {
   const last = m.i === m.qs.length - 1;
   return `<h1>Multiple choice <span class="muted" style="font-size:.6em">Question ${m.i + 1} of ${m.qs.length}</span></h1>
     <span class="bar mcq-bar"><span class="good" style="width:${((m.i + (shown ? 1 : 0)) / m.qs.length) * 100}%"></span></span>
-    ${learn ? '' : `<div class="card row"><span class="grow">⏱️ Time left: <b id="mcq-clock">${mcqClock()}</b></span><span class="muted">${m.picks.filter(x => x != null).length} of ${m.qs.length} answered</span></div>`}
+    ${learn ? '' : `<div class="card row mock-bar"><span class="grow">⏱️ Time left: <b id="mcq-clock">${mcqClock()}</b></span><span class="muted">${m.picks.filter(x => x != null).length} of ${m.qs.length} answered</span></div>`}
     <div class="card stack">${q.topic ? `<span class="tag">${esc(q.topic)}</span>` : ''}
       ${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${figureBox(q)}
       <p style="font-size:1.1em"><b>${esc(q.question)}</b> ${speakBtn}</p>
@@ -1488,7 +1523,12 @@ const actions = {
     m.picks[m.i] = Number(el.dataset.j); render();
   },
   'mcq-move': el => { const m = mcqUI; m.i = Math.max(0, Math.min(m.qs.length - 1, m.i + Number(el.dataset.d))); render(); },
-  'mcq-quit': () => { mcqUI.phase = 'setup'; render(); },
+  'mcq-quit': () => {
+    const m = mcqUI, done = m.qs.filter((q, i) => m.picks[i] != null);
+    if (m.mode !== 'learn' && done.length && !confirm('Stop this test? It is not marked or saved.')) return;
+    state.mcqSeen = [...new Set([...done.map(q => q.id), ...state.mcqSeen])].slice(0, 2000); save(); // or the same questions come first next time
+    m.phase = 'setup'; render();
+  },
   'mcq-finish': () => {
     const m = mcqUI;
     if (m.phase !== 'test') return;
@@ -1538,7 +1578,7 @@ const actions = {
 
   // planner
   'task-done': el => { const t = state.tasks.find(x => x.id === el.dataset.id); if (t) t.done = true; save(); toast('Nice one! ✔'); render(); },
-  'task-toggle': el => { const t = state.tasks.find(x => x.id === el.dataset.id); if (t) t.done = el.checked; save(); render(); },
+  'task-toggle': el => { const t = state.tasks.find(x => x.id === el.dataset.id); if (t) tickTask(t, el.checked); save(); render(); },
   'task-del': el => { state.tasks = state.tasks.filter(x => x.id !== el.dataset.id); save(); render(); },
   'task-clear': el => { state.tasks = state.tasks.filter(t => !(t.done && t.subject === el.dataset.subject)); save(); render(); },
   'task-ai': async el => {
@@ -1609,6 +1649,7 @@ const actions = {
     const deck = deckOf(h.card.id);
     if (deck) deck.cards = deck.cards.map(c => (c.id === h.card.id ? h.card : c));
     h.daily.forEach(r => { r.done = r.done.filter(x => x !== h.card.id); });
+    if (state.activity[todayStr()] > 0) state.activity[todayStr()]--; // answering it again counts once, not twice
     if (h.first) cardsUI.graded.delete(h.card.id);
     if (!h.hard) cardsUI.hardSeen?.delete(h.card.id);
     Object.assign(cardsUI, { queue: h.queue, flipped: true, peeked: true, typed: '', ai: null }); save(); render(); toast('Undone: answer that card again');
@@ -1636,8 +1677,7 @@ const actions = {
     toast('Reading your notes… this can take 20-60 seconds.');
     try {
       const r = await askAI(msgs, { btn: el });
-      const cards = newCards(r); putCards(deck.id, cards);
-      toast(`Added ${cards.length} cards from your notes.${r.unreadable ? ' Some parts were hard to read.' : ''} Check them for mistakes.`);
+      toast(addedText(putCards(deck.id, newCards(r)), ` from your notes.${r.unreadable ? ' Some parts were hard to read.' : ''} Check them for mistakes.`));
     } catch (e) { toast(e.message); }
   }),
   'anki-import': async el => {
@@ -1845,9 +1885,9 @@ const actions = {
       try { data = JSON.parse(await inp.files[0].text()); } catch { toast('That is not a questions file.'); return; }
       const qs = Logic.cleanQuestions(data?.questions).map(q => ({ ...q, id: uid() }));
       const known = new Set(allBank().map(q => q.question));
-      const fresh = qs.filter(q => !known.has(q.question));
+      const fresh = qs.filter(q => !known.has(q.question) && known.add(q.question));
       state.bank.push(...fresh); save(); render();
-      toast(qs.length ? `Imported ${fresh.length} new question(s)${qs.length > fresh.length ? ` (${qs.length - fresh.length} you already had)` : ''}.` : 'No valid questions in that file.');
+      toast(qs.length ? `Imported ${fresh.length} new question${fresh.length === 1 ? "" : "s"}${qs.length > fresh.length ? ` (${qs.length - fresh.length} you already had)` : ''}.` : 'No valid questions in that file.');
     };
     inp.click();
   },
@@ -1865,7 +1905,7 @@ const actions = {
   'cam-flip': el => startCamera(markerUI.camKey, el.dataset.facing),
   'cam-stop': () => stopCamera(),
   'mk-read': async el => {
-    syncMarkerForm();
+    syncMarkerForm(); if (!keepTyped()) return;
     const msgs = Logic.PROMPTS.transcribe();
     msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...markerUI.answer.map(url => ({ type: 'image_url', image_url: { url } }))];
     try {
@@ -1991,7 +2031,7 @@ const actions = {
     const s = state.settings;
     files.forEach(f => state.papers.push({ ...f, subject: s.subject, board: s.board, kind: /mark.?scheme|(^|[^a-z])r?ms(?![a-z])/i.test(f.original) ? 'scheme' : 'paper' }));
     if (files.length) { save(); render(); }
-    if (got.length) toast(`${files.length ? `Added ${files.length} paper(s). Set subject and board next to each one.` : ''}${bad.length ? ` Could not add: ${bad.map(f => f.original).join(', ')}.` : ''}`.trim(), bad.length ? 8000 : undefined);
+    if (got.length) toast(`${files.length ? `Added ${files.length} paper${files.length === 1 ? '' : 's'}. Set subject and board next to each one.` : ''}${bad.length ? ` Could not add: ${bad.map(f => f.original).join(', ')}.` : ''}`.trim(), bad.length ? 8000 : undefined);
   },
   'lib-open': async el => { const r = await window.api.libraryOpen(el.closest('[data-file]').dataset.file); if (r) toast(r); },
   'lib-del': async el => {
@@ -2045,7 +2085,9 @@ const actions = {
         const data = JSON.parse(await inp.files[0].text());
         if (!data.settings || !Array.isArray(data.tasks)) throw new Error();
         if (!confirm('Replace everything in the app with this backup?')) return;
-        state = Logic.freshen(fromSaved(data)); if (save() === false) return; await flushSave();
+        const mine = state; state = Logic.freshen(fromSaved(data));
+        if (save() === false) { state = mine; save(); return; } // no room: carry on with the work that was here
+        await flushSave();
         // Sync compares with what it last saw: forget that, or it would delete the backup's items again.
         localStorage.removeItem('fr-sync-seen');
         location.reload(); // the other pages still hold the old data
@@ -2251,9 +2293,12 @@ function moveFolder(from, to) {
 const newCards = (r, cloze) => (Array.isArray(r?.cards) ? r.cards : []).map(c => ({ front: Logic.wrapTex(str(c?.front).trim()), back: cloze ? '' : Logic.wrapTex(str(c?.back).trim()) })).filter(c => c.front && (cloze ? Logic.isCloze(c.front) : c.back));
 function putCards(deckId, cards) {
   const deck = state.decks.find(d => d.id === deckId); if (!deck) throw new Error('That deck was deleted, so the cards were not added.');
-  deck.cards.push(...cards.map(c => ({ id: uid(), ...c, box: 1 }))); save();
+  const key = c => `${c.front}\n${c.back}`.toLowerCase().replace(/\s+/g, ' '), have = new Set(deck.cards.map(key)), fresh = cards.filter(c => !have.has(key(c)) && have.add(key(c)));
+  deck.cards.push(...fresh.map(c => ({ id: uid(), ...c, box: 1 }))); save();
   if (current === 'cards' && !cardsUI.studying) render();
+  return fresh.length;
 }
+const addedText = (n, more = '') => (n ? `Added ${n} card${n === 1 ? '' : 's'}${more}` : 'No new cards: the AI wrote none, or this deck already has them.');
 // A deck can go while its page is open (deleted on another device and synced): say so instead of failing.
 function deckFor(id) {
   const d = state.decks.find(x => x.id === id);
@@ -2346,6 +2391,7 @@ view.addEventListener('submit', async e => {
   } else if (f.classList.contains('edit-card')) {
     const d = Object.fromEntries(new FormData(f)), deck = deckFor(f.dataset.deck); if (!deck) return;
     if (!d.front.trim()) { toast('The front of the card is empty.'); return; }
+    if (!d.back.trim() && !Logic.isCloze(d.front)) { toast('Add the answer on the back, or put the word to hide in {{double curly brackets}}.'); return; }
     deck.cards = deck.cards.map(c => {
       if (c.id !== f.dataset.id) return c;
       const n = { ...c, front: d.front.trim(), back: d.back.trim(), tags: cardTags(d.tags) };
@@ -2378,7 +2424,7 @@ view.addEventListener('submit', async e => {
     try {
       const cloze = d.kind === 'cloze';
       const r = await askAI(Logic.PROMPTS.flashcards(d.topic, deck.subject, state.settings.level, d.count, cloze), { btn, light: true });
-      const cards = newCards(r, cloze); putCards(deck.id, cards); toast(`Added ${cards.length} cards`);
+      toast(addedText(putCards(deck.id, newCards(r, cloze))));
     } catch (err) {
       const n = err.cancelled ? 0 : window.readyCards(deck.subject, state.settings.level, d.topic, deck);
       if (n) { save(); render(); }

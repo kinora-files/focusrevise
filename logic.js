@@ -1,7 +1,9 @@
 // Pure logic + AI prompts. Loaded by the page and by test/selftest.js.
 (function (root) {
   const DAY = 86400000;
-  const today = () => new Date(new Date().toDateString()).getTime();
+  // Midnight today. Asked once for every card (thousands on the Home page), so it is worked out again only every quarter second.
+  let midnight = 0, workedOut = -1;
+  const today = () => { const t = Date.now(); if (Math.abs(t - workedOut) > 250) { midnight = new Date(new Date(t).toDateString()).getTime(); workedOut = t; } return midnight; };
   // Noon local time: "2026-06-01" on its own is read as UTC, which is the wrong day for part of the year in British Summer Time.
   const daysUntil = dateStr => Math.round((new Date(`${String(dateStr).slice(0, 10)}T12:00`).getTime() - today()) / DAY - 0.5);
   const inDays = n => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
@@ -29,6 +31,13 @@
       (m, ok, bad) => (ok !== undefined ? m : '\\\\' + bad));
   }
   // Pull the JSON object out of a model reply (handles ```json fences and chatter). Used on the PC (ai.js) and the phone (web-api.js).
+  // Lists the pages go through. A small model sometimes sends one sentence, or a number, where a list belongs.
+  const LISTS = ['steps', 'key_terms', 'check_questions', 'level_evidence', 'points', 'ao_comments', 'missing', 'covered', 'missed', 'wrong', 'sections', 'cards', 'terms', 'techniques', 'topics', 'tips', 'mark_scheme'];
+  const PLAIN = ['missing', 'covered', 'missed', 'wrong', 'points', 'tips', 'mark_scheme', 'ao_comments']; // these may hold plain words
+  function listsRight(o) {
+    if (o && typeof o === 'object' && !Array.isArray(o)) for (const k of LISTS) if (k in o && !Array.isArray(o[k])) o[k] = typeof o[k] === 'string' && o[k].trim() && PLAIN.includes(k) ? [o[k]] : [];
+    return o;
+  }
   function extractJson(text) {
     if (typeof text !== 'string' || !text.trim()) throw new Error('The AI gave an empty answer. Try again.');
     const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -41,7 +50,7 @@
         if (/^\s*\[\s*\{[\s\S]*"question"[\s\S]*\]\s*$/.test(body)) return { questions: JSON.parse(fixTexEscapes(body)) };
         const start = body.indexOf('{'), end = body.lastIndexOf('}');
         if (start === -1 || end <= start) throw new Error('The AI did not return the expected format. Try again.');
-        return JSON.parse(fixTexEscapes(body.slice(start, end + 1)));
+        return listsRight(JSON.parse(fixTexEscapes(body.slice(start, end + 1))));
       } catch (e) { last ||= e; }
     }
     throw last;
@@ -863,9 +872,10 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
   }
 
   // Rank topics weakest first. Uses the average of the last 3 scores so old bad marks stop counting once improved.
+  const byDate = list => [...(list || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   function weakTopics(results) {
     const groups = {};
-    for (const r of results || []) {
+    for (const r of byDate(results)) { // "the last 3 tries" by day, not by when they were added (another device, a score put back)
       const k = `${r.subject}|${String(r.topic).trim().toLowerCase()}`;
       (groups[k] ||= { subject: r.subject, topic: String(r.topic).trim(), scores: [], last: '' }).scores.push(r.pct);
       if (r.date > groups[k].last) groups[k].last = r.date;
@@ -903,11 +913,9 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
   };
   function commandWord(question) {
     const q = String(question || '').toLowerCase();
-    let best = null;
-    for (const w of Object.keys(COMMAND_WORDS)) {
-      const i = q.search(new RegExp(`\\b${w}\\b`));
-      if (i >= 0 && (!best || i < best.i)) best = { i, word: w };
-    }
+    // The word that starts a sentence is the command: "the role of the state. Evaluate..." asks to evaluate.
+    const first = at => { let b = null; for (const w of Object.keys(COMMAND_WORDS)) { const i = q.search(new RegExp(at + `\\b${w}\\b`)); if (i >= 0 && (!b || i < b.i)) b = { i, word: w }; } return b; };
+    const best = first('(?<=^|[.?!:;)\\]\\n]\\s*)') || first('');
     return best ? { word: best.word, tip: COMMAND_WORDS[best.word] } : null;
   }
 
@@ -1119,8 +1127,9 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
   }
 
   // ---------- Fill-the-gap cards: "Plants make {{glucose}} by photosynthesis" (Anki's {{c1::...}} works too) ----------
-  const CLOZE = /\{\{(?:c\d+::)?(.*?)(?:::(.*?))?\}\}/g;
-  const isCloze = t => /\{\{.+?\}\}/.test(String(t || ''));
+  // Not the double brackets of LaTeX: \frac{{x}}{2}, e^{{2x}}.
+  const CLOZE = /(?<!\\[a-zA-Z]+|[\^_}])\{\{(?:c\d+::)?(.*?)(?:::(.*?))?\}\}/g;
+  const isCloze = t => /(?<!\\[a-zA-Z]+|[\^_}])\{\{.+?\}\}/.test(String(t || ''));
   function clozeSides(front, back) {
     const f = String(front || '');
     const q = f.replace(CLOZE, (_, a, hint) => (hint ? `[${hint}]` : '_____'));
@@ -1178,19 +1187,19 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     // Scores saved without a topic ("Mock exam", "Multiple choice") are not topics to revise.
     const weak = weakTopics(results).filter(r => r.avg < 70 && !GENERIC_TOPIC.test(r.topic)).slice(0, 3);
     const exam = exams.filter(e => e.date >= todayISO).sort((a, b) => a.date.localeCompare(b.date))[0];
-    const plan = [
-      ...weak.map(w => `Practise "${w.topic}" (${w.subject}, ${w.avg}%): explain it, then 3 questions`),
-      ...red.filter(t => !weak.some(w => w.topic.toLowerCase() === t.topic.toLowerCase())).slice(0, Math.max(0, 3 - weak.length)).map(t => `Start on "${t.topic}" (${t.subject}): it is red in your checklist`),
-      exam && exam.date > todayISO ? `${exam.subject} exam ${inDays(Math.round((new Date(exam.date + 'T12:00') - new Date(todayISO + 'T12:00')) / DAY))}: do one timed mock exam` : '',
-      'Review your due flashcards on 4 different days',
-    ].filter(Boolean);
+    const items = [
+      ...weak.map(w => [`Practise "${w.topic}" (${w.subject}, ${w.avg}%): explain it, then 3 questions`, w.subject]),
+      ...red.filter(t => !weak.some(w => w.topic.toLowerCase() === t.topic.toLowerCase())).slice(0, Math.max(0, 3 - weak.length)).map(t => [`Start on "${t.topic}" (${t.subject}): it is red in your checklist`, t.subject]),
+      exam && exam.date > todayISO ? [`${exam.subject} exam ${inDays(Math.round((new Date(exam.date + 'T12:00') - new Date(todayISO + 'T12:00')) / DAY))}: do one timed mock exam`, exam.subject] : null,
+      ['Review your due flashcards on 4 different days', ''],
+    ].filter(Boolean), plan = items.map(x => x[0]), planSubjects = items.map(x => x[1]);
     return {
       blocks: days.reduce((n, d) => n + (focusLog[d] || 0), 0),
       actions: days.reduce((n, d) => n + (activity[d] || 0), 0),
       activeDays: days.filter(d => focusLog[d] || activity[d]).length,
       scores: week.length,
       avg: week.length ? Math.round(week.reduce((a, r) => a + r.pct, 0) / week.length) : null,
-      weak, plan,
+      weak, plan, planSubjects, days,
     };
   }
 
@@ -1212,7 +1221,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     });
   }
 
-  const api = { wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

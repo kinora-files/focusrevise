@@ -68,7 +68,7 @@
         state.tasks.push({ id: uid(), subject: f.subject.value, text: a, day: f.today.checked ? todayStr() : '', done: false });
         toast('Task added.');
       } else {
-        if (!f.b.value.trim() && !a.includes('{{')) { toast('Add the answer on the back.'); f.b.focus(); return; }
+        if (!f.b.value.trim() && !Logic.isCloze(a)) { toast('Add the answer on the back.'); f.b.focus(); return; }
         let deck = state.decks.find(d => d.id === f.deck.value);
         if (!deck) { deck = state.decks.find(d => d.name === 'Quick cards') || { id: uid(), name: 'Quick cards', subject: state.settings.subject, cards: [] }; if (!state.decks.includes(deck)) state.decks.push(deck); }
         deck.cards.push({ id: uid(), front: a, back: f.b.value.trim(), box: 1 });
@@ -97,6 +97,7 @@
   // ---------- Phone companion ----------
   slots.cards = [...(slots.cards || []), () => `<div class="row"><button class="btn ghost small" data-act="phone-open">📱 Review on my phone</button></div>`];
   actions['phone-open'] = async el => {
+    if (el.disabled || $('#calm')) return;
     const cards = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => ({ id: c.id, deck: d.name, front: c.front + (c.img ? '\n(This card has a picture: look at it on the PC.)' : ''), back: c.back })));
     if (!cards.length) { toast('No cards are due right now. Come back later, or study a deck here.'); return; }
     el.disabled = true;
@@ -115,7 +116,7 @@
   D.onPhoneGrade(({ id, grade }) => {
     for (const d of state.decks) {
       const i = d.cards.findIndex(c => c.id === id);
-      if (i >= 0) { d.cards[i] = nextCard(d.cards[i], grade); state.activity[todayStr()] = (state.activity[todayStr()] || 0) + 1; save(); break; }
+      if (i >= 0) { d.cards[i] = gradeAway(d.cards[i], grade); logActivity(); break; }
     }
   });
 })();

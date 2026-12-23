@@ -44,9 +44,9 @@
   };
   changeActions['plan-tick'] = el => {
     const i = S.day?.items.find(x => x.id === el.dataset.id); if (!i) return;
-    if (i.kind === 'task') { const t = S.tasks.find(x => x.id === i.task); if (t) t.done = el.checked; } else i.done = el.checked;
+    if (i.kind === 'task') { const t = S.tasks.find(x => x.id === i.task); if (t) tickTask(t, el.checked); } else i.done = el.checked;
     if (i.kind === 'cards' && el.checked && dueCount()) toast('This ticks itself when no cards are due.');
-    if (el.checked) logActivity();
+    if (el.checked && i.kind !== 'task' && !i.counted) { i.counted = true; logActivity(); }
     save(); render();
   };
   view.addEventListener('toggle', e => { if (e.target.classList?.contains('home-more') && !!S.settings.homeMore !== e.target.open) { S.settings.homeMore = e.target.open; save(); } }, true);

@@ -47,9 +47,9 @@
       setCfg({ last: Date.now() }); sync.error = '';
       if (manual) toast('Notes synced with your PC.');
     } catch (e) {
-      sync.error = /abort|timeout|fetch|network/i.test(e.message) ? "Can't reach your PC. Is it on the same Wi-Fi with FocusRevise open?" : e.message;
+      sync.error = /parse url|invalid url/i.test(e.message) ? 'That address does not look right. Type it as your PC shows it, e.g. 192.168.1.20:47821.' : /abort|timeout|fetch|network/i.test(e.message) ? "Can't reach your PC. Is it on the same Wi-Fi with FocusRevise open?" : e.message;
       if (manual) toast(sync.error);
-    } finally { sync.busy = false; if (current === 'settings') render(); }
+    } finally { sync.busy = false; if (current === 'settings' && (manual || !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName))) render(); } // not while the address is being typed
   }
   let t = 0;
   window.noteSync = () => { clearTimeout(t); t = setTimeout(syncNow, 1500); };

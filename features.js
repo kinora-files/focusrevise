@@ -167,7 +167,7 @@ function warmCard() {
 function warmStart() {
   const s = state.settings;
   const due = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => ({ deck: d.id, card: c })));
-  const pool = due.length ? due : state.decks.flatMap(d => d.cards.map(c => ({ deck: d.id, card: c })));
+  const pool = due.length ? due : state.decks.flatMap(d => d.cards.filter(c => !c.susp).map(c => ({ deck: d.id, card: c })));
   const cards = Logic.shuffle(pool).slice(0, 3).map(x => ({ type: 'card', ...x, review: due.length > 0 }));
   const mcq = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), { subject: s.subject, level: s.level, topic: '' }), state.mcqSeen)[0];
   // The shortest question there is (1-4 marks if possible), unseen first.
@@ -181,6 +181,7 @@ function warmStart() {
 }
 views.warmup = () => {
   const w = warmUI, step = w.steps[w.i], n = w.steps.length;
+  if (!n) return '<h1>🌅 Warm-up</h1><div class="card"><p>Three cards, one multiple choice and one short question to get going.</p><button class="btn" data-act="warm-start">Start</button></div>'; // opened from a link or the Back button
   const head = `<h1>🌅 Warm-up <span class="muted" style="font-size:.6em">Step ${Math.min(w.i + 1, n)} of ${n}</span></h1>
     <span class="bar" style="margin-bottom:16px"><span style="width:${(w.i / n) * 100}%" class="good"></span></span>`;
   if (!step) {
@@ -215,7 +216,7 @@ Object.assign(actions, {
   'warm-flip': () => { warmUI.flipped = !warmUI.flipped; render(); },
   'warm-grade': el => {
     const step = warmUI.steps[warmUI.i], deck = state.decks.find(d => d.id === step.deck);
-    if (step.review && deck) deck.cards = deck.cards.map(c => (c.id === step.card.id ? nextCard(c, el.dataset.g) : c));
+    if (step.review && deck) deck.cards = deck.cards.map(c => (c.id === step.card.id ? gradeAway(c, el.dataset.g) : c));
     logActivity(); actions['warm-next']();
   },
   'warm-pick': el => {
@@ -685,7 +686,7 @@ function weekCard() {
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">📅 Your last 7 days</h2>${speakBtn}</div>
     <div class="grid" style="margin-top:10px">
       <div><div class="big-num">${w.activeDays} / 7</div>days you revised</div>
-      <div><div class="big-num">${w.blocks}</div>focus blocks (about ${w.blocks * Number(state.settings.work)} minutes)</div>
+      <div><div class="big-num">${w.blocks}</div>focus blocks (about ${focusMinutes(w.days)} minutes)</div>
       <div><div class="big-num">${w.actions}</div>revision actions</div>
       <div><div class="big-num">${w.avg === null ? '–' : w.avg + '%'}</div>average score (${w.scores} scored)</div></div>
     ${w.weak.length ? `<p><b>Weakest topics:</b> ${w.weak.map(t => `${esc(t.topic)} ${pctTag(t.avg)}`).join(' · ')}</p>` : ''}
@@ -698,7 +699,7 @@ actions['week-plan'] = () => {
   const w = Logic.weekSummary({ focusLog: state.focusLog, activity: state.activity, results: state.results, exams: state.exams, red: redTopics() }, todayStr());
   const n = addTasks(w.plan.map((text, i) => {
     const d = new Date(); d.setDate(d.getDate() + 1 + i);
-    return { subject: w.weak[i]?.subject || state.settings.subject, text, day: d.toLocaleDateString('en-CA') };
+    return { subject: w.planSubjects[i] || state.settings.subject, text, day: d.toLocaleDateString('en-CA') };
   }));
   toast(n ? `Added ${n} tasks, one a day from tomorrow. See them in the Planner.` : 'This plan is already in your planner.');
 };
@@ -712,7 +713,7 @@ actions.report = () => {
   const exams = state.exams.filter(e => Logic.daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date));
   const body = `${name ? `<p><b>Student:</b> ${esc(name)}</p>` : ''}
     <h2>Last 30 days</h2><table><tr><th>Days revising</th><th>Focus blocks</th><th>Scores recorded</th><th>Current streak</th><th>Best streak</th></tr>
-      <tr><td>${active} of 30</td><td>${blocks} (about ${blocks * Number(state.settings.work)} minutes)</td><td>${recent.length}</td><td>${streakDays()} day${streakDays() === 1 ? "" : "s"}</td><td>${stats.best} day${stats.best === 1 ? "" : "s"}</td></tr></table>
+      <tr><td>${active} of 30</td><td>${blocks} (about ${focusMinutes(days)} minutes)</td><td>${recent.length}</td><td>${streakDays()} day${streakDays() === 1 ? "" : "s"}</td><td>${stats.best} day${stats.best === 1 ? "" : "s"}</td></tr></table>
     ${exams.length ? `<h2>Exams coming up</h2><table><tr><th>Subject</th><th>Paper</th><th>Date</th><th>Days left</th></tr>${exams.map(e => `<tr><td>${esc(e.subject)}</td><td>${esc(e.paper || '')}</td><td>${esc(e.date)}</td><td>${Logic.daysUntil(e.date)}</td></tr>`).join('')}</table>` : ''}
     <h2>Topics (weakest first, average of the last 3 tries)</h2>${topics.length ? `<table><tr><th>Subject</th><th>Topic</th><th>Average</th><th>Tries</th><th>Last tried</th></tr>
       ${topics.map(t => `<tr><td>${esc(t.subject)}</td><td>${esc(t.topic)}</td><td class="${t.avg < 50 ? 'r' : t.avg < 70 ? 'a' : 'g'}">${t.avg}%</td><td>${t.n}</td><td>${esc(t.last)}</td></tr>`).join('')}</table>` : '<p>No scores yet.</p>'}

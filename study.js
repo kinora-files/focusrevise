@@ -42,7 +42,8 @@
     'copy-back': async () => {
       const day = $('#copy-pick')?.value, text = day && await window.api.store.readCopy(day);
       if (!text || !confirm('Go back to this copy? Everything you did after it is replaced.')) return;
-      if (!await window.api.store.save(JSON.stringify(Logic.freshen(JSON.parse(text))))) return;
+      let old; try { old = JSON.stringify(Logic.freshen(fromSaved(JSON.parse(text)))); } catch { toast('This copy is damaged and will not open. Pick another day.'); return; }
+      if (!await window.api.store.save(old)) return;
       localStorage.removeItem('fr-sync-seen'); clearTimeout(save.t); save.t = 0; location.reload();
     },
     'bk-open': () => window.api.store.openBackups(),
@@ -123,8 +124,8 @@
       if (card.querySelector('.qtimer')) return;
       const head = card.querySelector('.row'); const marks = Number((card.querySelector('.tag')?.textContent.match(/\d+/) || [0])[0]);
       if (!head || !marks) return;
-      const mins = Math.ceil(marks * (S.settings.level === 'gcse' ? 1 : 1.2));
-      const key = card.dataset.src + card.dataset.i + (qList(card.dataset.src)[card.dataset.i]?.id || ''); // a new question must not take over the old one's time
+      const q = qList(card.dataset.src)[card.dataset.i], mins = Math.ceil(Logic.mockMinutes(marks, q?.level || S.settings.level) * (1 + (Number(S.settings.accessExtra) || 0) / 100)); // the question's own level, and the student's extra time
+      const key = card.dataset.src + card.dataset.i + (q?.id || ''); // a new question must not take over the old one's time
       head.insertAdjacentHTML('beforeend', `<button class="btn ghost small qtimer" data-act="qt-go" data-k="${key}" data-mins="${mins}">⏱️ ${mins} min</button>`);
       if (qt[key]) qtDraw(key);
     });
@@ -146,7 +147,7 @@
   const conf = { sure: [] };
   hooks.render.push(() => {
     if (current !== 'mcq' || mcqUI.phase !== 'test') return;
-    if (mcqUI.i === 0 && !mcqUI.picks.length) conf.sure = [];
+    if (conf.qs !== mcqUI.qs) { conf.qs = mcqUI.qs; conf.sure = []; } // a new test, not a redraw of question 1 (that lost its rating)
     const opts = view.querySelector('.mcq-opt')?.parentElement;
     if (!opts || mcqUI.picks[mcqUI.i] != null && mcqUI.mode === 'learn') return;
     const v = conf.sure[mcqUI.i];
@@ -160,7 +161,7 @@
     const m = mcqUI, wasTest = m.phase === 'test';
     baseFinish(el);
     if (!wasTest || m.phase !== 'done' || m.again) return; // the second time round the answers are known
-    const rated = m.qs.map((q, i) => ({ sure: conf.sure[i], right: m.picks[i] === q.answer })).filter(x => x.sure !== undefined);
+    const rated = m.qs.map((q, i) => ({ sure: m.picks[i] == null ? undefined : conf.sure[i], right: m.picks[i] === q.answer })).filter(x => x.sure !== undefined);
     if (rated.length) { S.confidence = [...S.confidence, ...rated.map(x => ({ ...x, date: todayStr() }))].slice(-400); save(); render(); }
   };
 
@@ -169,7 +170,7 @@
     if (current !== 'mcq' || mcqUI.phase !== 'done') return;
     const m = mcqUI;
     const box = view.querySelector('.card h2')?.parentElement;
-    const rated = m.qs.map((q, i) => ({ sure: conf.sure[i], right: m.picks[i] === q.answer })).filter(x => x.sure !== undefined);
+    const rated = m.qs.map((q, i) => ({ sure: m.picks[i] == null ? undefined : conf.sure[i], right: m.picks[i] === q.answer })).filter(x => x.sure !== undefined);
     if (box && rated.length && !box.querySelector('.calib')) {
       const c = Logic2.calibration(rated);
       box.insertAdjacentHTML('beforeend', `<p class="calib">😎 When you felt sure you were right <b>${c.sure ?? '–'}%</b> of the time. 🤔 When guessing: <b>${c.unsure ?? '–'}%</b>.
@@ -247,7 +248,11 @@
     S.pastPapers.unshift({ id: uid(), name: d.name.trim(), subject: d.subject, level: d.level, got, max, pct, date: d.date || todayStr() });
     record(d.subject, 'Past paper', pct, 'paper'); toast(`Saved: ${pct}%`); render();
   }, true);
-  actions['pp-del'] = el => { S.pastPapers = S.pastPapers.filter(p => p.id !== el.dataset.id); save(); render(); };
+  actions['pp-del'] = el => {
+    const p = S.pastPapers.find(x => x.id === el.dataset.id), at = p ? S.results.findLastIndex(r => r.kind === 'paper' && r.subject === p.subject && r.pct === p.pct) : -1;
+    S.pastPapers = S.pastPapers.filter(x => x !== p); if (at >= 0) S.results = S.results.filter((_, i) => i !== at); // a score typed wrong must not stay in the averages
+    save(); render();
+  };
   actions['mk-del'] = el => { S.mistakes = S.mistakes.filter(p => p.id !== el.dataset.id); save(); render(); };
 
   // ---------- Time blindness: guess how long, then see how long it took ----------
@@ -345,7 +350,9 @@
       o.remove();
       if (k === 'go') {
         if (next) timer.intention = next.text;
-        go('focus'); if (timer.running) timerToggle();
+        go('focus');
+        if (timer.phase === 'work' && timer.left < timer.total) { if (!timer.running) timerToggle(); return; } // a block is under way: carry on with it
+        if (timer.running) timerToggle();
         timerReset('work'); timer.total = timer.left = 300; timerToggle(); render();
       }
     });

@@ -867,6 +867,6 @@
   const questions = (seed = seedNow()) => { const R = dice(seed); return Object.keys(T).map(k => [R.int(0, 1e6), k]).sort((a, b) => a[0] - b[0]).map(([s, k]) => clean(make(k, s))).filter(Boolean); };
   // The same question with other numbers.
   const again = q => { const k = keyOf(q?.id); if (!k) return null; for (let i = 0; i < 9; i++) { const n = clean(make(k, seedNow())); if (n && n.question !== q.question) return n; } return null; };
-  const api = { T, make, questions, byId, again, keyOf, phi, zOf, cdf };
+  const api = { T, make, questions, byId, again, keyOf, phi };
   if (node) module.exports = api; else root.FreshBook = api;
 })(typeof window !== 'undefined' ? window : globalThis);

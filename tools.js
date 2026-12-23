@@ -5,7 +5,8 @@
 // maths keyboard (MathLive), word helper (dictionary, syllables, sounds-like), linking words and synonyms, command-word drill.
 (() => {
   const S = state;
-  S.dataCache ||= {};
+  S.dataCache ||= {}; // the 30 newest: it grew for ever, and is part of every save
+  if (Object.keys(S.dataCache).length > 30) S.dataCache = Object.fromEntries(Object.entries(S.dataCache).sort((a, b) => (b[1]?.t || 0) - (a[1]?.t || 0)).slice(0, 30));
   const net = (url, as) => window.api.netGet(url, as);
   const loadScript = src => new Promise((ok, bad) => {
     if (document.querySelector(`script[src="${src}"]`)) { ok(); return; }

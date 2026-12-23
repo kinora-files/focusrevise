@@ -57,7 +57,8 @@ Reply with the same JSON. In "examiner_comment", answer their point directly and
     if (e.cancelled || (navigator.onLine && !e.limit && !/internet|offline|busy|down|too long|try again/i.test(e.message))) return '';
     if (!S.markQueue.some(sameAs(item.msgs))) {
       if (S.markQueue.length >= MAX) return `<p class="muted">${MAX} answers are already waiting to be marked, so this one was not added.</p>`;
-      S.markQueue.push({ id: uid(), tries: 0, ...item, msgs: [...item.msgs], schema: item.msgs.schema, effort: item.msgs.effort }); save();
+      S.markQueue.push({ id: uid(), tries: 0, ...item, msgs: [...item.msgs], schema: item.msgs.schema, effort: item.msgs.effort });
+      if (save() === false) { S.markQueue.pop(); save(); return '<p class="muted">This device is full, so the answer could not be kept to mark later. Copy it, or free some space.</p>'; }
     }
     return '<div class="card good-box">🕒 <b>Saved to mark later.</b> FocusRevise marks it by itself when the AI is back, and puts it in My progress.</div>';
   };
@@ -80,8 +81,9 @@ Reply with the same JSON. In "examiner_comment", answer their point directly and
         try {
           const r = await markAnswer(Object.assign([...q.msgs], { schema: q.schema, effort: q.effort }), q.marks, q.type, q.bands, { answer: q.answer });
           S.markQueue = S.markQueue.filter(x => x !== q);
-          S.marked = [{ id: uid(), date: todayStr(), subject: q.subject, topic: q.topic, question: q.question.slice(0, 400), awarded: r.awarded, max: r.max, html: renderMark(r, q.bands) }, ...S.marked].slice(0, 30);
-          record(q.subject, q.topic, r.awarded / r.max * 100, 'mark'); window.logMistakes(r, q); save();
+          S.marked = [{ id: uid(), date: todayStr(), subject: q.subject, topic: q.topic, question: q.question.slice(0, 400), awarded: r.awarded, max: r.max, html: renderMark(r, q.bands), k: cacheKey(q.msgs) }, ...S.marked].slice(0, 30);
+          if (r.max) record(q.subject, q.topic, r.awarded / r.max * 100, 'mark');
+          window.logMistakes(r, q); save();
           notify('Your answer is marked ✔', `${r.awarded}/${r.max} for "${q.question.slice(0, 60)}". See My progress.`);
         } catch (e) {
           if (e.limit || !navigator.onLine) break; // still resting: leave the rest for the next round

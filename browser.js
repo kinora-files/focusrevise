@@ -67,12 +67,12 @@
     },
     'cb-susp': el => { ticked().forEach(({ c }) => { if (el.dataset.v) c.susp = true; else delete c.susp; }); done(el.dataset.v ? 'Suspended: they won\'t come up until you unsuspend them.' : 'Unsuspended.'); },
     'cb-reset': () => {
-      if (!confirm(`Forget ${B.sel.size} card(s)? Their review history is cleared and they come back as new cards.`)) return;
+      if (!confirm(`Forget ${B.sel.size} card${B.sel.size === 1 ? "" : "s"}? Their review history is cleared and they come back as new cards.`)) return;
       ticked().forEach(({ c }) => { ['due', 'lapses', 's', 'd', 'last', 'fg', 'rn', 'hist', 'retries', 'lastSeen'].forEach(k => delete c[k]); c.box = 1; });
       done('They are new cards again.');
     },
     'cb-del': () => {
-      if (!confirm(`Delete ${B.sel.size} card(s)?`)) return;
+      if (!confirm(`Delete ${B.sel.size} card${B.sel.size === 1 ? "" : "s"}?`)) return;
       const ids = new Set(B.sel); S.decks.forEach(d => { d.cards = d.cards.filter(c => !ids.has(c.id)); }); B.sel.clear();
       done('Deleted.');
     },

@@ -103,6 +103,7 @@
     } finally { el.disabled = false; el.innerHTML = old; }
   }
   actions['ocr-read'] = async el => {
+    syncMarkerForm(); if (!keepTyped()) return;
     try {
       const { text, conf } = await ocrAll(el);
       if (!text.trim()) { toast("Couldn't find any writing. Try a clearer, closer photo."); return; }

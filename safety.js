@@ -22,10 +22,10 @@
     }
     const now = new Set(S.decks.flatMap(d => d.cards.map(c => c.id)));
     for (const [d, list] of cards) if (S.decks.some(x => x.id === d.id)) list.forEach((c, at) => { if (!now.has(c.id)) items.push({ k: 'card', o: c, at, deck: d.id, deckName: d.name, subject: d.subject }); });
-    const scores = results !== S.results && results.length > S.results.length ? results : null;
+    const scores = results !== S.results && results.length > S.results.length ? results.filter(r => !S.results.includes(r)) : null; // only what went: a copy of all scores each time filled the storage
     if (!items.length && !scores) return;
     const n = items.length, kind = n && (items[0].k === 'card' ? 'card' : KINDS[items[0].k]);
-    const t = { id: uid(), at: Date.now(), what: scores ? 'your scores' : n === 1 ? `${kind} "${nameOf(items[0].o)}"` : `${n} ${kind}s`, items, ...(scores ? { scores } : {}) };
+    const t = { id: uid(), at: Date.now(), what: scores && !n ? 'your scores' : n === 1 ? `${kind} "${nameOf(items[0].o)}"` : `${n} ${kind}s`, items, ...(scores ? { scores } : {}) };
     S.trash = [t, ...S.trash].slice(0, MAX); save();
     toast(`Deleted ${t.what}.`);
     bar.insertAdjacentHTML('beforeend', `<button data-undo="${t.id}">Undo</button>`);
@@ -47,8 +47,8 @@
     }
     if (t.scores) {
       const have = new Set(S.results.map(r => JSON.stringify(r)));
-      S.results = [...t.scores.filter(r => !have.has(JSON.stringify(r))), ...S.results];
-      if (S.cleared) delete S.cleared.results;
+      S.results = [...t.scores.filter(r => !have.has(JSON.stringify(r))), ...S.results].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      if (S.cleared && !t.items.length) delete S.cleared.results;
     }
     S.trash = S.trash.filter(x => x !== t); save(); render(); toast(`Back again: ${t.what}.`);
   }
