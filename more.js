@@ -201,6 +201,12 @@
       '✅ Essay marking gives strong answers fairer marks. It can still be too kind to weaker essays, so use the mark as a guide.',
       '📱 Quiz answers with maths in them no longer get jumbled or run off the phone screen. A backup AI also answers sooner when the main one is stuck.',
     ],
+    '1.31.0': [
+      '📚 251 more quiz questions and 91 more written questions for Maths, Economics, Business and Psychology.',
+      '📊 New 8-mark Economics questions with data, long essays on topics like tariffs and cartels, Business calculations and Psychology questions about real situations.',
+      '🎯 Every Economics, Business and Psychology topic now has a tip on where marks are lost.',
+      '🧮 Better tips for 19 Maths chapters, based on what examiners say students get wrong.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

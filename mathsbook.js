@@ -52,48 +52,48 @@
   };
   // Where real students lose marks on each chapter, from the examiners' reports (2023-2025), in our own words.
   const LOST = {
-    'P1.1': 'only rationalising part of the denominator; writing 8x^(-1/2) as 1/(8 root x).',
+    'P1.1': 'only rationalising part of the denominator; writing 8x^(-1/2) as 1/(8 root x); giving a surd answer from a calculator with no rationalising step.',
     'P1.2': 'no concluding sentence after the discriminant; keeping an answer the question rules out; a sign slip when completing the square with a negative x^2.',
     'P1.3': 'choosing the region between the critical values when it is outside; not turning the inequality round when dividing by a negative; "and" where "or" is needed; set notation without the union sign.',
     'P1.4': 'forgetting to scale by a constant found from one more point on the curve; giving an expression when an equation was asked; moving f(x - 2) to the left.',
     'P1.5': 'leaving the equation in the wrong form; saying what the gradient is but not what it means in the context with units.',
-    'P1.6': 'the signs of the centre; leaving the radius squared or not simplified; showing a point is inside without comparing the distance with the radius and saying so.',
-    'P1.7': 'no final statement such as "so there is only one real root"; checking only some of the cases in a proof by exhaustion; no conclusion at the end of a proof.',
+    'P1.6': 'the signs of the centre; leaving the radius squared or not simplified; showing a point is inside without comparing the distance with the radius and saying so; saying that two circles do not meet with no comparison of the distance with the sum of the radii.',
+    'P1.7': 'no final statement such as "so there is only one real root"; checking only some of the cases in a proof by exhaustion; no conclusion at the end of a proof; dividing an inequality in a proof without saying that the number is positive.',
     'P1.8': 'not raising the number in front of x to the power; missing brackets round (bx)^2; stopping before the coefficient asked for.',
     'P1.9': 'using sin in the cosine rule; missing the second angle; rounding too early.',
-    'P1.10': 'missing solutions in the interval; dividing by sin x or cos x and losing solutions; not changing the interval for 2x or x + 30.',
+    'P1.10': 'missing solutions in the interval; dividing by sin x or cos x and losing solutions; not changing the interval for 2x or x + 30; using tan = sin / cos and then losing the solutions of sin x = 0.',
     'P1.11': 'adding vectors that should be subtracted; missing one of two possible positions of a point; no diagram.',
     'P1.12': "leaving out the limit or the \"f'(x) =\" in first principles; a stray + c; not saying which way the inequality goes for decreasing; giving x but not y.",
     'P1.13': 'no + c; not showing the limits put in; ignoring an area below the axis.',
-    'P1.14': 'log(a + b) treated as log a + log b; keeping an answer that makes a log of a negative number; not writing out the full model at the end; no units (£1500, not 1500).',
+    'P1.14': 'log(a + b) treated as log a + log b; keeping an answer that makes a log of a negative number; not writing out the full model at the end; no units (£1500, not 1500); rejecting a root because it is negative; test it in each log of the question.',
     'P2.1': 'missing the constant or linear part of an improper fraction; mixing up quotient and remainder; a contradiction that is never stated.',
     'P2.2': 'not rejecting the extra solution of a modulus equation; confusing f inverse with f dashed or with 1/f; doing combined transformations in the wrong order.',
-    'P2.3': 'using the wrong common difference sign; keeping a second value of n that makes no sense in the context; (n - 1)d without brackets.',
-    'P2.4': 'not taking the constant out of the bracket first; missing brackets round a negative term; no range of validity.',
+    'P2.3': 'using the wrong common difference sign; keeping a second value of n that makes no sense in the context; (n - 1)d without brackets; using n for the power when it is n - 1; a multiplier of 0.03 in place of 1.03; rounding the year down.',
+    'P2.4': 'not taking the constant out of the bracket first; missing brackets round a negative term; no range of validity; taking out 8 when it should be 8^(1/3).',
     'P2.5': 'calculator in degrees; cos 3x approximated as 1 - 3x^2/2 with no brackets; forgetting to subtract the triangle; thinking "x is small" means the answer is 0.',
     'P2.6': 'skipping a line in a proof; using theta when the equation has 2 theta; losing a solution when square rooting.',
-    'P2.7': 'using the wrong quadrant for alpha; not using the result just proved in the "hence" part; only one of the two solutions.',
-    'P2.8': 'using a value of t outside the given range; giving the equation with no domain.',
+    'P2.7': 'using the wrong quadrant for alpha; not using the result just proved in the "hence" part; only one of the two solutions; a time left as a decimal when a time of day is asked.',
+    'P2.8': 'using a value of t outside the given range; giving the equation with no domain; limits in x used in an integral in t.',
     'P2.9': 'dividing dx/dt by dy/dt the wrong way up; no product rule; differentiating e^(4x^2) without multiplying by 8x; using the x coordinate as t.',
     'P2.10': 'a change of sign with no mention that the function is continuous; not writing the numbers substituted into Newton-Raphson; stopping the iteration too soon; wrong number of decimal places.',
-    'P2.11': 'no constant of integration, so the model cannot be found; signs in integration by parts; not multiplying by 1/k when the bracket is (a - kx); time left in hours when minutes were asked.',
-    'P2.12': 'stating "isosceles" without saying which two sides are equal; no final conclusion; missing the second possible position of a point.',
-    'S1.1': 'confusing stratified with quota; an advantage that is not about this context; no random step in the method.',
+    'P2.11': 'no constant of integration, so the model cannot be found; signs in integration by parts; not multiplying by 1/k when the bracket is (a - kx); time left in hours when minutes were asked; the 1/a missing from the integral of 1/(ax + b).',
+    'P2.12': 'stating "isosceles" without saying which two sides are equal; no final conclusion; missing the second possible position of a point; using only the direction of a line and not its point.',
+    'S1.1': 'confusing stratified with quota; an advantage that is not about this context; no random step in the method; "tr" or "n/a" in the large data set not explained.',
     'S1.2': 'giving the variance for the standard deviation; using a rounded mean in the next step; dividing by the number of classes and not the total frequency.',
-    'S1.3': 'comparing only averages; no context; frequency read straight from the height of a histogram bar.',
-    'S1.4': 'an interpretation with no units or context (say how much y changes for each extra 1 of x); saying "non-linear" with no reason from the diagram.',
+    'S1.3': 'comparing only averages; no context; frequency read straight from the height of a histogram bar; an outlier found without checking the other end values.',
+    'S1.4': 'an interpretation with no units or context (say how much y changes for each extra 1 of x); saying "non-linear" with no reason from the diagram; units not changed before using the line (60 cm, not 0.6 m).',
     'S1.5': 'leaving out a case for "at least"; adding along branches; saying "they do not affect each other" in place of "independent".',
-    'S1.6': 'P(X > 3) worked out as 1 - P(X <= 2); not saying which distribution is used; answers cut off and not rounded to 3 significant figures.',
-    'S1.7': 'finding P(X = 8) in place of P(X >= 8); comparing with 5% in each tail of a two-tailed test; leaving out one tail or X = 0; no conclusion in context, or one that is too certain.',
+    'S1.6': 'P(X > 3) worked out as 1 - P(X <= 2); not saying which distribution is used; answers cut off and not rounded to 3 significant figures; the last value of a "stop after 4 goes" variable worked out like the others.',
+    'S1.7': 'finding P(X = 8) in place of P(X >= 8); comparing with 5% in each tail of a two-tailed test; leaving out one tail or X = 0; no conclusion in context, or one that is too certain; hypotheses about a number of people and not a proportion p.',
     'S1.8': 'criticising something that is not part of the model; saying a particle has no mass.',
-    'S1.9': 'giving a fraction or 4 figures after using g = 9.8; wrong units for acceleration; a sign chosen halfway through.',
-    'S1.10': 'using mass in place of weight; subtracting a resistance that should be added; no direction shown on the diagram.',
+    'S1.9': 'giving a fraction or 4 figures after using g = 9.8; wrong units for acceleration; a sign chosen halfway through; the speed just before hitting the ground taken as 0.',
+    'S1.10': 'using mass in place of weight; subtracting a resistance that should be added; no direction shown on the diagram; adding the sizes of two forces and not their components.',
     'S1.11': 'using suvat when acceleration is not constant; no constant when integrating; giving velocity when speed was asked.',
     'S2.1': 'H0 written about r in place of rho; comparing r with the significance level; a conclusion that contradicts itself.',
     'S2.2': 'swapping P(A | B) and P(B | A); using P(A) x P(B) without knowing they are independent.',
     'S2.3': 'a missing minus sign on the z value below the mean; z values with fewer than 4 decimal places; a continuity correction where none is needed; variance used for the standard deviation; testing with the sample mean in place of the H0 mean.',
     'S2.4': 'leaving out the weight of the rod; missing distances; not saying which point moments are taken about.',
-    'S2.5': 'sin and cos swapped; R taken as mg on a slope; saying "forces balance" when the question asks what happens (it stays at rest).',
+    'S2.5': 'sin and cos swapped; R taken as mg on a slope; saying "forces balance" when the question asks what happens (it stays at rest); the old acceleration kept after the string goes slack.',
     'S2.6': 'not splitting the velocity into components; upwards and downwards signs mixed; assuming the time to the top is half the flight when it lands lower; vague limits of the model.',
     'S2.7': 'a reaction drawn vertically when it should be at right angles to the rod; missing the weight; sin and cos swapped in moments.',
     'S2.8': 'giving a velocity when speed was asked; losing i and j; a bearing found from the wrong angle.',
@@ -779,6 +779,336 @@ A load of weight \(W\) newtons is now placed on the beam at \(B\). The beam is o
       r`(a) \(\mathbf{v} = (2 + 4)\mathbf{i} + (-3 + 8)\mathbf{j} = 6\mathbf{i} + 5\mathbf{j}\). The speed is \(\sqrt{61} = 7.81\) m s⁻¹.
 (b) \(\mathbf{r} = 4(2\mathbf{i} - 3\mathbf{j}) + 8(\mathbf{i} + 2\mathbf{j}) = 16\mathbf{i} + 4\mathbf{j}\).
 (c) The \(\mathbf{j}\) part of the velocity is 0: \(-3 + 2t = 0\), so \(t = 1.5\) s.`],
+    ['P1.1', 3, r`(a) Given that \(2^x = p\), write \(8^{x + 1}\) in terms of \(p\). [2]
+(b) Solve the equation \(x\sqrt{12} = x\sqrt{3} + 9\). Give your answer in the form \(k\sqrt{3}\), where \(k\) is an integer. You must show all stages of your working. [3]`,
+      [r`M1 for \(8^{x + 1} = 2^{3x + 3}\) (1)`, r`A1 for \(8p^3\) (1)`, r`M1 for \(\sqrt{12} = 2\sqrt{3}\) and collecting the \(x\) terms: \(x\sqrt{3} = 9\) (1)`, r`M1 for showing the rationalising step: \(\frac{9}{\sqrt{3}} \times \frac{\sqrt{3}}{\sqrt{3}}\) (1)`, r`A1 for \(x = 3\sqrt{3}\) (1)`],
+      r`(a) \(8^{x + 1} = 2^{3(x + 1)} = 2^{3x} \times 2^3 = 8p^3\).
+(b) \(\sqrt{12} = 2\sqrt{3}\), so \(2x\sqrt{3} - x\sqrt{3} = 9\) and \(x\sqrt{3} = 9\). Then \(x = \frac{9}{\sqrt{3}} = \frac{9\sqrt{3}}{3} = 3\sqrt{3}\). The rationalising step must be shown.`],
+    ['P1.2', 3, r`A ball is thrown upwards. Its height, \(h\) metres, after \(t\) seconds is modelled by \(h = 2 + 12t - 4t^2\).
+(a) Write \(h\) in the form \(A - B(t - C)^2\), where \(A\), \(B\) and \(C\) are constants to be found. [3]
+(b) Write down the greatest height of the ball. [1]
+(c) Find the time at which the ball hits the ground, giving your answer to 3 significant figures. [3]`,
+      [r`M1 for taking out \(-4\): \(-4(t^2 - 3t)\) (1)`, r`M1 for \(-4(t - 1.5)^2 + 9\) (1)`, r`A1 for \(11 - 4(t - 1.5)^2\) (1)`, r`B1 for 11 m (1)`, r`M1 for setting \(h = 0\) (1)`, r`M1 for solving: \(t = 1.5 \pm \sqrt{2.75}\) (1)`, r`A1 for \(3.16\) s, with the negative time rejected (1)`],
+      r`(a) \(h = -4(t^2 - 3t) + 2 = -4[(t - 1.5)^2 - 2.25] + 2 = 11 - 4(t - 1.5)^2\).
+(b) The bracket is never negative, so the greatest height is 11 m.
+(c) \(4(t - 1.5)^2 = 11\), so \(t = 1.5 \pm \sqrt{2.75}\). This gives 3.16 or \(-0.158\). Time can't be negative, so \(t = 3.16\) s.`],
+    ['P1.3', 4, r`The line \(y = kx - 2\), where \(k\) is a constant, does not meet the curve \(y = x^2 + 3x + 2\).
+(a) Show that \(k^2 - 6k - 7 < 0\). [4]
+(b) Hence find the set of possible values of \(k\). [2]`,
+      [r`M1 for putting the two equal: \(x^2 + 3x + 2 = kx - 2\) (1)`, r`A1 for \(x^2 + (3 - k)x + 4 = 0\) (1)`, r`M1 for using "no real roots": \((3 - k)^2 - 16 < 0\) (1)`, r`A1 for expanding to \(k^2 - 6k - 7 < 0\) with no errors (1)`, r`M1 for the critical values \(-1\) and \(7\) (1)`, r`A1 for \(-1 < k < 7\) (1)`],
+      r`(a) Where they meet, \(x^2 + 3x + 2 = kx - 2\), so \(x^2 + (3 - k)x + 4 = 0\). There are no real roots, so the discriminant is negative: \((3 - k)^2 - 4(1)(4) < 0\). This gives \(9 - 6k + k^2 - 16 < 0\), so \(k^2 - 6k - 7 < 0\).
+(b) \((k - 7)(k + 1) < 0\), so the critical values are \(-1\) and 7. A positive quadratic is below zero between them: \(-1 < k < 7\).`],
+    ['P1.4', 3, r`The curve \(C\) has equation \(y = f(x)\), where \(f(x) = a(x + 1)(x - 2)^2\) and \(a\) is a constant. \(C\) meets the y-axis at \((0, 12)\).
+(a) Find the value of \(a\). [2]
+(b) Write down the coordinates of the points where \(C\) meets the x-axis. [2]
+(c) Hence write down the coordinates of the points where the curve \(y = f(x + 2)\) meets the x-axis. [1]
+(d) State the number of real solutions of \(f(x) = 12\), given that the maximum point of \(C\) is at \((0, 12)\). [1]`,
+      [r`M1 for putting in \(x = 0\): \(a(1)(4) = 12\) (1)`, r`A1 for \(a = 3\) (1)`, r`B1 for \((-1, 0)\) (1)`, r`B1 for \((2, 0)\) (1)`, r`B1 for \((-3, 0)\) and \((0, 0)\) (1)`, r`B1 for 2 solutions (1)`],
+      r`(a) At \(x = 0\): \(a \times 1 \times (-2)^2 = 4a = 12\), so \(a = 3\).
+(b) \(C\) crosses the x-axis at \((-1, 0)\) and touches it at \((2, 0)\).
+(c) \(f(x + 2)\) moves the curve 2 units to the LEFT, so the points are \((-3, 0)\) and \((0, 0)\).
+(d) The line \(y = 12\) touches the curve at the maximum point and cuts it once more on the right, so there are 2 solutions.`],
+    ['P1.5', 2, r`The charge, \(C\) %, left in a phone battery after \(t\) hours of use is modelled by a straight line. After 1.5 hours the charge is 84%. After 4 hours it is 64%.
+(a) Find an equation for \(C\) in terms of \(t\). [3]
+(b) Interpret the two numbers in your equation. [2]
+(c) Use the model to find when the battery will be empty. [1]
+(d) Give one reason why the model may not be accurate. [1]`,
+      [r`M1 for the gradient: \(\frac{64 - 84}{4 - 1.5}\) (1)`, r`A1 for \(-8\) (1)`, r`A1 for \(C = 96 - 8t\) (1)`, r`B1 for: the charge falls by 8 percentage points each hour (1)`, r`B1 for: the charge was 96% at the start (1)`, r`B1 for \(t = 12\) hours (1)`, r`B1 for a reason in context, e.g. the phone is not used at a steady rate (1)`],
+      r`(a) The gradient is \(\frac{64 - 84}{4 - 1.5} = -8\). Then \(84 = c - 8 \times 1.5\), so \(c = 96\) and \(C = 96 - 8t\).
+(b) The charge falls by 8 percentage points each hour. The charge was 96% when use began.
+(c) \(96 - 8t = 0\), so \(t = 12\) hours.
+(d) The phone may be used more in some hours than in others, for example for video, so the charge won't fall at a steady rate.`],
+    ['P1.6', 4, r`The circle \(C_1\) has equation \(x^2 + y^2 - 4x + 2y - 20 = 0\).
+(a) Find the centre and the radius of \(C_1\). [3]
+The circle \(C_2\) has centre \((11, 11)\) and radius 9.
+(b) Show that \(C_1\) and \(C_2\) do not meet. [3]
+(c) Find the shortest distance between the two circles. [1]`,
+      [r`M1 for completing the square: \((x - 2)^2 + (y + 1)^2 = 25\) (1)`, r`A1 for the centre \((2, -1)\) (1)`, r`A1 for the radius 5 (1)`, r`M1 for the distance between centres: \(\sqrt{9^2 + 12^2}\) (1)`, r`A1 for 15 (1)`, r`A1 for \(5 + 9 = 14 < 15\) and a conclusion that the circles do not meet (1)`, r`B1 for 1 (1)`],
+      r`(a) \((x - 2)^2 - 4 + (y + 1)^2 - 1 - 20 = 0\), so \((x - 2)^2 + (y + 1)^2 = 25\). The centre is \((2, -1)\) and the radius is 5.
+(b) The distance between the centres is \(\sqrt{(11 - 2)^2 + (11 + 1)^2} = \sqrt{225} = 15\). The two radii add up to 14. As \(15 > 14\), the circles do not meet. A sketch alone is not enough.
+(c) \(15 - 14 = 1\).`],
+    ['P1.7', 4, r`\(f(x) = 2x^3 + kx^2 + 5x - 3\), where \(k\) is a constant. \((2x - 1)\) is a factor of \(f(x)\).
+(a) Show that \(k = 1\). [2]
+(b) Write \(f(x)\) in the form \((2x - 1)(x^2 + bx + c)\). [2]
+(c) Hence show that the equation \(f(x) = 0\) has exactly one real root. [3]`,
+      [r`M1 for \(f\left(\frac{1}{2}\right) = 0\) (1)`, r`A1 for \(\frac{1}{4} + \frac{k}{4} + \frac{5}{2} - 3 = 0\) leading to \(k = 1\) (1)`, r`M1 for dividing or comparing coefficients (1)`, r`A1 for \((2x - 1)(x^2 + x + 3)\) (1)`, r`M1 for the discriminant \(1^2 - 4(1)(3)\) (1)`, r`A1 for \(-11 < 0\), so \(x^2 + x + 3 = 0\) has no real roots (1)`, r`A1 for the conclusion: the only real root is \(x = \frac{1}{2}\) (1)`],
+      r`(a) \((2x - 1)\) is a factor, so \(f\left(\frac{1}{2}\right) = 0\): \(\frac{2}{8} + \frac{k}{4} + \frac{5}{2} - 3 = 0\). This gives \(\frac{k}{4} = \frac{1}{4}\), so \(k = 1\).
+(b) \(f(x) = (2x - 1)(x^2 + x + 3)\).
+(c) For \(x^2 + x + 3 = 0\) the discriminant is \(1 - 12 = -11\). This is less than 0, so there are no real roots here. The only real root of \(f(x) = 0\) comes from \(2x - 1 = 0\), which is \(x = \frac{1}{2}\).`],
+    ['P1.8', 3, r`(a) Find the first 3 terms, in ascending powers of \(x\), of the binomial expansion of \((2 - 3x)^5\). Simplify each term. [4]
+(b) Hence find the coefficient of \(x^2\) in the expansion of \((1 + 4x)(2 - 3x)^5\). [2]`,
+      [r`M1 for the right pattern of powers and binomial coefficients (1)`, r`A1 for \(32\) (1)`, r`A1 for \(-240x\) (1)`, r`A1 for \(720x^2\) (1)`, r`M1 for adding two products: \(1 \times 720 + 4 \times (-240)\) (1)`, r`A1 for \(-240\) (1)`],
+      r`(a) \(2^5 + 5(2^4)(-3x) + 10(2^3)(-3x)^2 = 32 - 240x + 720x^2\).
+(b) Two products give \(x^2\): \(1 \times 720x^2\) and \(4x \times (-240x)\). The coefficient is \(720 - 960 = -240\).`],
+    ['P1.9', 3, r`In triangle \(ABC\), \(AB = 10\) cm, \(AC = 7\) cm and the area is 28 cm². Angle \(BAC\) is obtuse.
+(a) Find the size of angle \(BAC\), giving your answer to 1 decimal place. [3]
+(b) Find the length of \(BC\), giving your answer to 3 significant figures. [2]`,
+      [r`M1 for \(\frac{1}{2} \times 10 \times 7 \times \sin A = 28\) (1)`, r`A1 for \(\sin A = 0.8\) (1)`, r`A1 for \(126.9^\circ\) (1)`, r`M1 for \(BC^2 = 10^2 + 7^2 - 2(10)(7)\cos A\) (1)`, r`A1 for \(15.3\) cm (1)`],
+      r`(a) \(35\sin A = 28\), so \(\sin A = 0.8\). A calculator gives \(53.1^\circ\), but \(A\) is obtuse, so \(A = 180^\circ - 53.1^\circ = 126.9^\circ\).
+(b) \(\cos A = -0.6\) because \(A\) is obtuse. \(BC^2 = 100 + 49 - 140(-0.6) = 233\), so \(BC = 15.3\) cm.`],
+    ['P1.10', 3, r`(a) Solve, for \(0 \leq x < 360^\circ\), the equation \(2\sin x\cos x = \sin x\). [4]
+(b) A student divides both sides of the equation by \(\sin x\) and solves \(2\cos x = 1\). Explain what is wrong with this method. [1]`,
+      [r`M1 for \(\sin x(2\cos x - 1) = 0\) (1)`, r`A1 for \(x = 0\) and \(180^\circ\) (1)`, r`M1 for \(\cos x = \frac{1}{2}\) (1)`, r`A1 for \(60^\circ\) and \(300^\circ\), with no others (1)`, r`B1 for: \(\sin x\) can be 0, so the solutions \(0\) and \(180^\circ\) are lost (1)`],
+      r`(a) \(2\sin x\cos x - \sin x = 0\), so \(\sin x(2\cos x - 1) = 0\). If \(\sin x = 0\), then \(x = 0\) or \(180^\circ\). If \(\cos x = \frac{1}{2}\), then \(x = 60^\circ\) or \(300^\circ\).
+(b) \(\sin x\) can be zero, and we can't divide by zero. The method loses the solutions \(x = 0\) and \(x = 180^\circ\).`],
+    ['P1.11', 3, r`The points \(A\), \(B\) and \(C\) have position vectors \(\mathbf{i} + 2\mathbf{j}\), \(5\mathbf{i} - \mathbf{j}\) and \(5\mathbf{i} + 4\mathbf{j}\). \(ABCD\) is a parallelogram.
+(a) Find the position vector of \(D\). [2]
+(b) Show that \(ABCD\) is a rhombus. [3]
+(c) Find the area of \(ABCD\). [2]`,
+      [r`M1 for \(\overrightarrow{AD} = \overrightarrow{BC} = 5\mathbf{j}\) (1)`, r`A1 for \(\mathbf{i} + 7\mathbf{j}\) (1)`, r`M1 for \(\overrightarrow{AB} = 4\mathbf{i} - 3\mathbf{j}\) and its length (1)`, r`A1 for \(|\overrightarrow{AB}| = 5\) and \(|\overrightarrow{BC}| = 5\) (1)`, r`A1 for the conclusion: a parallelogram with two next-door sides equal is a rhombus (1)`, r`M1 for a full method, e.g. base \(BC = 5\) and height 4 (1)`, r`A1 for 20 (1)`],
+      r`(a) \(\overrightarrow{BC} = 5\mathbf{j}\), and \(\overrightarrow{AD}\) is the same vector. \(D\) is \(\mathbf{i} + 2\mathbf{j} + 5\mathbf{j} = \mathbf{i} + 7\mathbf{j}\).
+(b) \(\overrightarrow{AB} = 4\mathbf{i} - 3\mathbf{j}\), so \(AB = \sqrt{16 + 9} = 5\). \(BC = 5\) too. A parallelogram with two next-door sides equal has all four sides equal, so it is a rhombus.
+(c) \(BC\) is vertical with length 5. \(A\) is 4 units to the left of it. The area is \(5 \times 4 = 20\).`],
+    ['P1.12', 3, r`\(f(x) = x^2 - 5x\)
+(a) Prove, from first principles, that \(f'(x) = 2x - 5\). [3]
+(b) Find an equation of the normal to the curve \(y = f(x)\) at the point where \(x = 4\). Give your answer in the form \(ax + by + c = 0\), where \(a\), \(b\) and \(c\) are integers. [4]`,
+      [r`M1 for \(\frac{(x + h)^2 - 5(x + h) - (x^2 - 5x)}{h}\) (1)`, r`A1 for \(\frac{2xh + h^2 - 5h}{h} = 2x + h - 5\) (1)`, r`A1 for the limit as \(h \to 0\), written out, giving \(f'(x) = 2x - 5\) (1)`, r`B1 for the point \((4, -4)\) (1)`, r`M1 for the gradient 3 and the normal gradient \(-\frac{1}{3}\) (1)`, r`M1 for \(y + 4 = -\frac{1}{3}(x - 4)\) (1)`, r`A1 for \(x + 3y + 8 = 0\) (1)`],
+      r`(a) \(f'(x) = \lim_{h \to 0}\frac{(x + h)^2 - 5(x + h) - (x^2 - 5x)}{h} = \lim_{h \to 0}\frac{2xh + h^2 - 5h}{h} = \lim_{h \to 0}(2x + h - 5) = 2x - 5\).
+(b) At \(x = 4\), \(y = -4\) and the gradient is \(3\). The normal has gradient \(-\frac{1}{3}\): \(y + 4 = -\frac{1}{3}(x - 4)\). Multiply by 3: \(x + 3y + 8 = 0\).`],
+    ['P1.13', 4, r`The curve \(C\) has equation \(y = x(x - 4)\).
+(a) Explain why \(\int_0^5 x(x - 4)\,dx\) does not give the total area between \(C\), the x-axis and the line \(x = 5\), for \(0 \leq x \leq 5\). [1]
+(b) Use integration to find the exact value of this total area. [5]`,
+      [r`B1 for: part of the curve is below the x-axis (from 0 to 4), and that part of the integral is negative (1)`, r`M1 for \(\frac{x^3}{3} - 2x^2\) (1)`, r`M1 for using the limits 0 and 4 (1)`, r`A1 for \(-\frac{32}{3}\), so an area of \(\frac{32}{3}\) (1)`, r`A1 for \(\frac{7}{3}\) from the limits 4 and 5 (1)`, r`A1 for 13 (1)`],
+      r`(a) Between \(x = 0\) and \(x = 4\) the curve is below the x-axis. That part of the integral is negative, so it takes away from the part above the axis.
+(b) \(\int (x^2 - 4x)\,dx = \frac{x^3}{3} - 2x^2\). From 0 to 4: \(\frac{64}{3} - 32 = -\frac{32}{3}\), an area of \(\frac{32}{3}\). From 4 to 5: \(\left(\frac{125}{3} - 50\right) - \left(-\frac{32}{3}\right) = \frac{7}{3}\). The total is \(\frac{32}{3} + \frac{7}{3} = 13\).`],
+    ['P1.14', 3, r`(a) Solve \(\log_2(x + 3) + \log_2(x - 4) = 3\). [4]
+(b) The number of bacteria, \(N\), after \(t\) hours is modelled by \(N = ab^t\), where \(a\) and \(b\) are constants. When \(t = 3\), \(N = 500\). When \(t = 6\), \(N = 4000\). Find a complete equation for the model. [4]`,
+      [r`M1 for one log: \(\log_2[(x + 3)(x - 4)] = 3\) (1)`, r`M1 for \((x + 3)(x - 4) = 8\) (1)`, r`A1 for \(x = 5\) and \(x = -4\) (1)`, r`A1 for \(x = 5\) only, because \(\log_2(x - 4)\) needs \(x > 4\) (1)`, r`M1 for dividing: \(b^3 = \frac{4000}{500} = 8\) (1)`, r`A1 for \(b = 2\) (1)`, r`M1 for \(a = \frac{500}{2^3}\) (1)`, r`A1 for \(N = 62.5 \times 2^t\) (1)`],
+      r`(a) \(\log_2[(x + 3)(x - 4)] = 3\), so \(x^2 - x - 12 = 8\) and \(x^2 - x - 20 = 0\). Then \(x = 5\) or \(x = -4\). \(\log_2(x - 4)\) only exists for \(x > 4\), so \(x = 5\).
+(b) \(ab^3 = 500\) and \(ab^6 = 4000\). Divide: \(b^3 = 8\), so \(b = 2\). Then \(a = 500 \div 8 = 62.5\). The model is \(N = 62.5 \times 2^t\).`],
+    ['P2.1', 4, r`(a) Given that \(\frac{2x^2 + 9x + 11}{(x + 1)(x + 3)} \equiv A + \frac{B}{x + 1} + \frac{C}{x + 3}\), find the values of \(A\), \(B\) and \(C\). [4]
+(b) Prove by contradiction that there is no largest odd number. [3]`,
+      [r`B1 for \(A = 2\) (1)`, r`M1 for \(2x^2 + 9x + 11 \equiv A(x + 1)(x + 3) + B(x + 3) + C(x + 1)\) (1)`, r`A1 for \(B = 2\) (1)`, r`A1 for \(C = -1\) (1)`, r`M1 for assuming the opposite: there is a largest odd number, \(n\) (1)`, r`M1 for \(n + 2\), which is odd and larger than \(n\) (1)`, r`A1 for stating the contradiction and the conclusion (1)`],
+      r`(a) The top and bottom have the same degree, so \(A = \frac{2}{1} = 2\). Put \(x = -1\): \(2 - 9 + 11 = 4 = 2B\), so \(B = 2\). Put \(x = -3\): \(18 - 27 + 11 = 2 = -2C\), so \(C = -1\).
+(b) Assume that there is a largest odd number, \(n\). Then \(n + 2\) is also odd, and it is larger than \(n\). This contradicts the assumption that \(n\) is the largest. So there is no largest odd number.`],
+    ['P2.2', 3, r`\(f(x) = 10 - 2|x - 3|\), \(x \in \mathbb{R}\)
+(a) State the range of \(f\). [1]
+(b) Solve \(f(x) = x + 1\). [4]
+(c) The equation \(f(x) = k\) has two distinct roots. Write down the set of possible values of \(k\). [1]`,
+      [r`B1 for \(f(x) \leq 10\) (1)`, r`M1 for \(10 - 2(x - 3) = x + 1\) (1)`, r`A1 for \(x = 5\) (1)`, r`M1 for \(10 + 2(x - 3) = x + 1\) (1)`, r`A1 for \(x = -3\) (1)`, r`B1 for \(k < 10\) (1)`],
+      r`(a) \(|x - 3|\) is never negative, so \(f(x) \leq 10\).
+(b) If \(x \geq 3\): \(10 - 2x + 6 = x + 1\), so \(x = 5\). If \(x < 3\): \(10 + 2x - 6 = x + 1\), so \(x = -3\). Both fit their condition, so both are solutions.
+(c) The graph is an upside-down V with its highest point at \((3, 10)\). A horizontal line cuts it twice when it is below that point: \(k < 10\).`],
+    ['P2.3', 3, r`Mia starts a job with a salary of £24 000 in year 1. Her salary goes up by 3% each year.
+(a) Find her salary in year 5, to the nearest pound. [2]
+(b) Find the first year in which her salary is more than £35 000. [3]
+(c) Find the total that she earns in the first 10 years, to the nearest thousand pounds. [2]`,
+      [r`M1 for \(24000 \times 1.03^4\) (1)`, r`A1 for £27 012 (1)`, r`M1 for \(24000 \times 1.03^{n - 1} > 35000\) (1)`, r`M1 for using logs: \(n - 1 > \frac{\log\left(\frac{35}{24}\right)}{\log 1.03} = 12.76...\) (1)`, r`A1 for year 14 (1)`, r`M1 for \(\frac{24000(1.03^{10} - 1)}{1.03 - 1}\) (1)`, r`A1 for £275 000 (1)`],
+      r`(a) Year 5 is 4 increases after year 1: \(24000 \times 1.03^4 = 27012\), so £27 012.
+(b) \(24000 \times 1.03^{n - 1} > 35000\), so \(n - 1 > \frac{\log\left(\frac{35}{24}\right)}{\log 1.03} = 12.76...\) and \(n > 13.76...\). The first year is year 14.
+(c) \(S_{10} = \frac{24000(1.03^{10} - 1)}{0.03} = 275133\), so about £275 000.`],
+    ['P2.4', 4, r`(a) Show that the first three terms, in ascending powers of \(x\), of the binomial expansion of \((8 - 3x)^{\frac{1}{3}}\) are \(2 - \frac{1}{4}x - \frac{1}{32}x^2\). [4]
+(b) State the set of values of \(x\) for which the expansion is valid. [1]
+(c) Use \(x = \frac{1}{3}\) in the expansion to find an estimate for \(\sqrt[3]{7}\), giving your answer to 4 decimal places. [2]`,
+      [r`B1 for \(8^{\frac{1}{3}} = 2\) taken out: \(2\left(1 - \frac{3x}{8}\right)^{\frac{1}{3}}\) (1)`, r`M1 for \(1 + \frac{1}{3}\left(-\frac{3x}{8}\right) + \frac{\frac{1}{3}\left(-\frac{2}{3}\right)}{2}\left(-\frac{3x}{8}\right)^2\) (1)`, r`A1 for \(1 - \frac{x}{8} - \frac{x^2}{64}\) (1)`, r`A1 for multiplying by 2 to reach the given answer (1)`, r`B1 for \(|x| < \frac{8}{3}\) (1)`, r`M1 for putting in \(x = \frac{1}{3}\): \(2 - \frac{1}{12} - \frac{1}{288}\) (1)`, r`A1 for 1.9132 (1)`],
+      r`(a) \((8 - 3x)^{\frac{1}{3}} = 2\left(1 - \frac{3x}{8}\right)^{\frac{1}{3}} = 2\left[1 + \frac{1}{3}\left(-\frac{3x}{8}\right) + \frac{\frac{1}{3}\left(-\frac{2}{3}\right)}{2}\left(\frac{9x^2}{64}\right)\right] = 2\left[1 - \frac{x}{8} - \frac{x^2}{64}\right] = 2 - \frac{1}{4}x - \frac{1}{32}x^2\).
+(b) \(\left|\frac{3x}{8}\right| < 1\), so \(|x| < \frac{8}{3}\).
+(c) When \(x = \frac{1}{3}\), \(8 - 3x = 7\). The estimate is \(2 - \frac{1}{12} - \frac{1}{288} = 1.9132\).`],
+    ['P2.5', 4, r`A sector of a circle has radius \(r\) cm and angle \(\theta\) radians. The perimeter of the sector is 20 cm.
+(a) Show that the area of the sector is \(A = 10r - r^2\). [3]
+(b) Find the greatest possible area. [3]
+(c) Find the value of \(\theta\) that gives this area. [1]`,
+      [r`B1 for the perimeter: \(2r + r\theta = 20\) (1)`, r`M1 for \(A = \frac{1}{2}r^2\theta = \frac{1}{2}r(20 - 2r)\) (1)`, r`A1 for \(A = 10r - r^2\) with no errors (1)`, r`M1 for \(\frac{dA}{dr} = 10 - 2r = 0\), or for completing the square (1)`, r`A1 for \(r = 5\) (1)`, r`A1 for 25 cm² (1)`, r`B1 for \(\theta = 2\) (1)`],
+      r`(a) The perimeter is two radii and the arc: \(2r + r\theta = 20\), so \(r\theta = 20 - 2r\). Then \(A = \frac{1}{2}r^2\theta = \frac{1}{2}r(20 - 2r) = 10r - r^2\).
+(b) \(\frac{dA}{dr} = 10 - 2r = 0\), so \(r = 5\). \(\frac{d^2A}{dr^2} = -2\), so this is a maximum. \(A = 50 - 25 = 25\) cm².
+(c) \(5\theta = 20 - 10\), so \(\theta = 2\) radians.`],
+    ['P2.6', 4, r`(a) Show that the equation \(2\cot^2 x - 5\operatorname{cosec} x + 4 = 0\) can be written as \(2\operatorname{cosec}^2 x - 5\operatorname{cosec} x + 2 = 0\). [2]
+(b) Hence solve, for \(0 < x < 360^\circ\), \(x \neq 180^\circ\), the equation \(2\cot^2 x - 5\operatorname{cosec} x + 4 = 0\). [4]`,
+      [r`M1 for using \(\cot^2 x = \operatorname{cosec}^2 x - 1\) (1)`, r`A1 for reaching the given equation with no errors (1)`, r`M1 for \((2\operatorname{cosec} x - 1)(\operatorname{cosec} x - 2) = 0\) (1)`, r`B1 for rejecting \(\operatorname{cosec} x = \frac{1}{2}\) with a reason (1)`, r`M1 for \(\sin x = \frac{1}{2}\) (1)`, r`A1 for \(30^\circ\) and \(150^\circ\) only (1)`],
+      r`(a) \(\cot^2 x = \operatorname{cosec}^2 x - 1\), so \(2(\operatorname{cosec}^2 x - 1) - 5\operatorname{cosec} x + 4 = 0\). This is \(2\operatorname{cosec}^2 x - 5\operatorname{cosec} x + 2 = 0\).
+(b) \((2\operatorname{cosec} x - 1)(\operatorname{cosec} x - 2) = 0\). If \(\operatorname{cosec} x = \frac{1}{2}\), then \(\sin x = 2\), which is impossible. If \(\operatorname{cosec} x = 2\), then \(\sin x = \frac{1}{2}\), so \(x = 30^\circ\) or \(150^\circ\).`],
+    ['P2.7', 4, r`The depth of water in a harbour, \(D\) metres, \(t\) hours after midnight, is modelled by \(D = 6 + 2\cos(30t)^\circ - 1.5\sin(30t)^\circ\).
+(a) Write \(2\cos\theta^\circ - 1.5\sin\theta^\circ\) in the form \(R\cos(\theta + \alpha)^\circ\), where \(R > 0\) and \(0 < \alpha < 90\). Give \(\alpha\) to 2 decimal places. [3]
+(b) Write down the greatest depth of the water. [1]
+(c) Find the time of day when the water first reaches this depth, to the nearest minute. [3]`,
+      [r`B1 for \(R = 2.5\) (1)`, r`M1 for \(\tan\alpha = \frac{1.5}{2}\) (1)`, r`A1 for \(\alpha = 36.87\) (1)`, r`B1 for 8.5 m (1)`, r`M1 for \(30t + 36.87 = 360\) (1)`, r`A1 for \(t = 10.77\) (1)`, r`A1 for 10:46 am (1)`],
+      r`(a) \(R = \sqrt{2^2 + 1.5^2} = 2.5\). \(\tan\alpha = \frac{1.5}{2}\), so \(\alpha = 36.87\). This gives \(2.5\cos(\theta + 36.87)^\circ\).
+(b) The greatest value of cos is 1, so the greatest depth is \(6 + 2.5 = 8.5\) m.
+(c) The cos is 1 when \(30t + 36.87 = 360\) (0 would give a negative time). So \(t = 10.77\) hours. \(0.77 \times 60 = 46\), so the time is 10:46 am. Give a time of day, not a number of hours.`],
+    ['P2.8', 4, r`The curve \(C\) has parametric equations \(x = 2\sin t\), \(y = \cos 2t\), \(0 \leq t \leq \frac{\pi}{2}\).
+(a) Show that a Cartesian equation of \(C\) is \(y = 1 - \frac{x^2}{2}\). [3]
+(b) State the values of \(x\) for which this equation gives \(C\). [1]
+(c) State the range of values of \(y\) on \(C\). [1]`,
+      [r`M1 for \(\cos 2t = 1 - 2\sin^2 t\) (1)`, r`M1 for \(\sin t = \frac{x}{2}\) (1)`, r`A1 for \(y = 1 - 2\left(\frac{x}{2}\right)^2 = 1 - \frac{x^2}{2}\) (1)`, r`B1 for \(0 \leq x \leq 2\) (1)`, r`B1 for \(-1 \leq y \leq 1\) (1)`],
+      r`(a) \(y = \cos 2t = 1 - 2\sin^2 t\). As \(\sin t = \frac{x}{2}\), \(y = 1 - 2 \times \frac{x^2}{4} = 1 - \frac{x^2}{2}\).
+(b) From \(t = 0\) to \(\frac{\pi}{2}\), \(\sin t\) goes from 0 to 1, so \(0 \leq x \leq 2\). It is only part of the parabola.
+(c) \(2t\) goes from 0 to \(\pi\), so \(\cos 2t\) goes from 1 to \(-1\): \(-1 \leq y \leq 1\).`],
+    ['P2.9', 4, r`(a) Oil spreads on water in the shape of a circle. The area of the circle grows at a steady rate of 12 m² per minute. Find the rate at which the radius is growing when the radius is 3 m. Give your answer to 3 significant figures. [4]
+(b) The curve \(C\) has equation \(y = \frac{\ln x}{x^2}\), \(x > 0\). Find the exact coordinates of the stationary point of \(C\). [5]`,
+      [r`B1 for \(\frac{dA}{dr} = 2\pi r\) (1)`, r`M1 for the chain rule: \(\frac{dr}{dt} = \frac{dr}{dA} \times \frac{dA}{dt}\) (1)`, r`M1 for \(\frac{12}{2\pi \times 3}\) (1)`, r`A1 for 0.637 metres per minute, with units (1)`, r`M1 for the quotient rule (1)`, r`A1 for \(\frac{dy}{dx} = \frac{x - 2x\ln x}{x^4}\) (1)`, r`M1 for \(1 - 2\ln x = 0\) (1)`, r`A1 for \(x = e^{\frac{1}{2}}\) (1)`, r`A1 for \(y = \frac{1}{2e}\) (1)`],
+      r`(a) \(A = \pi r^2\), so \(\frac{dA}{dr} = 2\pi r\). \(\frac{dr}{dt} = \frac{dA}{dt} \div \frac{dA}{dr} = \frac{12}{2\pi \times 3} = 0.637\) metres per minute.
+(b) \(\frac{dy}{dx} = \frac{x^2 \times \frac{1}{x} - 2x\ln x}{x^4} = \frac{1 - 2\ln x}{x^3}\). This is 0 when \(\ln x = \frac{1}{2}\), so \(x = e^{\frac{1}{2}}\). Then \(y = \frac{\frac{1}{2}}{e} = \frac{1}{2e}\). The point is \(\left(e^{\frac{1}{2}}, \frac{1}{2e}\right)\).`],
+    ['P2.10', 3, r`The equation \(x = 2 + e^{-x}\) has one root, \(\alpha\).
+(a) Use the iteration \(x_{n+1} = 2 + e^{-x_n}\) with \(x_0 = 2\) to find \(x_1\), \(x_2\) and \(x_3\), giving each to 4 decimal places. [3]
+(b) By considering a change of sign of \(f(x) = x - 2 - e^{-x}\) in a suitable interval, prove that \(\alpha = 2.120\) to 3 decimal places. [3]`,
+      [r`M1 for \(x_1 = 2 + e^{-2}\) (1)`, r`A1 for \(x_1 = 2.1353\) (1)`, r`A1 for \(x_2 = 2.1182\) and \(x_3 = 2.1202\) (1)`, r`M1 for choosing the interval from 2.1195 to 2.1205 (1)`, r`A1 for \(f(2.1195) = -0.0006\) and \(f(2.1205) = 0.0005\) (1)`, r`A1 for the full reason: the sign changes and \(f\) is continuous, so \(2.1195 < \alpha < 2.1205\) and \(\alpha = 2.120\) (1)`],
+      r`(a) \(x_1 = 2 + e^{-2} = 2.1353\), \(x_2 = 2.1182\) and \(x_3 = 2.1202\).
+(b) \(f(2.1195) = -0.0006\) and \(f(2.1205) = 0.0005\). The sign changes and \(f\) is continuous, so the root is between 2.1195 and 2.1205. Every number in this interval rounds to 2.120, so \(\alpha = 2.120\) to 3 decimal places.`],
+    ['P2.11', 4, r`(a) Show that \(\int_1^e x^2\ln x\,dx = \frac{2e^3 + 1}{9}\). [4]
+(b) Given that \(\frac{x + 7}{(x + 1)(x + 3)} \equiv \frac{3}{x + 1} - \frac{2}{x + 3}\), show that \(\int_0^1 \frac{x + 7}{(x + 1)(x + 3)}\,dx = \ln\frac{9}{2}\). [4]`,
+      [r`M1 for parts with \(u = \ln x\) and \(\frac{dv}{dx} = x^2\) (1)`, r`A1 for \(\frac{x^3}{3}\ln x - \int \frac{x^2}{3}\,dx\) (1)`, r`M1 for \(\frac{x^3}{3}\ln x - \frac{x^3}{9}\) and using the limits (1)`, r`A1 for \(\frac{e^3}{3} - \frac{e^3}{9} + \frac{1}{9}\) leading to the given answer (1)`, r`M1 for \(3\ln|x + 1| - 2\ln|x + 3|\) (1)`, r`M1 for the limits: \((3\ln 2 - 2\ln 4) - (0 - 2\ln 3)\) (1)`, r`M1 for using the laws of logs to make one log (1)`, r`A1 for \(\ln\frac{8 \times 9}{16} = \ln\frac{9}{2}\) (1)`],
+      r`(a) Let \(u = \ln x\) and \(\frac{dv}{dx} = x^2\). The integral is \(\left[\frac{x^3}{3}\ln x\right]_1^e - \int_1^e \frac{x^2}{3}\,dx = \frac{e^3}{3} - \left[\frac{x^3}{9}\right]_1^e = \frac{e^3}{3} - \frac{e^3}{9} + \frac{1}{9} = \frac{2e^3 + 1}{9}\).
+(b) \(\left[3\ln|x + 1| - 2\ln|x + 3|\right]_0^1 = (3\ln 2 - 2\ln 4) - (3\ln 1 - 2\ln 3) = \ln 8 - \ln 16 + \ln 9 = \ln\frac{9}{2}\).`],
+    ['P2.12', 4, r`Relative to a fixed origin, \(A\) is the point \((2, -1, 3)\) and \(B\) is the point \((6, 3, 5)\).
+(a) Find a unit vector in the direction of \(\overrightarrow{AB}\). [3]
+(b) \(ABC\) is a straight line, with \(AB : BC = 2 : 1\). Find the coordinates of \(C\). [2]
+(c) The point \(P\) has coordinates \((p, 1, 1)\), and \(AP = 3\). Find the two possible values of \(p\). [2]`,
+      [r`M1 for \(\overrightarrow{AB} = 4\mathbf{i} + 4\mathbf{j} + 2\mathbf{k}\) (1)`, r`M1 for \(|\overrightarrow{AB}| = \sqrt{16 + 16 + 4} = 6\) (1)`, r`A1 for \(\frac{1}{3}(2\mathbf{i} + 2\mathbf{j} + \mathbf{k})\) (1)`, r`M1 for \(\overrightarrow{BC} = \frac{1}{2}\overrightarrow{AB}\) (1)`, r`A1 for \((8, 5, 6)\) (1)`, r`M1 for \((p - 2)^2 + 2^2 + (-2)^2 = 9\) (1)`, r`A1 for \(p = 1\) and \(p = 3\) (1)`],
+      r`(a) \(\overrightarrow{AB} = 4\mathbf{i} + 4\mathbf{j} + 2\mathbf{k}\) and its length is \(\sqrt{36} = 6\). The unit vector is \(\frac{1}{6}(4\mathbf{i} + 4\mathbf{j} + 2\mathbf{k}) = \frac{1}{3}(2\mathbf{i} + 2\mathbf{j} + \mathbf{k})\).
+(b) \(\overrightarrow{BC}\) is half of \(\overrightarrow{AB}\): \(2\mathbf{i} + 2\mathbf{j} + \mathbf{k}\). Add it to \(B\): \(C\) is \((8, 5, 6)\).
+(c) \((p - 2)^2 + 4 + 4 = 9\), so \((p - 2)^2 = 1\). Then \(p = 1\) or \(p = 3\).`],
+    ['S1.1', 2, r`Priya uses the large data set to study the daily total rainfall at one UK weather station from May to October. She takes the data for every 6th day, starting from a day chosen at random from the first six.
+(a) Name this sampling method. [1]
+(b) Some of the values are "tr". Explain what this means, and what Priya should do before she finds the mean. [2]
+(c) Explain why her sample may have fewer values than she planned. [1]
+(d) Give a reason why her results can't be used to describe the rainfall in the UK for the whole year. [1]`,
+      [r`B1 for systematic sampling (1)`, r`B1 for: a trace, meaning less than 0.05 mm of rain (1)`, r`B1 for: change each "tr" to a number, such as 0 (or 0.025), before finding the mean (1)`, r`B1 for: some days may have no data, shown as "n/a" (1)`, r`B1 for: only May to October is covered, or only one place is used (1)`],
+      r`(a) Systematic sampling: she takes values at a regular interval from a random start.
+(b) "tr" means a trace of rain, less than 0.05 mm. It isn't a number, so she should change it to a number such as 0 before she finds the mean.
+(c) Some days have no reading ("n/a"), so those values are missing.
+(d) The data only cover May to October, so they leave out the winter. One station is also not typical of the whole UK.`],
+    ['S1.2', 3, r`(a) A group of 12 students has a mean mark of 64. Another group of 18 students has a mean mark of 59. Find the mean mark of all 30 students. [2]
+(b) The marks, \(x\), in another class of 25 students are coded using \(y = \frac{x - 50}{5}\). The coded data have mean 2.4 and standard deviation 1.6. Find the mean and the standard deviation of \(x\). [3]
+(c) A new student joins the class in part (b) and scores exactly the mean mark. Explain what happens to the standard deviation. [2]`,
+      [r`M1 for \(\frac{12 \times 64 + 18 \times 59}{30}\) (1)`, r`A1 for 61 (1)`, r`M1 for \(\bar{x} = 5 \times 2.4 + 50\) (1)`, r`A1 for a mean of 62 (1)`, r`B1 for a standard deviation of \(5 \times 1.6 = 8\) (1)`, r`B1 for: it decreases (1)`, r`B1 for: the new mark adds nothing to the total spread from the mean, but the spread is now shared between more people (1)`],
+      r`(a) \(\frac{768 + 1062}{30} = 61\). Don't just take the mean of 64 and 59, because the groups have different sizes.
+(b) \(\bar{x} = 5 \times 2.4 + 50 = 62\). Taking away 50 doesn't change the spread, so the standard deviation is \(5 \times 1.6 = 8\).
+(c) The mean stays the same. The new mark is at the mean, so it adds nothing to the sum of the squared differences. That sum is now divided by 26 and not 25, so the standard deviation goes down.`],
+    ['S1.3', 3, r`The masses, in kg, of the dogs at a shelter have lower quartile 24, median 29 and upper quartile 36. The three lightest dogs have masses 3, 8 and 13. The heaviest dog has mass 52. An outlier is a value more than \(1.5\) times the interquartile range below the lower quartile or above the upper quartile.
+(a) Show that there is only one outlier. [4]
+(b) A box plot is drawn for these data. State the values at the ends of the two whiskers. [1]
+(c) Describe the skewness of the masses between the quartiles. Give figures to support your answer. [2]`,
+      [r`M1 for the interquartile range: \(36 - 24 = 12\) (1)`, r`A1 for the lower limit \(24 - 18 = 6\) (1)`, r`A1 for the upper limit \(36 + 18 = 54\) (1)`, r`A1 for: 3 is below 6, but 8 is above 6 and 52 is below 54, so 3 is the only outlier (1)`, r`B1 for 8 and 52 (1)`, r`M1 for \(36 - 29 = 7\) and \(29 - 24 = 5\) (1)`, r`A1 for positive skew (1)`],
+      r`(a) The interquartile range is 12, and \(1.5 \times 12 = 18\). The limits are \(24 - 18 = 6\) and \(36 + 18 = 54\). 3 is below 6, so it is an outlier. 8 is above 6 and 52 is below 54, so these are not. 3 is the only outlier.
+(b) The whiskers end at 8 and 52. The outlier, 3, is marked with a cross.
+(c) \(Q_3 - Q_2 = 7\) and \(Q_2 - Q_1 = 5\). As \(7 > 5\), the skew is positive.`],
+    ['S1.4', 3, r`The height, \(h\) m, and the girth (distance round the trunk), \(g\) cm, of some trees are recorded. The girths are from 20 cm to 80 cm. The equation of the regression line of \(h\) on \(g\) is \(h = 1.8 + 0.15g\).
+(a) Interpret the value 0.15 in this context. [1]
+(b) Estimate the height of a tree with a girth of 0.6 m. [2]
+(c) Comment on using the line for a tree with a girth of 2 m. [1]
+(d) A student uses the line to estimate the girth of a tree of height 9 m. Explain why this is not suitable. [1]`,
+      [r`B1 for: the height goes up by 0.15 m for each extra 1 cm of girth (1)`, r`M1 for changing 0.6 m to 60 cm (1)`, r`A1 for 10.8 m (1)`, r`B1 for: 200 cm is outside the data (20 to 80 cm), so this is extrapolation and is not reliable (1)`, r`B1 for: a regression line of \(h\) on \(g\) should only be used to estimate \(h\) from \(g\) (1)`],
+      r`(a) For each extra 1 cm of girth, the height goes up by 0.15 m on average.
+(b) The line uses centimetres, and 0.6 m is 60 cm. \(h = 1.8 + 0.15 \times 60 = 10.8\) m.
+(c) 2 m is 200 cm. This is far outside the data, so it is extrapolation and the estimate is not reliable.
+(d) The line is for \(h\) on \(g\). It should be used to estimate the height from the girth, not the girth from the height.`],
+    ['S1.5', 3, r`In a group of 40 people, 22 drink tea, 18 drink coffee and 9 drink both.
+(a) Find the probability that a person chosen at random drinks neither. [2]
+(b) Determine whether drinking tea and drinking coffee are independent in this group. [3]
+(c) Two people are chosen at random from the group. Find the probability that they both drink neither. [2]`,
+      [r`M1 for \(40 - (22 + 18 - 9)\) (1)`, r`A1 for \(\frac{9}{40}\) (1)`, r`M1 for \(P(T) \times P(C) = 0.55 \times 0.45\) (1)`, r`A1 for \(0.2475\) and \(P(T \cap C) = 0.225\) (1)`, r`A1 for: these are not equal, so they are not independent (1)`, r`M1 for \(\frac{9}{40} \times \frac{8}{39}\) (1)`, r`A1 for \(\frac{3}{65}\) (1)`],
+      r`(a) \(22 + 18 - 9 = 31\) people drink at least one, so 9 drink neither. The probability is \(\frac{9}{40}\).
+(b) \(P(T) \times P(C) = \frac{22}{40} \times \frac{18}{40} = 0.2475\). \(P(T \cap C) = \frac{9}{40} = 0.225\). These are not equal, so drinking tea and drinking coffee are not independent.
+(c) The second person is chosen from the 39 who are left: \(\frac{9}{40} \times \frac{8}{39} = \frac{3}{65}\).`],
+    ['S1.6', 4, r`A spinner lands on red with probability 0.2. Sam spins it until it lands on red, or until he has spun it 4 times. The random variable \(S\) is the number of times that he spins it.
+(a) Find \(P(S = 3)\). [2]
+(b) Explain why \(P(S = 4) = 0.8^3\). [1]
+(c) Write out the probability distribution of \(S\) as a table or list. [2]
+(d) Find \(P(S \geq 3)\). [1]`,
+      [r`M1 for \(0.8^2 \times 0.2\) (1)`, r`A1 for 0.128 (1)`, r`B1 for: he makes a 4th spin whenever the first 3 are not red, and he stops then, whatever it lands on (1)`, r`B1 for \(P(S = 1) = 0.2\) and \(P(S = 2) = 0.16\) (1)`, r`B1 for \(P(S = 3) = 0.128\) and \(P(S = 4) = 0.512\) (1)`, r`B1 for 0.64 (1)`],
+      r`(a) Not red, not red, then red: \(0.8 \times 0.8 \times 0.2 = 0.128\).
+(b) He spins a 4th time whenever the first 3 spins are not red. He then stops, red or not. So \(P(S = 4) = 0.8^3 = 0.512\).
+(c) \(P(S = 1) = 0.2\), \(P(S = 2) = 0.16\), \(P(S = 3) = 0.128\) and \(P(S = 4) = 0.512\). They add up to 1.
+(d) \(0.128 + 0.512 = 0.64\).`],
+    ['S1.7', 3, r`A shop says that 25% of its customers pay in cash. The owner thinks that the proportion is higher. In a random sample of 20 customers, 9 pay in cash.
+(a) Stating your hypotheses clearly, test the owner's belief at the 5% level of significance. [5]
+(b) Given that the critical region for this test is \(X \geq 9\), write down the actual significance level of the test. [1]`,
+      [r`B1 for \(H_0: p = 0.25\) and \(H_1: p > 0.25\) (1)`, r`M1 for \(X \sim B(20, 0.25)\) and finding \(P(X \geq 9)\) (1)`, r`A1 for 0.0409 (1)`, r`M1 for comparing with 0.05 and rejecting \(H_0\) (1)`, r`A1 for a conclusion in context: there is evidence that the proportion of customers who pay in cash is higher than 25% (1)`, r`B1 for 4.09% (1)`],
+      r`(a) Let \(p\) be the proportion of customers who pay in cash. \(H_0: p = 0.25\), \(H_1: p > 0.25\). If \(H_0\) is true, \(X \sim B(20, 0.25)\). \(P(X \geq 9) = 1 - P(X \leq 8) = 1 - 0.9591 = 0.0409\). This is less than 0.05, so reject \(H_0\). There is evidence that the proportion of customers who pay in cash is higher than 25%.
+(b) It is \(P(X \geq 9) = 0.0409\), which is 4.09%.`],
+    ['S1.8', 2, r`A parachutist falls straight down at a constant 6 m s⁻¹ when there is no wind. A wind then blows horizontally at 9 km h⁻¹. The parachutist is modelled as a particle.
+(a) State what it means to model the parachutist as a particle. [1]
+(b) Show that the speed of the wind is 2.5 m s⁻¹. [1]
+(c) Find the speed of the parachutist in the wind. [2]
+(d) Find the angle that the path makes with the vertical, to 1 decimal place. [2]`,
+      [r`B1 for: the size (or shape) is ignored, and the mass acts at one point (1)`, r`B1 for \(9 \times 1000 \div 3600 = 2.5\) (1)`, r`M1 for \(\sqrt{6^2 + 2.5^2}\) (1)`, r`A1 for 6.5 m s⁻¹ (1)`, r`M1 for \(\tan\theta = \frac{2.5}{6}\) (1)`, r`A1 for \(22.6^\circ\) (1)`],
+      r`(a) The size of the parachutist is ignored, and all the mass acts at one point.
+(b) \(9\) km h⁻¹ \(= \frac{9 \times 1000}{3600} = 2.5\) m s⁻¹.
+(c) The two velocities are at right angles, so the speed is \(\sqrt{6^2 + 2.5^2} = 6.5\) m s⁻¹.
+(d) \(\tan\theta = \frac{2.5}{6}\), so \(\theta = 22.6^\circ\).`],
+    ['S1.9', 3, r`A box is dropped from rest from a hovering helicopter. It falls freely for 2 s. Its parachute then opens, and it slows down at a constant 1.4 m s⁻² for 8 s until it hits the ground. Use \(g = 9.8\) m s⁻².
+(a) Find the speed of the box when the parachute opens. [1]
+(b) Find the speed of the box when it hits the ground. [2]
+(c) Find the height of the helicopter above the ground. [3]`,
+      [r`B1 for \(9.8 \times 2 = 19.6\) m s⁻¹ (1)`, r`M1 for \(v = 19.6 - 1.4 \times 8\) (1)`, r`A1 for 8.4 m s⁻¹ (1)`, r`M1 for \(\frac{1}{2} \times 2 \times 19.6 = 19.6\) (1)`, r`M1 for \(\frac{19.6 + 8.4}{2} \times 8 = 112\) (1)`, r`A1 for 132 m or 130 m (1)`],
+      r`(a) \(v = 0 + 9.8 \times 2 = 19.6\) m s⁻¹.
+(b) It slows down, so the acceleration is negative: \(v = 19.6 - 1.4 \times 8 = 8.4\) m s⁻¹.
+(c) Free fall: \(\frac{1}{2} \times 2 \times 19.6 = 19.6\) m. With the parachute: \(\frac{19.6 + 8.4}{2} \times 8 = 112\) m. The total is 131.6 m. We used \(g = 9.8\), so give 132 m or 130 m.`],
+    ['S1.10', 4, r`A particle of mass 2 kg is acted on by two forces only, \((3\mathbf{i} - 2\mathbf{j})\) N and \((c\mathbf{i} + 5\mathbf{j})\) N, where \(c\) is a positive constant. The acceleration of the particle has magnitude 2.5 m s⁻².
+(a) Show that \(c = 1\). [5]
+(b) Find the angle between the acceleration and the vector \(\mathbf{i}\), to 1 decimal place. [2]`,
+      [r`M1 for adding the forces: \((3 + c)\mathbf{i} + 3\mathbf{j}\) (1)`, r`M1 for the size of the total force: \(2 \times 2.5 = 5\) (1)`, r`M1 for \((3 + c)^2 + 3^2 = 5^2\) (1)`, r`A1 for \(3 + c = \pm 4\) (1)`, r`A1 for \(c = 1\), with \(c = -7\) rejected because \(c\) is positive (1)`, r`M1 for \(\tan\theta = \frac{3}{4}\) (1)`, r`A1 for \(36.9^\circ\) (1)`],
+      r`(a) The total force is \((3 + c)\mathbf{i} + 3\mathbf{j}\). Its size is \(ma = 2 \times 2.5 = 5\) N. So \((3 + c)^2 + 9 = 25\) and \(3 + c = \pm 4\). This gives \(c = 1\) or \(c = -7\). As \(c\) is positive, \(c = 1\).
+(b) The total force is \(4\mathbf{i} + 3\mathbf{j}\), and the acceleration is in the same direction. \(\tan\theta = \frac{3}{4}\), so \(\theta = 36.9^\circ\).`],
+    ['S1.11', 4, r`A particle moves in a straight line. At time \(t\) seconds its velocity is \(v\) m s⁻¹, where \(v = t^2 - 8t + 7\), \(0 \leq t \leq 8\).
+(a) Find the times when the particle is at rest. [2]
+(b) Find the greatest speed of the particle. [3]
+(c) Find the distance that it travels between the two times in part (a). [3]`,
+      [r`M1 for \(t^2 - 8t + 7 = 0\) (1)`, r`A1 for \(t = 1\) and \(t = 7\) (1)`, r`M1 for \(\frac{dv}{dt} = 2t - 8 = 0\), so \(t = 4\) (1)`, r`A1 for \(v = -9\) (1)`, r`A1 for a greatest speed of 9 m s⁻¹, after checking that the speed is 7 at both ends (1)`, r`M1 for \(\frac{t^3}{3} - 4t^2 + 7t\) (1)`, r`M1 for using the limits 1 and 7 (1)`, r`A1 for 36 m (1)`],
+      r`(a) \((t - 1)(t - 7) = 0\), so \(t = 1\) and \(t = 7\).
+(b) \(\frac{dv}{dt} = 2t - 8 = 0\) when \(t = 4\), and then \(v = 16 - 32 + 7 = -9\). At \(t = 0\) and \(t = 8\), \(v = 7\). Speed has no sign, so the greatest speed is 9 m s⁻¹.
+(c) \(\left[\frac{t^3}{3} - 4t^2 + 7t\right]_1^7 = -\frac{98}{3} - \frac{10}{3} = -36\). The particle moves backwards all the way, so the distance is 36 m.`],
+    ['S2.1', 4, r`The mass, \(m\) kg, and the length, \(x\) m, of some fish are modelled by \(m = kx^n\), where \(k\) and \(n\) are constants. The regression line of \(\log_{10} m\) on \(\log_{10} x\) is \(\log_{10} m = 0.6 + 2.9\log_{10} x\).
+(a) Find the value of \(n\) and the value of \(k\), giving \(k\) to 3 significant figures. [3]
+(b) Use the model to estimate the mass of a fish of length 0.5 m. [2]
+(c) The product moment correlation coefficient between \(\log_{10} x\) and \(\log_{10} m\) is 0.98. Explain what this tells you about the model. [1]`,
+      [r`M1 for \(\log_{10} m = \log_{10} k + n\log_{10} x\) (1)`, r`A1 for \(n = 2.9\) (1)`, r`A1 for \(k = 10^{0.6} = 3.98\) (1)`, r`M1 for \(3.98 \times 0.5^{2.9}\) (1)`, r`A1 for 0.533 or 0.53 kg (1)`, r`B1 for: 0.98 is close to 1, so the logs are close to a straight line and the model is suitable (1)`],
+      r`(a) Taking logs, \(\log_{10} m = \log_{10} k + n\log_{10} x\). So \(n = 2.9\) and \(k = 10^{0.6} = 3.98\).
+(b) \(m = 3.98 \times 0.5^{2.9} = 0.533\) kg.
+(c) 0.98 is close to 1, so the points for the logs lie close to a straight line. This means that \(m = kx^n\) is a suitable model.`],
+    ['S2.2', 4, r`The events \(C\) and \(S\) are independent, with \(P(C) = 0.6\) and \(P(S) = 0.3\).
+(a) Find \(P(C \cap S)\). [1]
+(b) Find the probability that exactly one of \(C\) and \(S\) occurs. [2]
+(c) Given that exactly one of them occurs, find the probability that it is \(C\). [2]`,
+      [r`B1 for \(0.18\) (1)`, r`M1 for \(0.6 \times 0.7 + 0.4 \times 0.3\) (1)`, r`A1 for 0.54 (1)`, r`M1 for \(\frac{0.42}{0.54}\) (1)`, r`A1 for \(\frac{7}{9}\) (1)`],
+      r`(a) They are independent, so \(P(C \cap S) = 0.6 \times 0.3 = 0.18\).
+(b) \(C\) but not \(S\): \(0.6 \times 0.7 = 0.42\). \(S\) but not \(C\): \(0.4 \times 0.3 = 0.12\). The total is 0.54.
+(c) \(\frac{0.42}{0.54} = \frac{7}{9}\). Divide by the probability of what you are told has happened.`],
+    ['S2.3', 4, r`(a) 30% of the people who buy a ticket online also buy insurance. In a random sample of 200 people who buy a ticket online, use a normal approximation to find the probability that at least 70 buy insurance. [5]
+(b) A machine fills bags with sugar. The mass in a bag is normally distributed with standard deviation 8 g. The mean should be 500 g. A random sample of 16 bags has a mean mass of 496 g. Stating your hypotheses clearly, test at the 5% level of significance whether the mean mass is less than 500 g. [4]`,
+      [r`B1 for a mean of 60 (1)`, r`B1 for a variance of \(200 \times 0.3 \times 0.7 = 42\) (1)`, r`M1 for the continuity correction: \(P(Y > 69.5)\) (1)`, r`M1 for \(z = \frac{69.5 - 60}{\sqrt{42}} = 1.466\) (1)`, r`A1 for 0.0713 (1)`, r`B1 for \(H_0: \mu = 500\) and \(H_1: \mu < 500\) (1)`, r`M1 for using \(\bar{X} \sim N\left(500, \frac{8^2}{16}\right)\) (1)`, r`A1 for \(P(\bar{X} < 496) = 0.0228\) (1)`, r`A1 for: \(0.0228 < 0.05\), so reject \(H_0\); there is evidence that the mean mass is less than 500 g (1)`],
+      r`(a) \(X \sim B(200, 0.3)\) is close to \(Y \sim N(60, 42)\). \(P(X \geq 70) \approx P(Y > 69.5) = P\left(Z > \frac{9.5}{\sqrt{42}}\right) = P(Z > 1.466) = 0.0713\).
+(b) \(H_0: \mu = 500\), \(H_1: \mu < 500\). If \(H_0\) is true, \(\bar{X} \sim N(500, 2^2)\). \(P(\bar{X} < 496) = P(Z < -2) = 0.0228\). This is less than 0.05, so reject \(H_0\). There is evidence that the mean mass of sugar in a bag is less than 500 g.`],
+    ['S2.4', 3, r`A uniform plank \(AB\) has length 5 m and mass 30 kg. It rests horizontally on supports at \(A\) and at \(C\), where \(AC = 4\) m. A child of mass \(m\) kg stands on the plank at \(B\), and the plank is on the point of tilting about \(C\).
+(a) State the size of the reaction at \(A\), giving a reason. [1]
+(b) Find the value of \(m\). [3]
+(c) Find the reaction at \(C\), using \(g = 9.8\) m s⁻². [2]
+(d) State how you have used the fact that the plank is uniform. [1]`,
+      [r`B1 for: 0, because the plank is about to lift off the support at \(A\) (1)`, r`M1 for taking moments about \(C\) (1)`, r`A1 for \(30g \times 1.5 = mg \times 1\) (1)`, r`A1 for \(m = 45\) (1)`, r`M1 for \(R_C = 30g + 45g\) (1)`, r`A1 for 735 N or 740 N (1)`, r`B1 for: the weight of the plank acts at its midpoint, 2.5 m from \(A\) (1)`],
+      r`(a) The reaction at \(A\) is 0, because the plank is about to lift off that support.
+(b) The weight of the plank acts 2.5 m from \(A\), which is 1.5 m from \(C\). \(B\) is 1 m from \(C\). Moments about \(C\): \(30g \times 1.5 = mg \times 1\), so \(m = 45\).
+(c) \(R_C = 30g + 45g = 75 \times 9.8 = 735\) N.
+(d) The weight of the plank acts at its midpoint.`],
+    ['S2.5', 5, r`A block \(P\) of mass 4 kg is on a rough horizontal table. A light inextensible string joins \(P\) to a ball \(Q\) of mass 3 kg. The string passes over a small smooth pulley at the edge of the table, and \(Q\) hangs freely 1.4 m above the floor. The coefficient of friction between \(P\) and the table is 0.25. The system is released from rest. Use \(g = 9.8\) m s⁻².
+(a) Find the acceleration of \(Q\) as it falls. [4]
+(b) Find the tension in the string. [2]
+(c) \(Q\) hits the floor and does not bounce. \(P\) does not reach the pulley. Find the further distance that \(P\) moves before it stops. [4]`,
+      [r`B1 for friction \(0.25 \times 4g = g\) (1)`, r`M1 for \(3g - T = 3a\) (1)`, r`M1 for \(T - g = 4a\) (1)`, r`A1 for \(a = 2.8\) m s⁻² (1)`, r`M1 for putting \(a\) into one of the equations (1)`, r`A1 for 21 N (1)`, r`M1 for \(v^2 = 2 \times 2.8 \times 1.4 = 7.84\) (1)`, r`M1 for a new acceleration once the string is slack: \(-0.25g = -2.45\) (1)`, r`M1 for \(0 = 7.84 - 2 \times 2.45 \times s\) (1)`, r`A1 for 1.6 m (1)`],
+      r`(a) \(R = 4g\), so friction is \(0.25 \times 4g = g\). For \(Q\): \(3g - T = 3a\). For \(P\): \(T - g = 4a\). Add them: \(2g = 7a\), so \(a = 2.8\) m s⁻².
+(b) \(T = 3g - 3a = 29.4 - 8.4 = 21\) N.
+(c) When \(Q\) hits the floor, \(v^2 = 2 \times 2.8 \times 1.4 = 7.84\). The string is now slack, so only friction acts on \(P\): \(-g = 4a\) and \(a = -2.45\). Then \(0 = 7.84 - 4.9s\), so \(s = 1.6\) m.`],
+    ['S2.6', 4, r`A ball is hit from a point 15 m above horizontal ground. Its initial speed is 20 m s⁻¹ at \(30^\circ\) above the horizontal. The ball is modelled as a particle moving freely under gravity, with \(g = 9.8\) m s⁻².
+(a) Find the time that the ball takes to reach the ground. [4]
+(b) Find the horizontal distance that the ball travels. [2]
+(c) Give one limitation of the model that could affect your answers. [1]`,
+      [r`B1 for the upward speed \(20\sin 30^\circ = 10\) (1)`, r`M1 for \(-15 = 10t - 4.9t^2\), with the signs right (1)`, r`M1 for solving the quadratic (1)`, r`A1 for 3.05 s or 3.0 s (1)`, r`M1 for \(20\cos 30^\circ \times t\) (1)`, r`A1 for 52.8 m or 53 m (1)`, r`B1 for a clear limitation, e.g. it ignores air resistance (1)`],
+      r`(a) Take up as positive. The upward speed is \(20\sin 30^\circ = 10\) and the ball ends 15 m lower: \(-15 = 10t - 4.9t^2\). So \(4.9t^2 - 10t - 15 = 0\) and \(t = \frac{10 + \sqrt{394}}{9.8} = 3.05\) s.
+(b) \(20\cos 30^\circ \times 3.046 = 52.8\) m. Use the full time, not a rounded one.
+(c) The model ignores air resistance, which would slow the ball down.`],
+    ['S2.7', 4, r`A particle of mass 3 kg is on a rough plane inclined at \(25^\circ\) to the horizontal. The coefficient of friction is 0.3. A force of \(P\) newtons acts up the plane, parallel to a line of greatest slope. The particle is on the point of moving up the plane. Use \(g = 9.8\) m s⁻².
+(a) Find the value of \(P\), to 3 significant figures. [5]
+(b) The force \(P\) is now removed. Determine whether the particle slides down the plane. [3]`,
+      [r`M1 for \(R = 3g\cos 25^\circ\) (1)`, r`A1 for \(R = 26.6...\) (1)`, r`M1 for friction \(0.3R\) acting down the plane (1)`, r`M1 for \(P = 3g\sin 25^\circ + 0.3R\) (1)`, r`A1 for 20.4 (1)`, r`B1 for the weight down the plane: \(3g\sin 25^\circ = 12.4\) N (1)`, r`M1 for comparing it with the greatest friction, 7.99 N (1)`, r`A1 for: \(12.4 > 7.99\), so it slides (1)`],
+      r`(a) \(R = 3 \times 9.8 \times \cos 25^\circ = 26.65\). The particle is about to move up, so friction acts down the plane: \(0.3 \times 26.65 = 7.99\). \(P = 3g\sin 25^\circ + 7.99 = 12.43 + 7.99 = 20.4\).
+(b) The weight pulls it down the plane with 12.4 N. Friction can be at most 7.99 N. As \(12.4 > 7.99\), the particle slides down.`],
+    ['S2.8', 4, r`A particle \(P\) starts at the origin \(O\) with velocity \((-12\mathbf{i} + 8\mathbf{j})\) m s⁻¹. At time \(t\) seconds its acceleration is \((6t\mathbf{i} - 4\mathbf{j})\) m s⁻².
+(a) Find the velocity of \(P\) at time \(t\). [3]
+(b) Show that \(P\) comes to rest, and find when. [2]
+(c) Find the distance of \(P\) from \(O\) at this time, to 3 significant figures. [4]`,
+      [r`M1 for integrating the acceleration (1)`, r`M1 for using the initial velocity to find the constant (1)`, r`A1 for \(\mathbf{v} = (3t^2 - 12)\mathbf{i} + (8 - 4t)\mathbf{j}\) (1)`, r`M1 for making both parts equal to 0 (1)`, r`A1 for \(t = 2\) from both, so \(P\) is at rest then (1)`, r`M1 for integrating the velocity (1)`, r`A1 for \((t^3 - 12t)\mathbf{i} + (8t - 2t^2)\mathbf{j}\) (1)`, r`M1 for \(-16\mathbf{i} + 8\mathbf{j}\) and Pythagoras (1)`, r`A1 for 17.9 m (1)`],
+      r`(a) \(\mathbf{v} = 3t^2\mathbf{i} - 4t\mathbf{j} + \mathbf{c}\). At \(t = 0\), \(\mathbf{v} = -12\mathbf{i} + 8\mathbf{j}\), so \(\mathbf{v} = (3t^2 - 12)\mathbf{i} + (8 - 4t)\mathbf{j}\).
+(b) \(8 - 4t = 0\) gives \(t = 2\). At \(t = 2\), \(3t^2 - 12 = 0\) as well. Both parts are 0 at the same time, so \(P\) is at rest when \(t = 2\).
+(c) \(\mathbf{r} = (t^3 - 12t)\mathbf{i} + (8t - 2t^2)\mathbf{j}\), with no constant because \(P\) starts at \(O\). At \(t = 2\), \(\mathbf{r} = -16\mathbf{i} + 8\mathbf{j}\). The distance is \(\sqrt{256 + 64} = 17.9\) m.`],
   ];
   // One multiple-choice question per chapter: [chapter, stars, question, options (the right one first: the app shuffles them), why].
   // Each wrong option is the result of a common mistake.
@@ -874,6 +1204,51 @@ A load of weight \(W\) newtons is now placed on the beam at \(B\). The beam is o
     ['S2.6', 2, r`A ball is hit at 20 m s⁻¹ at \(30^\circ\) above horizontal ground. Taking \(g = 9.8\) m s⁻², how long does it take to reach its highest point, to 3 significant figures?`, [r`\(1.02\) s`, r`\(2.04\) s`, r`\(1.77\) s`, r`\(0.510\) s`], r`The upward speed is \(20\sin 30^\circ = 10\). At the top it is 0, so \(t = \frac{10}{9.8} = 1.02\) s. The whole flight takes twice as long: 2.04 s.`],
     ['S2.7', 3, r`A block slides down a rough plane inclined at \(30^\circ\), with \(\mu = 0.2\). Taking \(g = 9.8\) m s⁻², what is its acceleration, to 3 significant figures?`, [r`\(3.20\) m s⁻²`, r`\(4.90\) m s⁻²`, r`\(6.60\) m s⁻²`, r`\(2.94\) m s⁻²`], r`\(mg\sin 30^\circ - 0.2mg\cos 30^\circ = ma\), so \(a = 9.8(0.5 - 0.1732) = 3.20\). Friction acts up the plane, so take it away. 4.90 leaves it out.`],
     ['S2.8', 2, r`A particle has initial velocity \((4\mathbf{i} - \mathbf{j})\) m s⁻¹ and constant acceleration \((-\mathbf{i} + 2\mathbf{j})\) m s⁻². What is its speed when \(t = 2\)?`, [r`\(\sqrt{13}\) m s⁻¹`, r`\(5\) m s⁻¹`, r`\(\sqrt{17}\) m s⁻¹`, r`\(3\sqrt{5}\) m s⁻¹`], r`\(\mathbf{v} = \mathbf{u} + \mathbf{a}t = 2\mathbf{i} + 3\mathbf{j}\). The speed is \(\sqrt{2^2 + 3^2} = \sqrt{13}\). Do not just add 2 and 3.`],
+    ['P1.1', 2, r`What is the value of \((3\sqrt{2})^2 - (\sqrt{2})^4\)?`, [r`\(14\)`, r`\(2\)`, r`\(10\)`, r`\(32\)`], r`\((3\sqrt{2})^2 = 9 \times 2 = 18\) and \((\sqrt{2})^4 = 4\), so the value is \(18 - 4 = 14\). Square the 3 as well: \(3 \times 2 = 6\) is the usual slip and gives 2.`],
+    ['P1.2', 3, r`What are the real solutions of \(x^4 - 5x^2 - 36 = 0\)?`, [r`\(x = \pm 3\)`, r`\(x = 9\) and \(x = -4\)`, r`\(x = \pm 3\) and \(x = \pm 2\)`, r`\(x = 3\) only`], r`Let \(u = x^2\): \((u - 9)(u + 4) = 0\). \(x^2 = 9\) gives \(\pm 3\). \(x^2 = -4\) has no real solutions.`],
+    ['P1.3', 1, r`What is the solution of \(3 - 2x < 11\)?`, [r`\(x > -4\)`, r`\(x < -4\)`, r`\(x > 4\)`, r`\(x < 4\)`], r`\(-2x < 8\). Dividing by a negative number turns the sign round: \(x > -4\).`],
+    ['P1.4', 2, r`The curve \(y = f(x)\) is moved 3 units to the right and 2 units down. What is the new equation?`, [r`\(y = f(x - 3) - 2\)`, r`\(y = f(x + 3) - 2\)`, r`\(y = f(x - 2) + 3\)`, r`\(y = f(x - 3) + 2\)`], r`A move to the right goes inside the bracket with the opposite sign: \(x - 3\). A move down takes 2 off the whole function.`],
+    ['P1.5', 1, r`Which line is parallel to \(y = 3x + 7\) and passes through \((2, 1)\)?`, [r`\(y = 3x - 5\)`, r`\(y = 3x + 1\)`, r`\(y = -\frac{1}{3}x + \frac{5}{3}\)`, r`\(y = 3x - 1\)`], r`Parallel lines have the same gradient, 3. \(1 = 3 \times 2 + c\), so \(c = -5\).`],
+    ['P1.6', 3, r`What is the equation of the tangent to the circle \(x^2 + y^2 = 25\) at the point \((4, 3)\)?`, [r`\(4x + 3y = 25\)`, r`\(3x - 4y = 0\)`, r`\(3x + 4y = 24\)`, r`\(4x - 3y = 7\)`], r`The radius to \((4, 3)\) has gradient \(\frac{3}{4}\), so the tangent has gradient \(-\frac{4}{3}\): \(y - 3 = -\frac{4}{3}(x - 4)\), which is \(4x + 3y = 25\).`],
+    ['P1.7', 2, r`A student says: "If \(a > b\), then \(a^2 > b^2\)." Which values disprove this?`, [r`\(a = 1\), \(b = -3\)`, r`\(a = 3\), \(b = 1\)`, r`\(a = -3\), \(b = 1\)`, r`\(a = 0.5\), \(b = 0.2\)`], r`\(1 > -3\), but \(1^2 = 1\) is less than \((-3)^2 = 9\). \(a = -3\), \(b = 1\) does not work, because then \(a\) is not greater than \(b\).`],
+    ['P1.8', 2, r`What is the coefficient of \(x^2\) in the expansion of \(\left(1 + \frac{x}{2}\right)^8\)?`, [r`\(7\)`, r`\(14\)`, r`\(28\)`, r`\(4\)`], r`\(28 \times \left(\frac{1}{2}\right)^2 = 7\). Remember to square the \(\frac{1}{2}\) as well as the \(x\).`],
+    ['P1.9', 2, r`For \(0 \leq x \leq 360^\circ\), at which value of \(x\) does \(y = 3\sin 2x\) first reach its maximum?`, [r`\(45^\circ\)`, r`\(90^\circ\)`, r`\(180^\circ\)`, r`\(30^\circ\)`], r`\(\sin\) is greatest at \(90^\circ\), so \(2x = 90^\circ\) and \(x = 45^\circ\). The 3 changes the height, not the place.`],
+    ['P1.10', 2, r`Which expression is equal to \(\frac{1 - \cos^2 x}{\sin x\cos x}\)?`, [r`\(\tan x\)`, r`\(\frac{1}{\tan x}\)`, r`\(\sin x\)`, r`\(1\)`], r`\(1 - \cos^2 x = \sin^2 x\), so the fraction is \(\frac{\sin^2 x}{\sin x\cos x} = \frac{\sin x}{\cos x} = \tan x\).`],
+    ['P1.11', 2, r`The vectors \(4\mathbf{i} - 6\mathbf{j}\) and \(k\mathbf{i} + 9\mathbf{j}\) are parallel. What is the value of \(k\)?`, [r`\(-6\)`, r`\(6\)`, r`\(13.5\)`, r`\(-11\)`], r`\(9 = -1.5 \times (-6)\), so the multiplier is \(-1.5\) and \(k = -1.5 \times 4 = -6\).`],
+    ['P1.12', 2, r`What is \(\frac{dy}{dx}\) when \(y = \frac{x^3 + 2}{x^2}\)?`, [r`\(1 - \frac{4}{x^3}\)`, r`\(\frac{3x}{2}\)`, r`\(1 + \frac{4}{x^3}\)`, r`\(1 - \frac{4}{x}\)`], r`Divide first: \(y = x + 2x^{-2}\). Then \(\frac{dy}{dx} = 1 - 4x^{-3}\). Don't differentiate the top and the bottom separately.`],
+    ['P1.13', 2, r`What is the value of \(\int_1^4 \frac{1}{\sqrt{x}}\,dx\)?`, [r`\(2\)`, r`\(1\)`, r`\(-\frac{1}{2}\)`, r`\(4\)`], r`\(\int x^{-\frac{1}{2}}\,dx = 2x^{\frac{1}{2}}\). So the value is \(2(2) - 2(1) = 2\).`],
+    ['P1.14', 2, r`What is the value of \(\ln(e^3\sqrt{e})\)?`, [r`\(3.5\)`, r`\(1.5\)`, r`\(3\)`, r`\(6\)`], r`\(e^3 \times e^{0.5} = e^{3.5}\), and \(\ln e^{3.5} = 3.5\). Add the powers; don't multiply them.`],
+    ['P2.1', 2, r`You want to prove by contradiction that there is no largest even number. What do you assume first?`, ['There is a largest even number', 'There is no largest even number', 'There is a largest odd number', 'All even numbers are positive'], r`Always start by assuming the opposite of what you want to prove. Then \(n + 2\) gives the contradiction.`],
+    ['P2.2', 1, r`\(f(x) = 2x + 3\). What is \(f^{-1}(11)\)?`, [r`\(4\)`, r`\(25\)`, r`\(\frac{1}{25}\)`, r`\(7\)`], r`Solve \(2x + 3 = 11\), so \(x = 4\). \(f^{-1}\) means the inverse function, not \(\frac{1}{f(x)}\).`],
+    ['P2.3', 1, r`A sequence has \(u_1 = 3\) and \(u_{n+1} = 2u_n - 1\). What is \(u_4\)?`, [r`\(17\)`, r`\(9\)`, r`\(33\)`, r`\(24\)`], r`\(u_2 = 5\), \(u_3 = 9\), \(u_4 = 17\). Count carefully: \(u_1\) is the first term.`],
+    ['P2.4', 2, r`What are the first three terms in the expansion of \((1 + x)^{-2}\)?`, [r`\(1 - 2x + 3x^2\)`, r`\(1 - 2x + x^2\)`, r`\(1 + 2x + 3x^2\)`, r`\(1 - 2x - 3x^2\)`], r`\(\frac{(-2)(-3)}{2} = 3\), and the coefficient of \(x\) is \(-2\).`],
+    ['P2.5', 2, r`What are the solutions of \(\tan x = 1\) for \(0 \leq x \leq 2\pi\)?`, [r`\(\frac{\pi}{4}\) and \(\frac{5\pi}{4}\)`, r`\(\frac{\pi}{4}\) and \(\frac{3\pi}{4}\)`, r`\(\frac{\pi}{4}\) only`, r`\(\frac{\pi}{4}\) and \(\frac{7\pi}{4}\)`], r`\(\tan\) repeats every \(\pi\), so add \(\pi\) to the first answer: \(\frac{\pi}{4} + \pi = \frac{5\pi}{4}\).`],
+    ['P2.6', 3, r`What is the domain of \(y = \arcsin 2x\)?`, [r`\(-\frac{1}{2} \leq x \leq \frac{1}{2}\)`, r`\(-1 \leq x \leq 1\)`, r`\(-2 \leq x \leq 2\)`, r`\(-\frac{\pi}{2} \leq x \leq \frac{\pi}{2}\)`], r`The input of arcsin must be from \(-1\) to 1. So \(-1 \leq 2x \leq 1\). The last option is the RANGE of arcsin.`],
+    ['P2.7', 3, r`What is the exact value of \(\sin 75^\circ\)?`, [r`\(\frac{\sqrt{6} + \sqrt{2}}{4}\)`, r`\(\frac{\sqrt{6} - \sqrt{2}}{4}\)`, r`\(\frac{1 + \sqrt{2}}{2}\)`, r`\(\frac{\sqrt{3} + 1}{4}\)`], r`\(\sin(45^\circ + 30^\circ) = \frac{\sqrt{2}}{2} \times \frac{\sqrt{3}}{2} + \frac{\sqrt{2}}{2} \times \frac{1}{2} = \frac{\sqrt{6} + \sqrt{2}}{4}\). You can't just add \(\sin 45^\circ\) and \(\sin 30^\circ\).`],
+    ['P2.8', 2, r`A curve has parametric equations \(x = t + 1\), \(y = t^2 - 4\). Where does it cross the x-axis?`, [r`\((3, 0)\) and \((-1, 0)\)`, r`\((2, 0)\) and \((-2, 0)\)`, r`\((1, 0)\) only`, r`\((3, 0)\) only`], r`\(y = 0\) when \(t = \pm 2\). These are values of \(t\), not \(x\). Put them into \(x = t + 1\): \(x = 3\) or \(x = -1\).`],
+    ['P2.9', 2, r`What is \(\frac{dy}{dx}\) when \(y = \sin^3 x\)?`, [r`\(3\sin^2 x\cos x\)`, r`\(3\sin^2 x\)`, r`\(\cos^3 x\)`, r`\(3\cos^2 x\)`], r`\(\sin^3 x\) means \((\sin x)^3\). The chain rule gives \(3(\sin x)^2 \times \cos x\).`],
+    ['P2.10', 3, r`The iteration \(x_{n+1} = g(x_n)\) starts close to a root, where \(g'(x) = -0.4\). What happens?`, ['It gets closer to the root, from both sides in turn', 'It gets closer to the root, from one side only', 'It moves away from the root, from both sides in turn', 'It stays at the same distance from the root'], r`The size of the gradient is below 1, so it converges. The gradient is negative, so the diagram is a cobweb, which jumps from side to side. A positive gradient gives a staircase.`],
+    ['P2.11', 2, r`What is \(\int \frac{1}{3x + 2}\,dx\)?`, [r`\(\frac{1}{3}\ln|3x + 2| + c\)`, r`\(3\ln|3x + 2| + c\)`, r`\(\ln|3x + 2| + c\)`, r`\(-\frac{1}{(3x + 2)^2} + c\)`], r`Differentiating \(\ln|3x + 2|\) gives \(\frac{3}{3x + 2}\), so multiply by \(\frac{1}{3}\).`],
+    ['P2.12', 1, r`\(A\) is \((1, 4, -2)\) and \(B\) is \((5, 0, 6)\). What is the midpoint of \(AB\)?`, [r`\((3, 2, 2)\)`, r`\((2, -2, 4)\)`, r`\((6, 4, 4)\)`, r`\((3, 2, 4)\)`], r`Add the coordinates and halve them. \((2, -2, 4)\) is half of \(\overrightarrow{AB}\), not the midpoint.`],
+    ['S1.1', 1, r`In the large data set, a daily rainfall is given as "tr". What does this mean?`, ['Less than 0.05 mm of rain fell', 'No rain fell at all', 'The reading was not taken', 'The total was too large to measure'], r`"tr" is a trace. Treat it as 0 in calculations. A reading that was not taken is shown as "n/a".`],
+    ['S1.2', 2, r`For 20 values, \(\sum x = 120\) and \(\sum x^2 = 800\). What is the standard deviation?`, [r`\(2\)`, r`\(4\)`, r`\(34\)`, r`\(6\)`], r`Variance: \(\frac{800}{20} - 6^2 = 40 - 36 = 4\). The standard deviation is \(\sqrt{4} = 2\). Don't stop at the variance.`],
+    ['S1.3', 1, r`One very large value is added by mistake to a set of 50 values. Which measure will change the least?`, ['The interquartile range', 'The range', 'The standard deviation', 'The mean'], r`The interquartile range only uses the middle half of the data. The other three all use the extreme value.`],
+    ['S1.4', 1, r`A regression line is found from values of \(x\) between 10 and 50. It is used to estimate \(y\) at \(x = 70\). Why may the estimate be poor?`, ['It is extrapolation', 'It is interpolation', 'The gradient is not zero', 'The line does not pass through the origin'], r`70 is outside the data, and we don't know that the pattern goes on. Interpolation is inside the data and is more reliable.`],
+    ['S1.5', 3, r`\(A\) and \(B\) are mutually exclusive, and both have a probability greater than 0. Which statement must be true?`, [r`\(A\) and \(B\) are not independent`, r`\(A\) and \(B\) are independent`, r`\(P(A) + P(B) = 1\)`, r`\(P(A \cap B) = P(A) \times P(B)\)`], r`\(P(A \cap B) = 0\), but \(P(A) \times P(B)\) is more than 0. They are not equal, so the events are not independent.`],
+    ['S1.6', 2, r`Which of these can NOT be modelled by a binomial distribution?`, ['Hearts in 5 cards dealt without replacement', 'Sixes in 10 rolls of a fair dice', 'Heads in 20 throws of a biased coin', 'Faulty parts in 8, if each has probability 0.02'], r`The 5 cards are dealt without replacement, so the probability of a heart changes from card to card. A binomial needs the same probability each time. A biased coin is fine.`],
+    ['S1.7', 2, r`In the past, 20% of customers left a review. A manager tests whether this proportion has CHANGED. Which hypotheses are right?`, [r`\(H_0: p = 0.2\), \(H_1: p \neq 0.2\)`, r`\(H_0: p = 0.2\), \(H_1: p > 0.2\)`, r`\(H_0: p \neq 0.2\), \(H_1: p = 0.2\)`, r`\(H_0: p = 0.2\), \(H_1: p < 0.2\)`], r`"Changed" could be up or down, so the test is two-tailed. \(H_0\) always has the equals sign.`],
+    ['S1.8', 1, r`What is 90 km h⁻¹ in m s⁻¹?`, [r`\(25\)`, r`\(324\)`, r`\(15\)`, r`\(1.5\)`], r`\(90 \times 1000 \div 3600 = 25\). To go from km h⁻¹ to m s⁻¹, divide by 3.6.`],
+    ['S1.9', 2, r`A ball is thrown straight up at 19.6 m s⁻¹. Taking \(g = 9.8\) m s⁻², how long does it take to come back to the hand?`, [r`\(4\) s`, r`\(2\) s`, r`\(1\) s`, r`\(8\) s`], r`It takes \(19.6 \div 9.8 = 2\) s to reach the top, and the same time to come down: 4 s in total.`],
+    ['S1.10', 1, r`A 5 kg box is pushed along a floor with a force of 30 N. The resistance is 10 N. What is its acceleration?`, [r`\(4\) m s⁻²`, r`\(6\) m s⁻²`, r`\(8\) m s⁻²`, r`\(100\) m s⁻²`], r`Use the resultant force: \(30 - 10 = 5a\), so \(a = 4\). 6 forgets the resistance.`],
+    ['S1.11', 2, r`A particle has displacement \(s = t^3 - 3t^2\) metres. What is its acceleration when \(t = 2\)?`, [r`\(6\) m s⁻²`, r`\(0\) m s⁻²`, r`\(-4\) m s⁻²`, r`\(12\) m s⁻²`], r`Differentiate twice: \(v = 3t^2 - 6t\) and \(a = 6t - 6 = 6\). At \(t = 2\) the velocity is 0, but the acceleration is not.`],
+    ['S2.1', 1, r`What does a product moment correlation coefficient of \(-0.9\) tell you?`, ['The points lie close to a line with a negative gradient', 'The gradient of the line is −0.9', 'The variables have almost no linear link', 'A rise in one variable causes a fall in the other'], r`\(r\) measures how close the points are to a straight line. It is not the gradient, and it does not prove a cause.`],
+    ['S2.2', 1, r`\(P(A) = 0.4\) and \(P(A \cap B) = 0.1\). What is \(P(B | A)\)?`, [r`\(0.25\)`, r`\(0.04\)`, r`\(0.4\)`, r`\(0.3\)`], r`\(P(B | A) = \frac{P(A \cap B)}{P(A)} = \frac{0.1}{0.4} = 0.25\).`],
+    ['S2.3', 1, r`Test scores are modelled by \(X \sim N(100, 15^2)\). About what percentage of scores are between 70 and 130?`, [r`\(95\%\)`, r`\(68\%\)`, r`\(99.7\%\)`, r`\(50\%\)`], r`70 and 130 are 2 standard deviations from the mean. About 68% are within 1, 95% within 2 and 99.7% within 3.`],
+    ['S2.4', 1, r`A uniform seesaw is held at its centre. A 30 kg child sits 2 m from the centre. How far from the centre must a 40 kg child sit to balance it?`, [r`\(1.5\) m`, r`\(2.7\) m`, r`\(2\) m`, r`\(1\) m`], r`Moments: \(30g \times 2 = 40g \times d\), so \(d = 1.5\) m. The heavier child sits closer.`],
+    ['S2.5', 3, r`A box of weight \(W\) on rough horizontal ground is pulled by a rope with tension \(T\) at an angle \(\theta\) ABOVE the horizontal. What is the normal reaction?`, [r`\(W - T\sin\theta\)`, r`\(W\)`, r`\(W + T\sin\theta\)`, r`\(W - T\cos\theta\)`], r`The rope lifts the box a little, so the ground pushes back with less than the weight. This also makes the friction smaller.`],
+    ['S2.6', 3, r`A ball is hit from level ground at \(30^\circ\) above the horizontal and lands a distance \(d\) away. At which other angle, with the same speed, would it land at the same distance?`, [r`\(60^\circ\)`, r`\(45^\circ\)`, r`\(15^\circ\)`, r`\(75^\circ\)`], r`The range is \(\frac{u^2\sin 2\alpha}{g}\), and \(\sin 60^\circ = \sin 120^\circ\). \(45^\circ\) gives the greatest range.`],
+    ['S2.7', 2, r`A block of weight \(W\) is held at rest on a smooth plane inclined at \(35^\circ\) by a string parallel to the plane. What is the tension?`, [r`\(W\sin 35^\circ\)`, r`\(W\cos 35^\circ\)`, r`\(W\tan 35^\circ\)`, r`\(W\)`], r`The part of the weight that acts down the plane is \(W\sin 35^\circ\). \(W\cos 35^\circ\) is the normal reaction.`],
+    ['S2.8', 2, r`A particle has position vector \(\mathbf{r} = t^2\mathbf{i} + 4t\mathbf{j}\) metres. What is its speed when \(t = 1.5\)?`, [r`\(5\) m s⁻¹`, r`\(7\) m s⁻¹`, r`\(3\) m s⁻¹`, r`\(25\) m s⁻¹`], r`\(\mathbf{v} = 2t\mathbf{i} + 4\mathbf{j} = 3\mathbf{i} + 4\mathbf{j}\). The speed is \(\sqrt{9 + 16} = 5\). Don't just add 3 and 4.`],
   ];
   const book = () => (typeof module !== 'undefined' && module.exports ? require('./logic2.js') : root.Logic2).BOOK;
   const chapter = code => { const [, b, y, c] = code.match(/^([PS])(\d)\.(\d+)$/); return book().find(x => x.group.startsWith(b === 'P' ? 'Pure' : 'Stats') && x.y === +y && x.c === +c); };
