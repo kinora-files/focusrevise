@@ -1,4 +1,4 @@
-/* global state, save, toast, esc, uid, todayStr, notify, render, hooks, slots, slot, actions, current, askAI, askText, markAnswer, renderMark, record, cacheKey, markerUI, addCards, Logic, $ */
+/* global state, save, toast, esc, uid, todayStr, notify, render, hooks, slots, slot, actions, current, askAI, askText, markAnswer, renderMark, record, cacheKey, markerUI, addCards, Logic, Logic3, $ */
 'use strict';
 // Around the marker in app.js: "I disagree", the queue for answers that couldn't be marked yet, long bulk sets in batches,
 // and what lost marks turn into (the mistakes log and flashcards).
@@ -60,6 +60,15 @@ Reply with the same JSON. In "examiner_comment", answer their point directly and
       S.markQueue.push({ id: uid(), tries: 0, ...item, msgs: [...item.msgs], schema: item.msgs.schema, effort: item.msgs.effort }); save();
     }
     return '<div class="card good-box">🕒 <b>Saved to mark later.</b> FocusRevise marks it by itself when the AI is back, and puts it in My progress.</div>';
+  };
+  // The AI can't mark now: what the app can see by itself, by comparing words with the mark scheme. Never a mark.
+  window.offlineCheck = (e, { answer, scheme, model }) => {
+    if (e.cancelled || !answer || !scheme) return '';
+    const { found, missing } = Logic3.schemeCheck(answer, scheme.split('\n')); if (!found.length && !missing.length) return '';
+    const box = (cls, title, items) => (items.length ? `<div class="card ${cls}"><h3 style="margin-top:0">${title}</h3><ul>${items.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : '');
+    return `<div class="card"><h3 style="margin-top:0">🔎 A quick check while you wait</h3><p>The app compared your words with the mark scheme. This is not a mark. It can miss a point that you put in other words, so check each one yourself.</p></div>
+      <div class="grid">${box('good-box', 'You seem to have these', found)}${box('warn-box', 'I could not see these', missing)}</div>
+      ${model ? `<details class="card"><summary>Show model answer</summary><p style="white-space:pre-wrap">${esc(model)}</p></details>` : ''}`;
   };
   let busy = false;
   async function runQueue() {

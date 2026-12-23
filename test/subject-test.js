@@ -95,7 +95,7 @@ assert.strictEqual(region(20, 0.2, 5, '>', '\\(X > 7\\)'), null);
 assert.ok(region(20, 0.2, 5, '>', '\\(X \\ge 7\\)') && region(20, 0.2, 5, '>', '\\(X \\ge 9\\)'));
 // Built-in diagrams: every point on its crossing; the closest name wins; other topics get none.
 for (const d of S.DRAW) { const g = d.make(); assert.ok(Graph.pointsFit(g) && Graph.svg(g), `diagram: ${d.name}`); assert.ok(![...g.points, ...g.lines].some(x => /[*]/.test(x.label)), d.name); }
-assert.ok(/^Natural/.test(S.diagram('Natural monopoly').title) && /^Monopoly/.test(S.diagram('monopoly power').title) && S.diagram('PPF') && !S.diagram('Price elasticity of demand') && !S.diagram(''));
+assert.ok(/^Natural/.test(S.diagram('Natural monopoly').title) && /^Monopoly/.test(S.diagram('monopoly power').title) && S.diagram('PPF') && /elastic/.test(S.diagram('Price elasticity of demand').title) && !S.diagram('Income elasticity of demand') && !S.diagram(''));
 // Maths sent without its markers is wrapped; words, and maths that has them, are left alone.
 assert.strictEqual(L.wrapTex('\\frac{1}{\\cos x}'), '\\(\\frac{1}{\\cos x}\\)');
 for (const s of ['Divide \\(a^2\\) by b', 'The area under a curve', 'Use \\sin for the opposite side', '£5', 'a = b']) assert.strictEqual(L.wrapTex(s), s);

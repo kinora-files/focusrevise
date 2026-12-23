@@ -185,10 +185,23 @@
     // Leaving the page while the AI rewrites an explanation used to stop with an error.
     window.api.chat = async () => { await wait(80); return { ok: true, data: 'text' }; }; go('explain'); changeActions.reword({ value: 'shorter' }); go('home'); await wait(200);
   }
+  // The AI can't mark: the answer is kept for later, and the app says which mark scheme points it can see.
+  {
+    const chat = window.api.chat, waiting = state.markQueue.length; window.api.chat = async () => ({ ok: false, limit: true, error: 'used up' });
+    const q = LongBook.questions('Edexcel').find(x => x.topic === 'Contestable markets'); practiceUI.data = { questions: [q] }; go('practice'); click('[data-act=q-mark]');
+    document.querySelector('#mark-form').elements.typed.value = 'Low sunk costs and low barriers to entry mean that new firms can use hit-and-run entry.'; click('[data-act=mark-go]'); await wait(400);
+    const out = $('#mark-out').textContent; ok('no word check when the AI is used up', /You seem to have theseLow sunk costs/.test(out) && /could not see these[^]*collude/.test(out) && /not a mark/.test(out) && state.markQueue.length === waiting + 1);
+    state.markQueue = []; window.api.chat = chat;
+  }
+  // My progress stays quick with years of results.
+  {
+    const old = state.results; state.results = Array.from({ length: 4000 }, (_, i) => ({ date: '2026-01-' + String(1 + i % 28).padStart(2, '0'), subject: 'Economics', topic: 'Topic ' + i % 100, pct: i % 100, kind: 'mark' }));
+    const from = Date.now(); go('progress'); ok('My progress is slow with many results', Date.now() - from < 1500); state.results = old;
+  }
   // A damaged save (a deck, note or list with nothing in it) still opens.
   {
-    const s = fromSaved({ decks: [{ id: 'a', name: 'A' }, null], notes: [{ id: 'n', name: 'N' }], results: null, focusLog: null, tasks: 'x', settings: null });
-    ok('a damaged save is not repaired', s.decks.length === 1 && Array.isArray(s.decks[0].cards) && Array.isArray(s.notes[0].pages) && Array.isArray(s.results) && s.tasks.length === 0 && typeof s.focusLog === 'object' && s.settings.size > 0);
+    const s = fromSaved({ decks: [{ id: 'a', name: 'A' }, null], notes: [{ id: 'n', name: 'N' }], results: null, focusLog: null, tasks: 'x', settings: null, exams: [{ id: 'e', subject: 'Maths' }], marked: [{ id: 'm' }] });
+    ok('a damaged save is not repaired', s.decks.length === 1 && Array.isArray(s.decks[0].cards) && Array.isArray(s.notes[0].pages) && Array.isArray(s.results) && s.tasks.length === 0 && s.exams.length === 0 && s.marked[0].question === '' && typeof s.focusLog === 'object' && s.settings.size > 0);
   }
 
   // Imported decks can be deleted from the list: one, or a whole folder. Undo brings a folder back whole.
