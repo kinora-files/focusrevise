@@ -215,6 +215,7 @@
     else if (e.target.id === 'src-ans') ui.srcAns = e.target.value;
     else if (e.target.form?.id === 'ao-form' && e.target.name) { S.essayDraft[e.target.name] = e.target.name === 'marks' ? Number(e.target.value) || 30 : e.target.value; save(); }
   });
+  const show = () => { if (current === 'english') render(); }; // after waiting: never redraw another page the student went to
   const put = (sel, html) => { const o = $(sel); if (o) o.innerHTML = html; }; // the student may have left the page
   const score = (n, max) => Math.max(0, Math.min(max, Math.round(Number(n) || 0))); // an AI can give 30 out of 24
 
@@ -260,20 +261,20 @@
         let pages = {}; try { pages = JSON.parse(r.data).query?.pages || {}; } catch { /* an error page */ }
         pages = Object.values(pages).sort((a, b) => a.index - b.index);
         ui.srcList = pages.map(p => { const i = p.imageinfo?.[0] || {}, m = i.extmetadata || {}; return { topic: q, title: strip(m.ObjectName?.value) || p.title.replace(/^File:|\.\w+$/g, ''), thumb: i.thumburl, artist: strip(m.Artist?.value), date: strip(m.DateTimeOriginal?.value), desc: strip(m.ImageDescription?.value), licence: strip(m.LicenseShortName?.value) }; }).filter(x => x.thumb);
-        ui.src = null; render();
+        ui.src = null; show();
       } else if (id === 'pl-find') {
         const q = d.q.trim(); if (!q) return;
         const r = await net(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=en`);
         let g; try { g = r.ok && JSON.parse(r.data).results?.[0]; } catch { /* an error page */ }
         if (!g) { toast(r.ok ? 'Place not found.' : r.error); return; }
-        ui.place = { name: `${g.name}${g.country ? `, ${g.country}` : ''}`, lat: g.latitude, lon: g.longitude, kind: 'place' }; ui.placeOut = ''; render();
+        ui.place = { name: `${g.name}${g.country ? `, ${g.country}` : ''}`, lat: g.latitude, lon: g.longitude, kind: 'place' }; ui.placeOut = ''; show();
       } else if (id === 'def-get') {
         if (!d.topic.trim()) return;
         const r = await askAI([{ role: 'system', content: 'You write exam-ready definitions for UK GCSE and A-level students. Use the wording mark schemes reward, in one short sentence each. Reply as JSON: {"terms": [{"term": string, "definition": string}]}' },
           { role: 'user', content: `8 to 12 key terms for ${d.subject || 'GCSE'}: ${d.topic}.` }], { btn, light: true, cache: true });
         const known = new Set(S.defs.map(x => x.term.toLowerCase()));
-        const add = (r.terms || []).filter(t => t.term && t.definition && !known.has(String(t.term).toLowerCase())).map(t => ({ id: uid(), subject: (d.subject || 'General').trim(), term: String(t.term).slice(0, 80), def: String(t.definition).slice(0, 400) }));
-        S.defs.push(...add); save(); ui.defSub = (d.subject || 'General').trim(); render(); toast(`${add.length} definitions added. Check them against your textbook.`);
+        const add = (Array.isArray(r.terms) ? r.terms : []).filter(t => t.term && t.definition && !known.has(String(t.term).toLowerCase())).map(t => ({ id: uid(), subject: (d.subject || 'General').trim(), term: String(t.term).slice(0, 80), def: String(t.definition).slice(0, 400) }));
+        S.defs.push(...add); save(); ui.defSub = (d.subject || 'General').trim(); show(); toast(`${add.length} definitions added. Check them against your textbook.`);
       } else if (id === 'def-add') {
         if (!d.term.trim() || !d.def.trim()) return;
         S.defs.push({ id: uid(), subject: ui.defSub || S.settings.subject || 'General', term: d.term.trim(), def: d.def.trim() }); save(); render();
@@ -289,7 +290,7 @@
   const toCards = (name, cards) => addCards(name, S.settings.subject, cards.map(([front, back]) => ({ front, back }))); // pressing again adds only new ones
   Object.assign(actions, {
     'en-tab': el => { ui.tab = el.dataset.k; ui.quiz = null; render(); },
-    'en-open': async el => { el.disabled = true; el.innerHTML = '<span class="spinner"></span>Getting the book…'; try { await openText(Number(el.dataset.id)); render(); } catch (e) { toast(e.message); el.disabled = false; el.textContent = work(Number(el.dataset.id))[1]; } },
+    'en-open': async el => { el.disabled = true; el.innerHTML = '<span class="spinner"></span>Getting the book…'; try { await openText(Number(el.dataset.id)); show(); } catch (e) { toast(e.message); el.disabled = false; el.textContent = work(Number(el.dataset.id))[1]; } },
     'en-close': () => { ui.text = null; paras = []; render(); },
     'en-page': el => { ui.page += Number(el.dataset.d); render(); view.scrollTop = 0; },
     'en-goto': el => { ui.page = Math.floor(Number(el.dataset.i) / PER); ui.found = null; render(); document.querySelector(`.read-para[data-i="${el.dataset.i}"]`)?.scrollIntoView({ block: 'center' }); },
@@ -306,7 +307,7 @@
         const r = await askAI([{ role: 'system', content: 'You help GCSE English students analyse quotes. Plain short sentences. Reply as JSON: {"meaning": string, "techniques": [{"name": string, "effect": string}], "themes": [string], "context": string}' },
           { role: 'user', content: `Quote from ${q.work || 'a set text'}: "${q.text}"` }], { btn: el, light: true, cache: true });
         q.note = `<b>Meaning:</b> ${esc(String(r.meaning || ''))}<br>${(r.techniques || []).map(t => `<b>${esc(String(t.name))}</b>: ${esc(String(t.effect))}`).join('<br>')}${r.themes?.length ? `<br><b>Themes:</b> ${r.themes.map(t => esc(String(t))).join(', ')}` : ''}${r.context ? `<br><b>Context:</b> ${esc(String(r.context))}` : ''}`;
-        save(); render();
+        save(); show();
       } catch (e) { toast(e.message); }
     },
     'pace-stop': () => { ui.pace.start = 0; clearInterval(paceTimer); render(); },
@@ -318,7 +319,7 @@
       let list = []; try { list = JSON.parse(r.data).filter(p => Number(p.linecount) >= 6 && Number(p.linecount) <= 32); } catch { /* the poem site sent an error page */ }
       const p = list[0]; if (!p) { toast('No short poem this time. Try again.'); el.textContent = 'Another poem'; return; }
       const FOCUS = ['their feelings', 'the speaker\'s experience', 'nature', 'time', 'love', 'loss'];
-      ui.poem = { title: p.title, author: p.author, lines: p.lines, focus: FOCUS[Math.floor(Math.random() * FOCUS.length)] }; ui.poemOut = ui.poemAns = ''; render();
+      ui.poem = { title: p.title, author: p.author, lines: p.lines, focus: FOCUS[Math.floor(Math.random() * FOCUS.length)] }; ui.poemOut = ui.poemAns = ''; show();
     },
     'poem-read': () => speak(`${ui.poem.title}, by ${ui.poem.author}. ${ui.poem.lines.join('\n')}`),
     'poem-mark': async el => {
@@ -335,7 +336,7 @@
       const s = ui.srcList[Number(el.dataset.i)];
       el.disabled = true; const img = await net(s.thumb, 'image'); el.disabled = false;
       if (!img.ok) { toast(img.error); return; }
-      ui.src = { ...s, img: img.data }; ui.srcAns = ui.srcOut = ''; render();
+      ui.src = { ...s, img: img.data }; ui.srcAns = ui.srcOut = ''; show();
     },
     'src-mark': async el => {
       const s = ui.src, ans = $('#src-ans').value, enq = $('#src-enq').value;

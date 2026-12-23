@@ -10,9 +10,10 @@ const { decodeText } = require('./renderer/logic');
 const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻', SUB = '₀₁₂₃₄₅₆₇₈₉₊₋';
 // x<sup>2</sup> is x², not x2.
 const script = (map, mark) => (_, s) => { const t = s.replace(/<[^>]+>/g, '').trim().replace(/[−–]/g, '-'); return /^[\d+-]+$/.test(t) ? [...t].map(c => map['0123456789+-'.indexOf(c)]).join('') : t ? `${mark}{${t}}` : ''; };
-const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', middot: '·', times: '×', divide: '÷', plusmn: '±', minus: '−', deg: '°',
+  le: '≤', ge: '≥', ne: '≠', asymp: '≈', rarr: '→', larr: '←', harr: '↔', uarr: '↑', darr: '↓', pound: '£', euro: '€', frac12: '½', frac14: '¼', frac34: '¾', sup2: '²', sup3: '³', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', omega: 'ω', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', eacute: 'é', egrave: 'è', ecirc: 'ê', agrave: 'à', ccedil: 'ç', uuml: 'ü', ouml: 'ö', auml: 'ä', ntilde: 'ñ' };
 function htmlToText(s) {
-  return String(s || '')
+  return String(s || '').replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<sup[^>]*>(.*?)<\/sup>/gis, script(SUP, '^')).replace(/<sub[^>]*>(.*?)<\/sub>/gis, script(SUB, '_'))
     // Anki's three ways to write maths.
     .replace(/\[\$\$\](.*?)\[\/\$\$\]/gs, '\\[$1\\]').replace(/\[\$\](.*?)\[\/\$\]/gs, '\\($1\\)').replace(/<anki-mathjax[^>]*>(.*?)<\/anki-mathjax>/gis, '\\($1\\)')
@@ -20,9 +21,10 @@ function htmlToText(s) {
     .replace(/<br\s*\/?>|<\/div>|<\/p>|<\/li>/gi, '\n')
     .replace(/<img[^>]*>/gi, ' [picture] ')
     .replace(/\[sound:[^\]]*\]/g, '')
-    .replace(/<\/?[a-z!][^>]*>/gi, '') // a tag starts with a letter: "x < 5 and y > 3" is maths
+    // "x < 5 and y > 3" and "a <b then c> d" are maths: a tag has a whole word, or a letter with nothing but settings after it.
+    .replace(/<\/?(?:[a-z][\w:-]{2,}(?![\w:-])[^>]*|[a-z][a-z0-9]?(?:\s+[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))*\s*\/?)>|<!--[\s\S]*?-->|<![a-z][^>]*>/gi, '')
     .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
-      if (e[0] !== '#') return ENT[e.toLowerCase()] ?? m;
+      if (e[0] !== '#') return ENT[e] ?? ENT[e.toLowerCase()] ?? m;
       const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1));
       return n <= 0x10ffff ? String.fromCodePoint(n) : m; // one broken character must not stop the whole import
     })
@@ -42,6 +44,7 @@ function toCard(fields, media, plain) {
   const src = media && fields.map(x => String(x).match(/<img[^>]*?src=["']?([^"'>]+)/i)).find(Boolean);
   const img = src ? media(src[1]) : null;
   const f = fields.map(x => (plain ? String(x || '').trim() : htmlToText(x))).map(x => (img ? x.replace(/\s*\[picture\]\s*/g, ' ').trim() : x));
+  if (media && !f[1]) f[1] = f.slice(2).find(Boolean) || ''; // a note type with an empty second box ("Hint") keeps its answer further on
   if (img) { f[0] ||= '(see picture)'; f[1] ||= '(see picture)'; }
   const card = cardOf(f);
   return card && img ? { ...card, img } : card;
@@ -66,20 +69,23 @@ function splitLine(line, sep) {
     } else if (ch === '"' && cur === '') q = true;
     else if (ch === sep) { out.push(cur); cur = ''; } else cur += ch;
   }
+  if (q) return line.split(sep); // a " that never closes is only a sign in the text
   out.push(cur);
   return out;
 }
 // Join physical lines that are inside a quoted field (Anki quotes fields containing newlines).
 function records(body, sep) {
-  const recs = []; let buf = null;
-  for (const line of body.split(/\r?\n/)) {
-    buf = buf === null ? line : `${buf}\n${line}`;
+  const lines = body.split(/\r?\n/), recs = [], quotes = s => (s.match(/"/g) || []).length;
+  for (let i = 0; i < lines.length; i++) {
+    let to = i;
     // Only quoted fields can span lines; a stray " inside plain text (e.g. 12" ruler) must not swallow the next lines.
-    if (!buf.startsWith('"') && !buf.includes(`${sep}"`)) { recs.push(buf); buf = null; continue; }
-    const quotes = (buf.match(/"/g) || []).length;
-    if (quotes % 2 === 0) { recs.push(buf); buf = null; }
+    if (lines[i].startsWith('"') || lines[i].includes(`${sep}"`)) {
+      let n = quotes(lines[i]);
+      while (n % 2 && to + 1 < lines.length && to - i < 300) n += quotes(lines[++to]);
+      if (n % 2) to = i; // it never closes: this line stands alone, and the cards after it are kept
+    }
+    recs.push(lines.slice(i, to + 1).join('\n')); i = to;
   }
-  if (buf !== null) recs.push(buf);
   return recs;
 }
 function parseText(text, fallbackName) {
@@ -98,9 +104,11 @@ function parseText(text, fallbackName) {
     .map(k => Number(meta[k]) - 1).filter(n => n >= 0));
   const deckCol = Number(meta['deck column']) - 1;
   const decks = {}; let first = !i;
-  for (const rec of records(body, sep)) {
-    if (!rec.trim()) continue;
-    const cols = splitLine(rec, sep), head = first; first = false;
+  const rows = records(body, sep).filter(r => r.trim()).map(r => splitLine(r, sep));
+  // A plain "word, answer" list: a comma inside the answer belongs to the answer.
+  const pairs = !meta.separator && sep !== '\t' && rows.filter(r => r.length === 2).length > rows.length / 2;
+  for (const row of rows) {
+    const cols = pairs && row.length > 2 ? [row[0], row.slice(1).join(sep)] : row, head = first; first = false;
     // A table's heading row ("Question, Answer") is not a card.
     if (head && /^\s*(front|question|term|word|prompt)s?\s*$/i.test(cols[0]) && /^\s*(back|answer|definition|meaning)s?\s*$/i.test(cols[1] || '')) continue;
     const card = toCard(cols.filter((_, n) => !skip.has(n)), null, meta.html === 'false');

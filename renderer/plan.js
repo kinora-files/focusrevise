@@ -7,7 +7,7 @@
   S.paperRuns ||= [];
 
   // ---------- Today ----------
-  const same = (a, b) => { const x = a.trim().toLowerCase(), y = b.trim().toLowerCase(); return x === y || x.includes(y) || y.includes(x); };
+  const same = (a, b) => { const x = a.trim().toLowerCase(), y = String(b || '').trim().toLowerCase(); return x === y || !!(x && y) && (x.includes(y) || y.includes(x)); };
   function today() {
     const day = todayStr(), fresh = Logic2.dayPlan({ results: S.results.filter(r => r.date < day), exams: S.exams, tasks: S.tasks, due: dueCount(), today: day, mins: (Number(S.settings.goal) || 4) * S.settings.work });
     if (S.day?.day !== day) S.day = { day, items: fresh };
@@ -78,9 +78,9 @@
       const cards = (Array.isArray(r?.cards) ? r.cards : []).filter(c => typeof c?.front === 'string' && c.front.trim() && typeof c.back === 'string' && c.back.trim()).slice(0, 4);
       if (cards.length < 2) { toast('This card is already small. Try drawing it, or make up a rhyme.'); return; }
       if (!confirm(`Swap this card for ${cards.length} smaller ones?\n\n${cards.map(c => `• ${c.front} → ${c.back}`).join('\n')}`)) return;
-      const at = deck.cards.findIndex(c => c.id === card.id); if (at < 0) return;
+      if (!deck.cards.some(c => c.id === card.id)) return;
       const fresh = cards.map(c => ({ id: uid(), box: 1, front: c.front.trim(), back: c.back.trim(), ...(card.tags ? { tags: card.tags } : {}) }));
-      window.undoable(() => { deck.cards = deck.cards.toSpliced(at, 1, ...fresh); });
+      window.undoable(() => { deck.cards = deck.cards.flatMap(c => (c.id === card.id ? fresh : [c])); });
       cardsUI.queue = [...fresh, ...cardsUI.queue.filter(c => c.id !== card.id)]; Object.assign(cardsUI, { flipped: false, typed: '', peeked: false });
       save(); render();
     } catch (e) { if (!e.cancelled) toast(e.message); }

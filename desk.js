@@ -83,7 +83,7 @@ function setup({ mainWindow, log }) {
   // ---------- Phone companion ----------
   // A small web page on this PC that a phone on the same Wi-Fi opens by scanning a QR code. Every request needs the random
   // token from the QR code, it only serves the cards the app hands over, and it stops when the student closes it.
-  const phone = { server: null, token: '', cards: [], url: '', extra: { timer: '', running: false, tasks: [] } };
+  const phone = { server: null, token: '', cards: [], got: new Set(), url: '', extra: { timer: '', running: false, tasks: [] } };
   // Today's tasks and the timer, for the phone's Today tab (sent by the app every few seconds).
   ipcMain.on('phone:extra', (_e, x) => {
     phone.extra = { timer: String(x?.timer || '').slice(0, 120), running: !!x?.running, tasks: (Array.isArray(x?.tasks) ? x.tasks : []).slice(0, 30).map(t => ({ id: String(t.id), text: String(t.text).slice(0, 200), done: !!t.done })) };
@@ -93,7 +93,7 @@ function setup({ mainWindow, log }) {
     phoneStop();
     const ip = lanIps()[0];
     if (!ip) return { ok: false, error: 'This PC is not on a Wi-Fi or wired network.' };
-    phone.token = crypto.randomBytes(12).toString('hex');
+    phone.token = crypto.randomBytes(12).toString('hex'); phone.got.clear();
     phone.cards = (Array.isArray(cards) ? cards : []).slice(0, 300).map(c => ({ id: String(c.id), deck: String(c.deck), front: String(c.front).slice(0, 2000), back: String(c.back).slice(0, 4000) }));
     const page = fs.readFileSync(path.join(__dirname, 'renderer', 'phone.html'), 'utf8');
     phone.server = http.createServer((req, res) => {
@@ -123,7 +123,9 @@ function setup({ mainWindow, log }) {
         req.on('end', () => {
           try {
             const g = JSON.parse(body);
-            if (phone.cards.some(c => c.id === String(g.id)) && ['again', 'hard', 'good'].includes(g.grade)) send('phone:grade', { id: String(g.id), grade: g.grade });
+            // Sent again because our answer got lost on the way back: it counts once.
+            const again = g.n && phone.got.has(String(g.n)); if (g.n) phone.got.add(String(g.n));
+            if (!again && phone.cards.some(c => c.id === String(g.id)) && ['again', 'hard', 'good'].includes(g.grade)) send('phone:grade', { id: String(g.id), grade: g.grade });
             res.writeHead(204, head); res.end();
           } catch { res.writeHead(400, head); res.end(); }
         });

@@ -171,7 +171,7 @@ app.whenReady().then(() => {
     // The second opinion on a marked answer is free: it comes with a mark already counted.
     if (r.ok && !own && !opts?.alt) builtinUse(1, kind);
     // The built-in key was refused: that is not something the student can fix in Settings.
-    if (!r.ok && !own && [401, 403].includes(r.status)) r.error = 'The free AI is not working right now. Try again later, or check for an app update. Everything that does not need the AI still works.';
+    if (!r.ok && !own && !r.limit && [401, 403].includes(r.status)) r.error = 'The free AI is not working right now. Try again later, or check for an app update. Everything that does not need the AI still works.';
     return r;
   }
   ipcMain.handle('ai:models', async (_e, cfg) => {
@@ -192,9 +192,10 @@ app.whenReady().then(() => {
   ipcMain.handle('pdf:save', async (_e, html, name) => {
     const tmp = path.join(app.getPath('temp'), `focusrevise-${Date.now()}.html`);
     const base = `<base href="${require('url').pathToFileURL(path.join(__dirname, 'renderer') + path.sep).href}">`;
-    fs.writeFileSync(tmp, String(html).replace('<head>', `<head>${base}`));
-    const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
+    let w;
     try {
+      fs.writeFileSync(tmp, String(html).replace('<head>', () => `<head>${base}`));
+      w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
       await w.loadFile(tmp);
       const pdf = await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'default' } });
       const r = await dialog.showSaveDialog({ defaultPath: path.join(app.getPath('documents'), String(name || 'FocusRevise.pdf').replace(/[\\/:*?"<>|]/g, '_')), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
@@ -203,7 +204,7 @@ app.whenReady().then(() => {
       shell.openPath(r.filePath);
       return { ok: true, file: r.filePath };
     } catch (err) { log('pdf:', err.message); return { ok: false, error: err.message }; }
-    finally { w.destroy(); fs.rmSync(tmp, { force: true }); }
+    finally { w?.destroy(); fs.rmSync(tmp, { force: true }); }
   });
   ipcMain.handle('open:external', (_e, url) => openSafe(url));
   // YouTube summaries (Gemini only). Counts towards the daily fair-use cap like other AI use.
@@ -248,6 +249,7 @@ app.whenReady().then(() => {
           const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(f)), useSystemFonts: true, isEvalSupported: false }).promise;
           const pages = [];
           for (let i = 1; i <= Math.min(doc.numPages, 400); i++) pages.push((await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' '));
+          doc.loadingTask.destroy();
           out.push({ name: path.basename(f), pages });
         } else out.push({ name: path.basename(f), pages: decodeText(fs.readFileSync(f)).split(/\f|(?:\r?\n){3,}/).slice(0, 400) });
       } catch (e) { log('notes:', e.message); out.push({ name: path.basename(f), error: 'Could not read this file. If it is a scanned PDF, it has no text to read.' }); }

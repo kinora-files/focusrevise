@@ -28,7 +28,7 @@
     const m = document.getElementById('m'), n = document.getElementById('n');
     let cards = [], i = 0, flipped = false;
     // Answers that didn't reach the PC (Wi-Fi gap) are kept and sent again, in order.
-    const unsent = []; let sending = false;
+    const unsent = [], page = Math.random().toString(36).slice(2); let sending = false, sent = 0;
     async function sendAll() {
       if (sending) return;
       sending = true;
@@ -53,7 +53,7 @@
       if (!flipped) { const b = document.createElement('button'); b.textContent = 'Show answer'; b.onclick = () => { flipped = true; draw(); }; row.append(b); }
       else [['again', "Didn't know", 'bad'], ['hard', 'Hard', 'warn'], ['good', 'Knew it', 'good']].forEach(([g, label, cls]) => {
         const b = document.createElement('button'); b.textContent = label; b.className = cls;
-        b.onclick = () => { unsent.push({ id: c.id, grade: g }); sendAll(); if (g === 'again') cards.push(c); i++; flipped = false; draw(); };
+        b.onclick = () => { unsent.push({ id: c.id, grade: g, n: `${page}-${++sent}` }); sendAll(); if (g === 'again') cards.push(c); i++; flipped = false; draw(); };
         row.append(b);
       });
       m.append(row);

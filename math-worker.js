@@ -9,9 +9,10 @@ let ready = null;
 const PY = String.raw`
 from sympy import *
 import re
-from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor
+from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor, rationalize
 from sympy.printing.str import StrPrinter
-T = standard_transformations + (implicit_multiplication_application, convert_xor)
+# Decimals are kept exact (0.1 is 1/10), or 0.1 + 0.2 would not be 0.3.
+T = standard_transformations + (rationalize, implicit_multiplication_application, convert_xor)
 x = Symbol('x')
 # Every letter is a letter (S, N and E are not SymPy's own), except e and the function names f, g, h. log is base 10, as at school.
 NS = {v: Symbol(v) for v in 'abcdijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'}

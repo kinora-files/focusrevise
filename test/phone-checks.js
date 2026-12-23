@@ -268,6 +268,35 @@
     window.dispatchEvent(new CustomEvent('fr-other-tab', { detail: '{broken' })); if (window.api.addNew) { const theirs = JSON.stringify(state); state.tasks.push({ id: 'mine', text: 'typed just now', day, done: false }); save(); window.dispatchEvent(new CustomEvent('fr-other-tab', { detail: theirs })); ok('a change made in the same moment is lost', state.tasks.some(x => x.id === 'mine') && save.t); } ok('a broken message does harm', state.tasks.some(x => x.id === 'other'));
   }
 
+  // ---------- The 1.36 audit ----------
+  {
+    const day = todayStr(), stop = async () => ({ ok: false, cancelled: true }), was = window.confirm; window.confirm = () => true;
+    // Cancel means cancel: nothing starts, nothing is scored.
+    window.api.chat = stop; mockUI.phase = ''; go('home'); await mockStart({ subject: 'Economics', level: 'alevel', board: 'AQA', topic: 'zzqx no such topic', mins: 90 }, null).catch(() => {}); ok('cancelled mock exam starts', mockUI.phase !== 'test');
+    state.notes = [{ id: 'n36', name: 'N', typed: true, subject: 'Maths', text: 'Osmosis moves water. Diffusion moves particles down a gradient.', pages: ['x'], chunks: [], updated: 1 }]; state.results = [];
+    window.api.chat = async () => ({ ok: true, data: { sections: [{ heading: 'h', points: ['Osmosis moves water'] }] } });
+    go('notes'); changeActions['note-sel']?.({ dataset: { id: 'n36' }, checked: true }); render(); document.querySelector('#dump-form')?.requestSubmit(); await wait(60);
+    const box = document.querySelector('#dump-text'); if (box) { box.value = 'osmosis moves water around'; window.api.chat = stop; await actions['dump-check'](document.querySelector('[data-act=dump-check]')); ok('cancelled brain dump is scored', !state.results.length); actions['dump-stop'](); } else ok('no brain dump box', false);
+    explainUI.ctx = { topic: 'PED', subject: 'Economics', level: 'alevel', board: 'AQA' }; explainUI.data = { title: 'PED', steps: [], key_terms: [] }; const wrap = document.createElement('div'); wrap.innerHTML = '<button></button><div class="mindmap-out"></div>'; document.body.append(wrap); await actions.mindmap(wrap.firstChild); ok('cancelled mind map is drawn', wrap.children.length === 2 && !wrap.textContent); wrap.remove();
+    // The topics go to the subject they were asked for.
+    state.checklist = {}; Object.assign(state.settings, { subject: 'Economics', level: 'alevel', board: 'AQA' }); const key = 'Economics|alevel|AQA'; window.api.chat = async () => { await wait(40); return { ok: true, data: { topics: ['T36'] } }; };
+    go('checklist'); const asked36 = actions['ck-ai'](document.querySelector('[data-act=ck-ai]')); state.settings.subject = 'Maths'; go('home'); await asked36; ok('topics on the wrong checklist', state.checklist[key]?.length === 1 && Object.keys(state.checklist).length === 1 && current === 'home');
+    // Undoing the only answer of the day: not a revision day.
+    state.decks = [{ id: 'u1', name: 'U', subject: 'Maths', cards: [{ id: 'ua', front: 'f', back: 'b', box: 1 }] }]; state.activity = {}; cardsUI.graded = new Set(); go('cards'); actions.study({ dataset: { id: 'u1' } }); await wait(30);
+    if (cardsUI.queue.length) { actions.grade({ dataset: { g: 'good' } }); actions['card-undo'](); } ok('an undone answer keeps the streak', !(day in state.activity)); cardsUI.studying = null;
+    // Photos arriving after the student left do not redraw another page.
+    markerUI.answer = []; go('home'); view.dataset.t = '1'; const h = view.firstChild; addImages('answer')(['data:,']); ok('a photo redraws another page', view.firstChild === h && markerUI.answer.length === 1); markerUI.answer = [];
+    // Dragging a file or text over the decks is not dragging a deck.
+    go('cards'); const row = document.querySelector('[data-deck-drop]'), ev = new Event('dragover', { bubbles: true, cancelable: true }); row?.dispatchEvent(ev); ok('any drag lights up the decks', row && !ev.defaultPrevented && !document.querySelector('.drop-over'));
+    // Notes: text after a stray </div> is kept.
+    const got = window.noteMerge([{ id: 'h36', name: 'h', subject: '', text: '', html: '<p>one</p></div><p>two</p><script>1</script>', updated: Date.now() }]), note = state.notes.find(n => n.id === 'h36'); ok('text after a stray </div> is lost', got && /one[\s\S]*two/.test(note.text) && !/script/.test(note.html));
+    // The oldest paper goes to Recently deleted; empty topics match nothing.
+    state.trash = []; state.paperRuns = [{ id: 'old36', title: 'Old', qs: [] }]; window.undoable(() => { state.paperRuns = []; }); ok('a removed paper is gone for good', state.trash[0]?.items[0].o.id === 'old36');
+    // The tax sentence compares with the price without the tax.
+    go('lab'); ['d', 'tax'].forEach((n, i) => changeActions.lab?.({ name: n, value: ['2', '1'][i], type: 'range', dataset: {} })); const t36 = view.textContent.match(/makes the price ([\d.]+) higher.*?the rest \(([-\d.]+)\)/); ok('tax share: ' + t36?.[0], t36 && Math.abs(Number(t36[1]) + Number(t36[2]) - 1) < 0.02 && Number(t36[1]) < 1 && Number(t36[2]) > 0);
+    window.confirm = was;
+  }
+
   // Put everything back for the checks that follow.
   window.api.chat = real; const back0 = JSON.parse(keepState); Object.keys(state).forEach(k => delete state[k]); Object.assign(state, back0); applySettings(); save(); go('home');
   return out;

@@ -52,23 +52,26 @@
     'report-problem': async () => {
       // The log is public there: take out the Windows user name. Kept short, or the web address is too long for GitHub.
       const log = ((await window.api.logTail?.()) || '').replace(/(Users|home)([\\/]+)[^\\/\r\n]+(?=[\\/])/gi, '$1$2…');
-      const body = `**What happened?**\n\n\n**What did you expect?**\n\n\n---\nApp page: ${current}\nWindows: ${navigator.userAgent.match(/Windows NT [\d.]+/)?.[0] || ''}\n\n<details><summary>Error log (last lines)</summary>\n\n\`\`\`\n${log.slice(-2500)}\n\`\`\`\n</details>`;
+      const version = window.FR_MOBILE?.version || (await window.api.updateStatus?.())?.current || 'web version';
+      const body = `**What happened?**\n\n\n**What did you expect?**\n\n\n---\nApp page: ${current}\nVersion: ${version}\nDevice: ${navigator.userAgent.match(/Windows NT [\d.]+|Android [\d.]+|iPhone OS [\d_]+|Mac OS X [\d_.]+|Linux/)?.[0] || ''}\n\n<details><summary>Error log (last lines)</summary>\n\n\`\`\`\n${log.slice(-2500)}\n\`\`\`\n</details>`;
       window.api.openExternal(`https://github.com/kinora-files/focusrevise/issues/new?title=${encodeURIComponent('Problem: ')}&body=${encodeURIComponent(body)}`);
     },
   });
 
   // ---------- Planner: missed tasks move to today ----------
-  if (S.settings.autoMove) {
-    const r = Logic2.reschedule(S.tasks, todayStr());
+  // At the start, and when a new day begins with the app still open.
+  const newDay = () => {
+    const r = S.settings.autoMove ? Logic2.reschedule(S.tasks, todayStr()) : {};
     if (r.moved) { S.tasks = r.tasks; save(); setTimeout(() => toast(`${r.moved} unfinished task${r.moved === 1 ? '' : 's'} from earlier moved to today. No stress: do what you can.`), 1500); }
-  }
-
-  // ---------- Streak freeze and XP ----------
-  {
     const active = new Set([...Object.keys(S.activity), ...Object.keys(S.focusLog), ...S.results.map(r => r.date)]);
     const f = Logic2.autoFreeze(active, S.freeze.frozen, todayStr(), S.freeze.tokens);
     if (f.used) { Object.assign(S.freeze, { frozen: f.frozen.slice(-60), tokens: f.tokens }); save(); setTimeout(() => toast('🧊 A streak freeze saved your streak for yesterday.'), 2500); }
-  }
+  };
+  newDay();
+  let dayNow = todayStr();
+  setInterval(() => { if (todayStr() === dayNow) return; dayNow = todayStr(); newDay(); if (['home', 'planner'].includes(current) && !document.querySelector('.overlay, #view input:focus, #view textarea:focus')) render(); }, 60000);
+
+  // ---------- Streak freeze and XP ----------
   const earnFreeze = () => {
     const s = streakDays(), weeks = Math.floor(s / 7);
     if (weeks > (S.freeze.earned || 0)) {

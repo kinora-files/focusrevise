@@ -48,7 +48,7 @@ function setup({ send, log }) {
   const math = makeWorker('math-worker.js', [wheels], 'FocusRevise maths checker', 60000);
 
   // Which models are already downloaded (folder names follow the model ids).
-  const has = id => fs.existsSync(path.join(dir, ...id.split('/'), 'onnx'));
+  const has = id => { try { return fs.readdirSync(path.join(dir, ...id.split('/'), 'onnx')).some(f => f.endsWith('.onnx')); } catch { return false; } }; // an empty folder is a download that never started
   ipcMain.handle('local:status', () => ({
     voice: has('onnx-community/Kokoro-82M-v1.0-ONNX'), stt: has('onnx-community/whisper-base.en'), embed: has('Xenova/all-MiniLM-L6-v2'),
     llm: has('onnx-community/Qwen2.5-1.5B-Instruct'),

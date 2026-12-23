@@ -16,7 +16,13 @@ function setup(dir, log = () => {}) {
     const tmp = `${target}.tmp`;
     const fd = fs.openSync(tmp, 'w');
     try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } // on the disk before it replaces the good file
-    fs.renameSync(tmp, target);
+    // An antivirus or a cloud folder can hold the old file for a moment: wait a little and try again.
+    for (let n = 0; ; n++) {
+      try { fs.renameSync(tmp, target); return; } catch (e) {
+        if (n >= 5 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+        const until = Date.now() + 40 * (n + 1); while (Date.now() < until); // at most 0.6 seconds in all
+      }
+    }
   }
   const copyName = () => `FocusRevise-backup-${day()}.json`;
   const copies = folder => { try { return fs.readdirSync(folder).filter(f => /^FocusRevise-backup-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse(); } catch { return []; } };

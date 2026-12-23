@@ -159,6 +159,7 @@ public class PhonePlugin extends Plugin {
     // ---------- Document scanner (finds the page edges, straightens and cleans; Google Play services does the work) ----------
     @PluginMethod
     public void scan(PluginCall call) {
+        if (scanCall != null) scanCall.reject("The scanner was opened again");
         scanCall = call;
         GmsDocumentScannerOptions o = new GmsDocumentScannerOptions.Builder().setGalleryImportAllowed(true)
             .setPageLimit(call.getInt("max", 6)).setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)

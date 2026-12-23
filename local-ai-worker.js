@@ -54,7 +54,7 @@ const ops = {
   async speak({ text, voice }) {
     const tts = await load('voice');
     const out = await tts.generate(String(text).slice(0, 600), { voice: voice || 'bf_emma' });
-    return { samples: Buffer.from(out.audio.buffer), rate: out.sampling_rate };
+    return { samples: Buffer.from(out.audio.buffer, out.audio.byteOffset, out.audio.byteLength), rate: out.sampling_rate };
   },
   async transcribe({ samples }) {
     const asr = await load('stt');
@@ -74,7 +74,7 @@ const ops = {
     const streamer = new (lib().TextStreamer)(gen.tokenizer, { skip_prompt: true, callback_function: tok => process.parentPort.postMessage({ token: tok }) });
     const out = await gen(msgs, { max_new_tokens: Math.min(opts.max || 700, 1200), do_sample: false, repetition_penalty: 1.1, streamer });
     const reply = String(out[0].generated_text.at(-1).content || '').trim();
-    return opts.json ? require('./ai').extractJson(reply) : reply;
+    return opts.json ? require('./renderer/logic').extractJson(reply) : reply;
   },
   // Printed (and neat handwritten) text from a photo, on this PC.
   async ocr({ image }) {

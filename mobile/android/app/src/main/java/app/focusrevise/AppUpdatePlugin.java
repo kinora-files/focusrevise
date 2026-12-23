@@ -16,11 +16,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 // Phone updates: downloads the new APK from the FocusRevise GitHub release and opens Android's install screen.
 // Android only installs it if it is signed with the same key as this app, so nobody else's APK can replace it.
 @CapacitorPlugin(name = "AppUpdate")
 public class AppUpdatePlugin extends Plugin {
+    private final AtomicBoolean busy = new AtomicBoolean(false);
+
     private static final String FROM = "https://github.com/kinora-files/focusrevise/releases/download/";
 
     @PluginMethod
@@ -35,11 +38,14 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("ALLOW");
             return;
         }
+        if (!busy.compareAndSet(false, true)) { call.reject("The update is already downloading"); return; } // two at once would write into the same file
         new Thread(() -> {
             try {
                 File apk = new File(getContext().getCacheDir(), "update.apk");
                 HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
                 c.setInstanceFollowRedirects(true);
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(30000); // a dropped Wi-Fi must not leave it waiting for ever
                 if (c.getResponseCode() != 200) { call.reject("Download failed (" + c.getResponseCode() + ")"); return; }
                 long total = c.getContentLengthLong(), got = 0;
                 int last = -1;
@@ -52,6 +58,7 @@ public class AppUpdatePlugin extends Plugin {
                         if (p != last) { last = p; JSObject o = new JSObject(); o.put("percent", p); notifyListeners("progress", o); }
                     }
                 }
+                if (total > 0 && got != total) { call.reject("Download failed: it stopped half way. Please try again."); return; }
                 Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
                 Intent open = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -59,6 +66,8 @@ public class AppUpdatePlugin extends Plugin {
                 call.resolve();
             } catch (Exception e) {
                 call.reject("Download failed: " + e.getMessage());
+            } finally {
+                busy.set(false);
             }
         }).start();
     }

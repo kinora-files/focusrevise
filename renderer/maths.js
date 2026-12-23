@@ -236,14 +236,15 @@
       S.settings.level = 'gcse'; save(); go('marker');
     },
     'prac-q': async el => {
-      const p = P();
+      const p = P(), many = x => (Array.isArray(x) ? x : x ? [x] : []).map(String);
       try {
         const d = await askAI([{ role: 'system', content: 'You write GCSE science exam questions. Reply as JSON: {"question": string, "marks": number, "mark_scheme": [string]}' },
           { role: 'user', content: `Write one 4-6 mark exam question about the GCSE ${p[0]} required practical "${p[1]}" (aim: ${p[2]}). Ask about method, variables, errors or improving it.` }], { btn: el, light: true });
-        sci.pracQ = `<div class="card"><p><b>${esc(String(d.question || ''))}</b> [${Number(d.marks) || '?'} marks]</p><details><summary>Show mark scheme</summary><ul>${(d.mark_scheme || []).map(s => `<li>${esc(String(s))}</li>`).join('')}</ul></details>
+        if (P() !== p) return; // another practical was opened meanwhile
+        sci.pracQ = `<div class="card"><p><b>${esc(String(d.question || ''))}</b> [${Number(d.marks) || '?'} marks]</p><details><summary>Show mark scheme</summary><ul>${many(d.mark_scheme).map(s => `<li>${esc(s)}</li>`).join('')}</ul></details>
           <button class="btn ghost small" data-act="prac-mark">Write and mark your answer</button></div>`;
-        sci.pracD = { subject: p[0], topic: p[1], question: String(d.question || ''), marks: Number(d.marks) || 6, scheme: (d.mark_scheme || []).map(String).join('\n') };
-        $('#prac-q').innerHTML = sci.pracQ;
+        sci.pracD = { subject: p[0], topic: p[1], question: String(d.question || ''), marks: Number(d.marks) || 6, scheme: many(d.mark_scheme).join('\n') };
+        const out = $('#prac-q'); if (out) out.innerHTML = sci.pracQ;
       } catch (e) { toast(e.message); }
     },
   });

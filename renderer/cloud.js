@@ -103,6 +103,7 @@
     try { if (stamp()) writeSave(); text = slim(); h = hash(text); } catch (e) { failed(e); return false; }
     if (!force && h === lastSent) { dirty = false; return true; }
     C.busy = 'Backing up…'; C.err = ''; paint();
+    dirty = false; // a change made while this is uploading marks it again
     try {
       const list = await files(), { kid, key } = await keyFor(list), bytes = await pack(text, key);
       const meta = { name: `dev-${dev}.frb`, appProperties: { dev, name: devName, at: String(Date.now()), kid, raw: String(text.length) } };
@@ -119,9 +120,9 @@
       await call('POST', `${DRIVE}/${id}/copy?fields=id`, JSON.stringify({ name: snap, parents: ['appDataFolder'], appProperties: meta.appProperties }), { 'Content-Type': 'application/json' });
       if (today) await call('DELETE', `${DRIVE}/${today.id}`); // only once the new copy is safely there
       for (const f of snaps.filter(f => f.name !== snap).sort((a, b) => b.name.localeCompare(a.name)).slice(29)) await call('DELETE', `${DRIVE}/${f.id}`);
-      lastSent = h; dirty = false; C.last = Date.now(); C.list = null; localStorage.setItem('fr-cloud-last', String(C.last)); C.off = false;
+      lastSent = h; C.last = Date.now(); C.list = null; localStorage.setItem('fr-cloud-last', String(C.last)); C.off = false;
       return true;
-    } catch (e) { failed(e); return false; } finally { C.busy = ''; paint(); }
+    } catch (e) { dirty = true; failed(e); return false; } finally { C.busy = ''; paint(); }
   }
   async function loadList() {
     C.busy = 'Looking for backups…'; paint();
@@ -146,7 +147,7 @@
       if (f.snap) Logic.freshen(parsed);
       Object.keys(S).forEach(k => delete S[k]); Object.assign(S, fromSaved(parsed));
       if (save() === false) throw new Error('This device ran out of space for the backup.');
-      await flushSave(); lastSent = ''; localStorage.removeItem(SEEN);
+      await flushSave(); lastSent = ''; localStorage.removeItem(SEEN); lastSeen = null;
       toast('Restored. Reloading…'); setTimeout(() => location.reload(), 600);
     } catch (e) { C.err = offline(e) ? 'No internet connection. Nothing was changed.' : plain(e); C.busy = ''; paint(); }
   }
@@ -169,7 +170,7 @@
   // Marks what changed since last time (and what was deleted). first = never stamped: old items count as old (u 1).
   // Returns true if it changed anything (the caller saves, so the change times survive a restart).
   function stamp() {
-    const seen = readLS(SEEN), first = !Object.keys(seen).length, now = Date.now(), next = {};
+    const seen = lastSeen || readLS(SEEN), first = !Object.keys(seen).length, now = Date.now(), next = {};
     let changed = false;
     S.gone ||= {};
     for (const [o, deck, k] of items(S)) {
@@ -187,8 +188,9 @@
     keepSeen(next);
     return changed;
   }
-  // This device's storage is full: what was seen is not kept, so next time a little more counts as changed. The sync goes on.
-  const keepSeen = next => { try { localStorage.setItem(SEEN, JSON.stringify(next)); } catch { localStorage.removeItem(SEEN); } };
+  // This device's storage is full: what was seen is kept in memory until the app closes, so new changes still win. The sync goes on.
+  let lastSeen = null;
+  const keepSeen = next => { try { localStorage.setItem(SEEN, JSON.stringify(next)); lastSeen = null; } catch { localStorage.removeItem(SEEN); lastSeen = next; } };
   function remember() { const next = {}; for (const [o, deck, k] of items(S)) next[o.id] = `${k}|${itemHash(o, deck)}`; keepSeen(next); }
   // Newest of each id; ids deleted after their last change are left out.
   function mergeList(mine = [], theirs = [], gone) {

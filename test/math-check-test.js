@@ -22,6 +22,7 @@ setTimeout(() => { console.error('maths checker took too long'); process.exit(1)
   await t('a letter before a bracket multiplies', async () => { assert(await same('p(p+1)', 'p^2+p')); assert(await same('\\theta(2+1)', '3θ')); });
   await t('results can be read back', async () => { const d = await run('work', { op: 'integrate', expr: '1/x' }); assert.strictEqual(d, 'ln(x)'); assert((await run('check', { a: d, b: 'ln(x)' })).equal); });
   await t('+ C counts as + c', async () => { const r = await run('antideriv', { a: L3.toSympy('x^2 + C'), b: '2*x' }); assert(r.equal && r.hasC); });
+  await t('decimals are exact', async () => { assert(await same('0.1 + 0.2', '0.3')); assert(await same('0.1x + 0.2x', '0.3x')); assert(await same('1.5x = 3', 'x = 2')); assert(!await same('0.33', '1/3')); });
   await t('text cannot run as code', async () => { for (const s of ['__import__("js")', '().__class__', 'x.subs(x,1)', 'exec("1")', 'lambda: 1', 'x if x else 1; y']) await assert.rejects(run('check', { a: s, b: '1' }), s); });
   assert.deepStrictEqual(bad, []);
   console.log('maths checker test passed'); process.exit(0);

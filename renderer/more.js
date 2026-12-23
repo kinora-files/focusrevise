@@ -235,6 +235,12 @@
       '⏱️ Fairer timing: IGCSE tests use the right time, extra time also counts for single questions, and a 5-minute focus block counts as 5 minutes.',
       '🛠️ About 90 fixes. For example: a test asks before it stops, a photo no longer replaces your typed answer without asking, and a deleted past paper takes its score with it.',
     ],
+    '1.36.0': [
+      '✅ Cancel now really cancels: a stopped AI job no longer starts a mock exam or scores a brain dump.',
+      '🛡️ Safer work: the web version opens your newest backup if its main save is lost, and an old past paper goes to Recently deleted.',
+      '🃏 Better Anki files: commas, maths signs and cards with an empty box are kept when you import.',
+      '🛠️ About 70 fixes. For example: an answer from your phone counts once, decimals in the maths checker are exact, and missed tasks move on a new day even if the app stayed open.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

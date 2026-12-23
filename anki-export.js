@@ -48,7 +48,7 @@ function buildApkg(decks) {
   const db = new DatabaseSync(tmp);
   try {
     db.exec(SCHEMA);
-    const now = Date.now(), sec = Math.floor(now / 1000), mid = now;
+    const now = Date.now(), sec = Math.floor(now / 1000), mid = 1719000000001; // always the same card type: with a new one each time, Anki skips the cards it already has instead of updating them
     const model = { id: mid, name: 'FocusRevise Basic', type: 0, mod: sec, usn: -1, sortf: 0, did: 1, tags: [], vers: [], req: [[0, 'all', [0]]],
       tmpls: [{ name: 'Card 1', ord: 0, qfmt: '{{Front}}', afmt: '{{FrontSide}}<hr id=answer>{{Back}}', did: null, bqfmt: '', bafmt: '' }],
       flds: ['Front', 'Back'].map((name, ord) => ({ name, ord, sticky: false, rtl: false, font: 'Arial', size: 20, media: [] })),
@@ -72,7 +72,8 @@ function buildApkg(decks) {
         const [f, b] = isCloze(c.front) ? clozeSides(c.front, c.back) : [c.front, c.back];
         let back = esc(ankiMaths(b));
         const m = /^data:image\/(png|jpe?g|gif|webp);base64,(.+)$/.exec(c.img || '');
-        if (m) { const f = `focusrevise-${n}.${m[1].replace('jpeg', 'jpg')}`; media[files.length] = f; files.push([String(files.length), Buffer.from(m[2], 'base64')]); back += `<br><img src="${f}">`; }
+        // Named after the picture itself: "focusrevise-0.jpg" from another export would be a different picture.
+        if (m) { const pic = Buffer.from(m[2], 'base64'), f = `focusrevise-${crypto.createHash('sha1').update(pic).digest('hex').slice(0, 12)}.${m[1].replace('jpeg', 'jpg')}`; if (!Object.values(media).includes(f)) { media[files.length] = f; files.push([String(files.length), pic]); } back += `<br><img src="${f}">`; }
         const front = esc(ankiMaths(f)), nid = ++id, cid = ++id;
         const csum = parseInt(crypto.createHash('sha1').update(String(c.front ?? '')).digest('hex').slice(0, 8), 16);
         // The same card always has the same id, so exporting again updates it in Anki instead of adding a second one.

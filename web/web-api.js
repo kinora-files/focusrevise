@@ -40,7 +40,7 @@
     try {
       const r = await AI.chatWithBackups(tries, messages, { ...opts, ...more }, (...a) => note('ai:', ...a));
       if (r.ok && !own && !opts.alt) usage(kind);
-      if (!r.ok && !own && [401, 403].includes(r.status)) r.error = 'The free AI is not working right now. Try again later, or check for an app update. Everything that does not need the AI still works.';
+      if (!r.ok && !own && !r.limit && [401, 403].includes(r.status)) r.error = 'The free AI is not working right now. Try again later, or check for an app update. Everything that does not need the AI still works.';
       return r;
     } finally { running.delete(opts.id); }
   }
@@ -52,7 +52,7 @@
 
   // ---------- Saved work: the browser's database (IndexedDB), which has room for far more than localStorage's 5 MB ----------
   // Same shape as the Windows app's api.store. boot.js waits for FR_READY before starting the app, so load() can answer at once.
-  const OLD = 'focusrevise-v1', ASIDE = 'fr-no-db', good = t => { try { return !!JSON.parse(t); } catch { return false; } };
+  const OLD = 'focusrevise-v1', ASIDE = 'fr-no-db', good = t => { try { const o = JSON.parse(t); return !!o && typeof o === 'object' && !Array.isArray(o); } catch { return false; } };
   const day = () => new Date().toLocaleDateString('en-CA');
   function addNew(text, aside) {
     const all = JSON.parse(text), key = x => x?.id || JSON.stringify(x);
@@ -68,8 +68,8 @@
     const run = (mode, f) => new Promise((ok, no) => { const t = db.transaction('kv', mode), q = f(t.objectStore('kv')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); });
     const copies = async () => (await run('readonly', k => k.getAllKeys())).filter(k => /^copy-/.test(k)).sort().reverse();
     let text = await run('readonly', k => k.get('data')), copied = (await copies())[0] === `copy-${day()}`;
-    if (text && !good(text)) { // damaged: use the newest daily copy that opens
-      note('store: damaged data'); await run('readwrite', k => k.put(text, 'damaged')); text = null;
+    if (!good(text)) { // damaged or gone: use the newest daily copy that opens
+      if (text) { note('store: damaged data'); await run('readwrite', k => k.put(text, 'damaged')); text = null; }
       for (const c of await copies()) { const t = await run('readonly', k => k.get(c)); if (good(t)) { text = t; break; } }
     }
     // Work done while the database would not open (see FR_READY below): put what is new in it back with the rest.
@@ -97,7 +97,7 @@
   window.api = {
     web: true, addNew,
     providers: async () => Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!keysOf(id).length || !!builtin().relay, ownKey: !!stored()[id] }])),
-    setKey: async (provider, key) => { const k = stored(); if (key) k[provider] = key; else delete k[provider]; localStorage.setItem(KEYS, JSON.stringify(k)); return true; },
+    setKey: async (provider, key) => { const k = stored(); if (key) k[provider] = key; else delete k[provider]; try { localStorage.setItem(KEYS, JSON.stringify(k)); return true; } catch { return false; } },
     chat,
     chatCancel: id => running.get(id)?.abort(),
     onChat: fn => { tellChat = fn; },
@@ -144,7 +144,7 @@
         const u = new URL(url); if (u.protocol !== 'https:' || !NET_OK.includes(u.hostname)) return { ok: false, error: 'Not allowed' };
         if (['en.wikipedia.org', 'commons.wikimedia.org'].includes(u.hostname)) u.searchParams.set('origin', '*');
         const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) return { ok: false, status: r.status, error: r.status === 404 ? 'Not found' : `Error ${r.status}` };
-        if (as === 'image') { const b = await r.blob(); return { ok: true, data: await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }) }; }
+        if (as === 'image') { const b = await r.blob(); if (!/^image\/(png|jpe?g|gif|webp)/.test(b.type) || b.size > 8e6) return { ok: false, error: 'That picture could not be used.' }; return { ok: true, data: await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }) }; }
         return { ok: true, data: await r.text() };
       } catch { return { ok: false, error: 'No internet connection.' }; }
     },
@@ -171,6 +171,7 @@
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.js', document.baseURI).href;
     const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise, pages = [];
     for (let i = 1; i <= Math.min(doc.numPages, 400); i++) pages.push((await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' '));
+    doc.loadingTask.destroy();
     return pages;
   }
 

@@ -45,6 +45,7 @@ public class GoogleDrivePlugin extends Plugin {
             .addOnSuccessListener(r -> {
                 if (!r.hasResolution()) { send(call, r); return; }
                 if (!interactive) { call.reject("Not signed in"); return; }
+                if (waiting != null) waiting.reject("Sign-in was started again");
                 waiting = call;
                 launcher.launch(new IntentSenderRequest.Builder(r.getPendingIntent().getIntentSender()).build());
             })

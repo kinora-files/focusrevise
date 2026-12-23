@@ -12,7 +12,7 @@ const SCOPES = 'https://www.googleapis.com/auth/drive.appdata email';
 const b64url = buf => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
-  let access = null; // { token, until }
+  let access = null, turn = 0; // { token, until }; turn: goes up at each sign-in and sign-out
   const read = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
   const write = o => fs.writeFileSync(file, JSON.stringify(o));
   const refreshToken = () => { const s = read().rt; try { return s ? safeStorage.decryptString(Buffer.from(s, 'base64')) : ''; } catch { return ''; } };
@@ -51,9 +51,11 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
         try {
           const j = await tokenCall({ code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: `http://127.0.0.1:${server.address().port}` });
           if (!j.refresh_token) throw new Error('Google did not allow staying signed in. Try again.');
+          // The student can untick the Drive box on Google's page: every backup would then fail.
+          if (j.scope && !j.scope.includes('drive.appdata')) { access = null; throw new Error('FocusRevise needs the Google Drive box ticked to keep your backup. Sign in again and leave it ticked.'); }
           let email = '';
           try { email = JSON.parse(Buffer.from(j.id_token.split('.')[1], 'base64').toString()).email || ''; } catch { /* no email */ }
-          write({ rt: safeStorage.encryptString(j.refresh_token).toString('base64'), email });
+          write({ rt: safeStorage.encryptString(j.refresh_token).toString('base64'), email }); turn++;
           page('✅ Signed in to FocusRevise.');
           end({ ok: true, email });
         } catch (e) { log('google sign-in:', e.message); page('Sign-in failed. Try again from the app.'); end({ ok: false, error: e.message }); }
@@ -75,10 +77,11 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
     return (refreshing ||= refresh().finally(() => { refreshing = null; }));
   }
   async function refresh() {
-    const rt = refreshToken();
+    const rt = refreshToken(), mine = turn;
     if (!rt) throw new Error('Not signed in.');
     try { await tokenCall({ refresh_token: rt, grant_type: 'refresh_token' }); }
-    catch (e) { if (e.code === 'invalid_grant') { write({}); access = null; throw new Error('Signed out by Google: sign in again.'); } throw e; }
+    catch (e) { if (e.code === 'invalid_grant' && mine === turn) { write({}); access = null; throw new Error('Signed out by Google: sign in again.'); } throw e; }
+    if (mine !== turn) { access = null; throw new Error('Not signed in.'); } // signed out (or in as someone else) while Google was answering
     return access.token;
   }
 
@@ -93,7 +96,7 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
 
   async function signOut() {
     const rt = refreshToken();
-    write({}); access = null;
+    write({}); access = null; turn++;
     if (rt) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: rt }) }); } catch { /* offline: the grant stays until removed in the Google account */ } }
     return true;
   }

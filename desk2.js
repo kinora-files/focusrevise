@@ -142,6 +142,8 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
     });
     await new Promise((ok, bad) => { lan.server.once('error', bad); lan.server.listen(0, ip, ok); }).catch(e => { log('lan:', e.message); stop(); });
     if (!lan.server) return { ok: false, error: 'Could not start sharing.' };
+    // Everything the student has must not stay on offer all day because the page was forgotten.
+    if (lan.kind === 'copy') setTimeout(() => { if (lan.server === me) { send('lan:peer', { late: true }); stop(); } }, 15 * 60000).unref();
     return { ok: true, address: `${ip}:${lan.server.address().port}`, code: lan.code };
   });
   ipcMain.on('lan:update', (_e, payload) => { if (lan.kind === 'together') lan.payload = payload; });
@@ -154,7 +156,7 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
     if (!['/data', '/room'].includes(pathname)) return { ok: false, error: 'Not allowed.' };
     try {
       const r = await fetch(`http://${m[1]}:${m[2]}${pathname}?c=${encodeURIComponent(String(body?.code || ''))}`, {
-        method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(8000) });
+        method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(pathname === '/data' ? 90000 : 8000) }); // years of work with pictures take a while on slow Wi-Fi
       if (r.status === 403) return { ok: false, error: 'Wrong code. Check the 6 digits on the other PC.' };
       if (!r.ok) return { ok: false, error: 'The other PC did not answer. Check both are on the same Wi-Fi.' };
       return { ok: true, data: await r.json() };
