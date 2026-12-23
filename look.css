@@ -209,7 +209,7 @@ kbd { background: var(--quiet); border: 1px solid var(--line); font-weight: 500;
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile-card { font: inherit; letter-spacing: inherit; color: inherit; text-align: left; display: flex; align-items: center; gap: 14px; padding: 16px 18px; min-height: 92px; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow); transition: border-color .15s, box-shadow .2s, transform .2s var(--ease); }
 .tile-card:hover { border-color: color-mix(in srgb, var(--line) 50%, var(--muted)); box-shadow: var(--lift); transform: translateY(-1px); }
-.tile-card b { display: block; line-height: 1.35; } .tile-card .muted { font-size: .82em; }
+.tile-card b { display: block; line-height: 1.35; overflow-wrap: anywhere; } .tile-card .muted { font-size: .82em; }
 .tile-n { font-size: 1.85em; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; min-width: 1.1em; text-align: center; }
 .dots { display: flex; gap: 5px; margin-top: 8px; }
 .dots > span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; letter-spacing: 0; color: var(--muted); background: color-mix(in srgb, var(--panel) 91%, var(--text)); }
@@ -230,7 +230,7 @@ kbd { background: var(--quiet); border: 1px solid var(--line); font-weight: 500;
 .ring svg { width: 100%; height: 100%; }
 .ring .time { font-size: 3.7em; font-weight: 300; letter-spacing: -.02em; line-height: 1.1; }
 .ring .phase { font-size: .25em; letter-spacing: 0; margin-top: 6px; }
-.goal-dots { display: flex; gap: 8px; margin-top: -8px; }
+.goal-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: -8px; }
 .goal-dots > span { width: 26px; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--panel) 86%, var(--text)); }
 .goal-dots > .on { background: var(--good); }
 .timer-opts { width: 100%; max-width: 620px; border-top: 1px solid var(--soft-line); border-radius: 0; }
@@ -403,3 +403,7 @@ body:not(.reduce-motion) .skeleton::after { animation: wait 1.6s ease-in-out inf
   .set-bar { top: 0; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } main { scroll-behavior: auto; } }
+
+/* Biggest text: long labels and lists of choices stay inside the page. */
+select, label { max-width: 100%; } h1 .tag { white-space: normal; }
+.ready-row { padding: 4px 0; }

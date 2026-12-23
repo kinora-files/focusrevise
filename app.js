@@ -38,7 +38,14 @@ function load() {
 }
 // A function declaration (hoisted), not a const: load() runs above, at startup. As a const it threw there (not yet
 // defined), load() fell back to the defaults and the next save wrote over the student's data (v1.5.0-v1.9.0).
-function fromSaved(s) { return { ...structuredClone(DEFAULTS), ...s, settings: { ...DEFAULTS.settings, ...s.settings } }; }
+// A damaged part of the file (an empty entry, a deck or note with no contents) must not stop every page from opening.
+function fromSaved(s) {
+  const o = { ...structuredClone(DEFAULTS), ...s, settings: { ...DEFAULTS.settings, ...s.settings } }, whole = v => (Array.isArray(v) ? v.filter(x => x !== null && x !== undefined) : []);
+  for (const k of Object.keys(DEFAULTS)) { if (Array.isArray(DEFAULTS[k])) o[k] = whole(o[k]); else if (o[k] === null || typeof o[k] !== typeof DEFAULTS[k]) o[k] = structuredClone(DEFAULTS[k]); }
+  o.decks.forEach(d => { d.cards = whole(d.cards); });
+  if (o.notes) o.notes = whole(o.notes).map(n => (n.typed ? n : { ...n, pages: whole(n.pages), chunks: whole(n.chunks) }));
+  return o;
+}
 // Saves are grouped (one write per 0.4 s) and written at once when the app closes.
 function save() {
   if (!window.api?.store) {
@@ -82,11 +89,11 @@ const graphBox = g => { const s = g && window.Graph ? Graph.svg(g) : ''; return 
 const figureBox = q => { const s = graphBox(q.graph) || Graph.shape(`${q.case_study || q.data || ''}\n${q.question}`); return s.startsWith('<svg') ? `<div class="graph-box">${s}</div>` : s; };
 // "x^2" or "10^-34" written without LaTeX: show the power raised.
 function plainPowers(t) {
-  const out = [], re = /\^(?:\{([^{}]{1,12})\}|(-?[\d.]+)|(-?[a-zA-Z]))/g;
+  const out = [], re = /\^(?:\{([^{}]{1,12})\}|\(([^()]{1,12})\)|(-?[\d.]+)|(-?[a-zA-Z]))/g;
   let last = 0, m;
   while ((m = re.exec(t))) {
     out.push(t.slice(last, m.index));
-    const sup = document.createElement('sup'); sup.textContent = m[1] ?? m[2] ?? m[3]; out.push(sup);
+    const sup = document.createElement('sup'); sup.append(...plainPowers(m[1] ?? m[2] ?? m[3] ?? m[4])); out.push(sup);
     last = re.lastIndex;
   }
   out.push(t.slice(last));
@@ -1102,6 +1109,8 @@ function videoLinks(c) {
     <button class="btn ghost small" data-act="ext" data-url="https://www.bbc.co.uk/bitesize/search?q=${encodeURIComponent(c.topic)}">BBC Bitesize lessons ↗</button></div></div>`;
 }
 
+// Keeps what was added to an explanation. Not while a button in it is still busy: it would come back stuck.
+function keepExplain() { const o = $('#explain-out'); if (o && !o.querySelector('.spinner')) explainUI.html = o.innerHTML; }
 function renderExplain(r) {
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(r.title)}</h2>${speakBtn}</div>
       <p style="font-size:1.1em;margin-top:10px"><b>Big idea:</b> ${esc(r.big_idea)}</p>${graphBox(r.diagram)}
@@ -1750,7 +1759,7 @@ const actions = {
       const r = await askAI(Logic.PROMPTS.breakdown(`${step.heading}: ${step.text}`, c.topic, c.subject, c.level), { btn: el, cache: true, light: true });
       const more = el.parentElement.querySelector('.more');
       more.innerHTML = `<div class="card" style="margin-top:10px">${list(r.mini_steps)}<p><b>Example:</b> ${esc(r.example)}</p>${speakBtn}</div>`;
-      explainUI.html = $('#explain-out').innerHTML;
+      keepExplain();
     } catch (e) { toast(e.message); }
   },
   'terms-to-cards': () => {
@@ -2354,7 +2363,11 @@ view.addEventListener('submit', async e => {
       const cloze = d.kind === 'cloze';
       const r = await askAI(Logic.PROMPTS.flashcards(d.topic, deck.subject, state.settings.level, d.count, cloze), { btn, light: true });
       const cards = newCards(r, cloze); putCards(deck.id, cards); toast(`Added ${cards.length} cards`);
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      const n = err.cancelled ? 0 : window.readyCards(deck.subject, state.settings.level, d.topic, deck);
+      if (n) { save(); render(); }
+      toast(n ? `The AI is not available, so the app added its own ${n} cards on this topic.` : err.message);
+    }
   } else if (f.id === 'explain-form') {
     const d = readForm(f);
     explainUI.topic = d.topic; explainUI.ctx = d;
@@ -2364,7 +2377,7 @@ view.addEventListener('submit', async e => {
       // The standard Economics diagrams are built in: the AI's own often puts a point beside the crossing.
       if (d.subject === 'Economics') explainUI.data.diagram = SubjectBook.diagram(d.topic) || (Graph.pointsFit(explainUI.data.diagram) ? explainUI.data.diagram : null);
       explainUI.html = renderExplain(explainUI.data);
-    } catch (err) { explainUI.html = aiError(err); }
+    } catch (err) { explainUI.html = aiError(err) + (err.cancelled ? '' : window.offlineLesson(d)); }
     if (current === 'explain') $('#explain-out').innerHTML = explainUI.html;
   } else if (f.id === 'teach-form') {
     const ctx = readForm($('#explain-form'));

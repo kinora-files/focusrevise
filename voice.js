@@ -562,7 +562,7 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
     <button class="btn ghost small" data-act="lesson">🎧 Listen as a short lesson</button>
     <label class="small-label">Reading level <select data-act-change="reword" style="width:auto"><option value="">Change…</option><option value="simpler">Simpler (age 11)</option><option value="much simpler">Much simpler (age 9)</option><option value="more detailed, A* standard">More detailed (top grades)</option></select></label>`];
   const exText = () => { const r = explainUI.data; return r ? [r.title, r.big_idea, ...(r.steps || []).map(s => `${s.heading}: ${s.text}`)].join('\n') : ''; };
-  const out = () => view.querySelector('.plus-out');
+  const out = () => view.querySelector('.plus-out') || document.createElement('div'); // the student may have left the page
   actions.ground = async el => {
     const c = ctx(), key = `ground:${c.subject}:${explainUI.topic}`;
     let r = S.aiCache[key]?.data;
@@ -573,10 +573,12 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
         const W = 'https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=query';
         const found = await window.api.netGet(`${W}&list=search&srlimit=2&srsearch=${encodeURIComponent(`${explainUI.topic} ${c.subject}`)}`);
         if (!found.ok) throw new Error(navigator.onLine ? 'Could not reach Wikipedia.' : "You're offline.");
-        const titles = JSON.parse(found.data).query.search.map(x => x.title);
+        const read = r => { try { return JSON.parse(r.data).query || {}; } catch { return {}; } };
+        const titles = (read(found).search || []).map(x => x.title);
         if (!titles.length) throw new Error('No matching Wikipedia article found.');
         const pages = await window.api.netGet(`${W}&prop=extracts&explaintext=1&exsectionformat=plain&titles=${encodeURIComponent(titles.join('|'))}`);
-        const src = JSON.parse(pages.data).query.pages.map(p => ({ title: p.title, text: String(p.extract || '').slice(0, 7000) })).filter(p => p.text);
+        const src = (read(pages).pages || []).map(p => ({ title: p.title, text: String(p.extract || '').slice(0, 7000) })).filter(p => p.text);
+        if (!src.length) throw new Error('Could not read the Wikipedia article. Try again later.');
         const text = await askAI([{ role: 'system', content: `You check revision notes against a source. ${STYLE}` },
           { role: 'user', content: `Check this ${lvl(c.level)} ${c.subject} (${c.board}) explanation of "${explainUI.topic}" against the Wikipedia text below. Reply in plain text: first "Looks right ✔" or "Needs fixing ⚠", then up to 5 short bullet points: anything wrong, missing, or more detailed than the exam needs. Only use the source; if it doesn't cover something, say "not in the source".\n\nExplanation:\n${exText()}\n\nSource:\n${src.map(p => `## ${p.title}\n${p.text}`).join('\n\n')}` }], { json: false });
         r = { text: String(text).replace(/\\\(|\\\)/g, ''), sources: src.map(p => ({ title: `Wikipedia: ${p.title}`, uri: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, '_'))}` })) };

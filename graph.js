@@ -102,6 +102,12 @@
   }
 
   let uid = 0;
+  // A long title goes on two lines, split at the space nearest the middle: on one line its ends were cut off.
+  function titleLines(t) {
+    if (!t) return [];
+    const mid = t.length / 2, at = [...t.matchAll(/ /g)].map(m => m.index).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+    return t.length > 48 && at ? [t.slice(0, at), t.slice(at + 1)] : [t];
+  }
   function svg(spec) {
     const g = clean(spec);
     if (!g) return '';
@@ -166,7 +172,7 @@
     return `<svg class="graph" viewBox="0 0 ${W} ${H}" role="img" aria-label="Graph: ${esc(desc)}" xmlns="http://www.w3.org/2000/svg">
 <defs><marker id="${id}a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
 <clipPath id="${id}p"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/></clipPath></defs>
-${g.title ? `<text x="${W / 2}" y="20" text-anchor="middle" font-size="14" font-weight="bold">${esc(g.title)}</text>` : ''}
+${titleLines(g.title).map((t, i, all) => `<text x="${W / 2}" y="${all.length > 1 ? 15 + i * 18 : 20}" text-anchor="middle" font-size="14" font-weight="bold">${esc(t)}</text>`).join('')}
 ${out.join('\n')}</svg>`;
   }
 

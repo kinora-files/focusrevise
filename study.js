@@ -309,7 +309,7 @@
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => /[a-z]{2}/i.test(n.data) && !n.parentElement.closest(SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
     const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
     for (const n of nodes) {
-      const wrap = document.createElement('span'); wrap.className = 'rs';
+      const wrap = document.createElement('span'); wrap.className = /\S{28,}/.test(n.data) ? 'rs long-word' : 'rs'; // one word in many parts must still break
       n.data.split(/(\s+|[^\sA-Za-z']+)/).forEach(w => {
         if (!/^[A-Za-z']{2,}$/.test(w)) { wrap.append(w); return; }
         if (mode === 'bold') { const [a, b] = Logic2.boldStart(w); const s = document.createElement('b'); s.textContent = a; wrap.append(s, b); }
