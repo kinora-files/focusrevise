@@ -552,7 +552,7 @@ const views = {
         <button class="btn ghost small" data-act="weak-go" data-to="explain" data-subject="${esc(r.subject)}" data-topic="${esc(r.topic)}">💡 Explain</button></div>`);
     const all = [...pages, ...tasks, ...topics, ...cards, ...papers];
     return `<h1>Search: "${esc(searchUI.q)}"</h1>
-      ${all.length ? `<div class="card">${all.slice(0, 60).join('')}</div>` : '<p class="muted">Nothing found.</p>'}
+      ${all.length ? `<div class="card">${all.slice(0, 60).join('')}${all.length > 60 ? `<p class="muted">And ${all.length - 60} more: type another word to narrow it down.</p>` : ''}</div>` : '<p class="muted">Nothing found.</p>'}
       <div class="row"><button class="btn ghost" data-act="search-explain">💡 Explain "${esc(searchUI.q)}" instead</button></div>`;
   },
 
@@ -766,7 +766,8 @@ const views = {
     const f = libUI.filter, b = bankUI, s = state.settings;
     const subject = b.subject || s.subject, level = b.level || s.level;
     const all = allBank();
-    b.list = Logic.bankMatch(all, { subject, level, topic: b.q, maxMarks: b.maxMarks }).sort((x, y) => String(x.topic).localeCompare(y.topic) || x.marks - y.marks).slice(0, 50);
+    const found = Logic.bankMatch(all, { subject, level, topic: b.q, maxMarks: b.maxMarks });
+    b.list = found.sort((x, y) => String(x.topic).localeCompare(y.topic) || x.marks - y.marks).slice(0, 50);
     const counts = all.reduce((m, q) => ((m[`${q.subject}|${q.level}`] = (m[`${q.subject}|${q.level}`] || 0) + 1), m), {});
     const papers = state.papers.filter(p => !f || p.subject === f);
     return `<h1>Question bank</h1>
@@ -776,7 +777,7 @@ const views = {
         <label>Level <select data-act-change="bank-filter" name="level">${opts(LEVELS, level)}</select></label>
         <label>Marks <select data-act-change="bank-filter" name="maxMarks">${opts([[3, '1-3'], [6, 'Up to 6'], [9, 'Up to 9'], [40, 'Any']], b.maxMarks)}</select></label>
         <div class="grow"><label>Topic</label><input data-act-change="bank-filter" name="q" placeholder="e.g. bonding" value="${esc(b.q)}"></div></div>
-      ${renderQuestions(b.list, 'bank')}
+      ${renderQuestions(b.list, 'bank')}${found.length > 50 ? `<p class="muted">Showing 50 of ${found.length}. Type a topic to find the rest.</p>` : ''}
       <details class="card"><summary><b>➕ Add your own question</b> (e.g. from a past paper you downloaded: it stays private on this ${DEVICE})</summary>
         <form id="bank-add-form" class="stack" style="margin-top:10px">${ctxFields({ ...s, subject, level })}
           <div class="row"><div class="grow"><label>Topic</label><input name="topic" required></div>
@@ -817,8 +818,8 @@ const views = {
         <p>Used for marking photos, explanations, practice questions and making flashcards. All options below are free.</p>
         <p class="muted">AI used today: <b>${aiToday()}</b> ${aiToday() === 1 ? 'time' : 'times'}. ${p.needsKey ? (p.ownKey ? 'Using your own key.' : 'The AI is ready to use: no key needed. (Optional: add your own key below.)') : ''}</p>
         <div><label>Provider</label><select data-act-change="set-provider">${opts(Object.entries(P).map(([id, x]) => [id, x.name]), s.provider)}</select></div>
-        ${p.needsKey ? `<div><label>API key ${p.hasKey ? '<span class="tag">saved ✔</span>' : ''}</label>
-          <div class="row"><div class="grow"><input id="key" type="password" placeholder="${p.hasKey ? 'Saved. Paste a new key to replace it.' : 'Paste your free key'}"></div>
+        ${p.needsKey ? `<div><label>API key ${p.ownKey ? '<span class="tag">saved ✔</span>' : ''}</label>
+          <div class="row"><div class="grow"><input id="key" type="password" placeholder="${p.ownKey ? 'Saved. Paste a new key to replace it.' : 'Paste your free key'}"></div>
           <button class="btn" data-act="key-save">Save key</button>${p.ownKey ? '<button class="btn ghost" data-act="key-remove">Remove my key</button>' : ''}</div>
           <p class="muted">Get a free key: <button class="link" data-act="ext" data-url="${esc(p.keyUrl)}">${esc(p.keyUrl)}</button>.
           Your key is stored on this ${DEVICE} only${DEVICE === 'PC' ? ', encrypted' : ''}.</p></div>`
@@ -928,7 +929,7 @@ function focusWeek() {
   return `<div class="card"><h3 style="margin-top:0">Your last 7 days</h3><div class="chart">${days.map((d, i) => `<div class="col" title="${n[i]} blocks">
       <span class="num">${n[i]}</span><span class="fill" style="height:${(n[i] / top) * 100}%"></span>
       <span class="lbl">${esc(new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short' }))}</span></div>`).join('')}</div>
-    <p class="muted" style="margin:8px 0 0">${n.reduce((a, b) => a + b, 0)} blocks (${n.reduce((a, b) => a + b, 0) * Number(state.settings.work)} minutes, roughly) this week.</p></div>`;
+    <p class="muted" style="margin:8px 0 0">${n.reduce((a, b) => a + b, 0)} blocks (${focusMinutes(days)} minutes, roughly) this week.</p></div>`;
 }
 
 // "again in 3 days" labels on the grade buttons, like Anki.
@@ -1298,7 +1299,8 @@ function chooseImages(done, camera = false) {
   };
   inp.click();
 }
-function pickImages(key) { chooseImages(imgs => { markerUI[key].push(...imgs); render(); }); }
+const addImages = key => imgs => { markerUI[key].push(...imgs); if (current === 'marker') render(); }; // the student may be on another page by now
+function pickImages(key) { chooseImages(addImages(key)); }
 async function startCamera(key, facing = 'environment') { // 'environment' = back camera, 'user' = front
   stopCamera();
   const me = startCamera.n = (startCamera.n || 0) + 1;
@@ -1319,7 +1321,7 @@ async function startCamera(key, facing = 'environment') { // 'environment' = bac
   } catch {
     if (me !== startCamera.n) return;
     // Live camera blocked (permission said no): fall back to the phone's own camera app.
-    if (window.FR_MOBILE) { chooseImages(imgs => { markerUI[key].push(...imgs); render(); }, true); return; }
+    if (window.FR_MOBILE) { chooseImages(addImages(key), true); return; }
     toast('No camera found, or camera access was blocked.'); return;
   }
   markerUI.camKey = key;
@@ -1577,7 +1579,6 @@ const actions = {
   },
 
   // planner
-  'task-done': el => { const t = state.tasks.find(x => x.id === el.dataset.id); if (t) t.done = true; save(); toast('Nice one! ✔'); render(); },
   'task-toggle': el => { const t = state.tasks.find(x => x.id === el.dataset.id); if (t) tickTask(t, el.checked); save(); render(); },
   'task-del': el => { state.tasks = state.tasks.filter(x => x.id !== el.dataset.id); save(); render(); },
   'task-clear': el => { state.tasks = state.tasks.filter(t => !(t.done && t.subject === el.dataset.subject)); save(); render(); },
@@ -1649,7 +1650,8 @@ const actions = {
     const deck = deckOf(h.card.id);
     if (deck) deck.cards = deck.cards.map(c => (c.id === h.card.id ? h.card : c));
     h.daily.forEach(r => { r.done = r.done.filter(x => x !== h.card.id); });
-    if (state.activity[todayStr()] > 0) state.activity[todayStr()]--; // answering it again counts once, not twice
+    // Answering it again counts once, not twice. Nothing left: the day is not a revision day (it would keep the streak).
+    if (--state.activity[todayStr()] > 0); else delete state.activity[todayStr()];
     if (h.first) cardsUI.graded.delete(h.card.id);
     if (!h.hard) cardsUI.hardSeen?.delete(h.card.id);
     Object.assign(cardsUI, { queue: h.queue, flipped: true, peeked: true, typed: '', ai: null }); save(); render(); toast('Undone: answer that card again');
@@ -2325,7 +2327,7 @@ view.addEventListener('dragstart', e => {
   e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragging.id);
 });
 view.addEventListener('dragover', e => {
-  const t = dropTarget(e); if (!t) return;
+  const t = dragging && dropTarget(e); if (!t) return; // a file or some text is being dragged, not a deck
   e.preventDefault();
   document.querySelectorAll('.drop-over').forEach(x => x !== t && x.classList.remove('drop-over'));
   t.classList.add('drop-over');
@@ -2337,13 +2339,14 @@ view.addEventListener('drop', e => {
   if (dragging.type === 'folder') {
     const from = dragging.id, into = t.dataset.groupDrop, to = (into ? into + '::' : '') + from.split('::').pop();
     // Not into itself or a folder inside it.
-    if (into !== from && !into.startsWith(from + '::') && to !== from) moveFolder(from, to);
+    if (into !== from && !into.startsWith(from + '::') && to !== from && (!folderPaths().includes(to) || confirm(`There is already a folder called "${to.split('::').pop()}" there. Put both together?`))) moveFolder(from, to);
   } else if (dragging.type === 'card') {
     const toDeck = t.dataset.deck || t.dataset.deckDrop;
     if (t.dataset.dragCard !== dragging.id) moveCard(dragging.deck, dragging.id, toDeck, t.dataset.dragCard || null);
     cardsUI.open = toDeck;
   } else {
     const deck = state.decks.find(d => d.id === dragging.id);
+    if (!deck) { dragging = null; render(); return; } // deleted on another device meanwhile
     if (t.dataset.deckDrop && t.dataset.deckDrop !== deck.id) {
       const target = state.decks.find(d => d.id === t.dataset.deckDrop);
       deck.group = target.group || '';

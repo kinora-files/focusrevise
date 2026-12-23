@@ -102,7 +102,8 @@
   async function roomTick() {
     if (room.host) { LAN.update(me()); room.peers = room.peers.filter(p => Date.now() - p.t < 30000); }
     if (room.join) {
-      const r = await LAN.pull(room.join.address, ['/room', { code: room.join.code, ...me() }]);
+      const at = room.join, r = await LAN.pull(at.address, ['/room', { code: at.code, ...me() }]);
+      if (room.join !== at) return; // left (or joined another room) meanwhile
       if (r.ok) { room.hostInfo = r.data.host; room.peers = r.data.peers.filter(p => p.name !== me().name); room.err = ''; } else room.err = r.error;
     }
     if (current === 'focus' && !typing()) render();

@@ -53,7 +53,7 @@ async function mockStart(d, btn) {
   if (short > target * 0.3 && (navigator.onLine || state.settings.provider === 'ollama')) {
     try {
       written = [...written, ...pick(await writeQuestions(ctx, Math.min(6, Math.ceil(short / 6)), Math.min(maxMarks, short), 'mixed', btn, written), short)];
-    } catch (e) { if (!mcqs.length && !written.length && !inBank.length) { toast(e.message); return; } }
+    } catch (e) { if (e.cancelled) return; if (!mcqs.length && !written.length && !inBank.length) { toast(e.message); return; } }
   }
   written = [...written, ...pick(inBank.filter(q => had.has(q.id)), gap())]; // questions done before only fill what is left
   if (!mcqs.length && !written.length) { toast('No questions found for this subject and level. Try leaving the topic empty.'); return; }
@@ -271,10 +271,10 @@ Object.assign(actions, {
   'ck-clear': () => { if (confirm('Remove every topic from this checklist?')) { delete state.checklist[ckKey()]; save(); render(); } },
   'ck-bank': () => { const s = state.settings, n = addTopics(ckKey(), bankTopics(s.subject, s.level)); render(); toast(n ? `Added ${n} topics.` : 'No new topics for this subject.'); },
   'ck-ai': async el => {
-    const s = state.settings;
+    const s = state.settings, key = ckKey(); // the subject can be changed while the AI writes
     try {
       const r = await askAI(Logic.PROMPTS.checklist(s.subject, s.level, s.board), { btn: el, cache: true });
-      const n = addTopics(ckKey(), (r.topics || []).map(str)); render(); toast(n ? `Added ${n} topics. Check them against your specification.` : 'No new topics found.');
+      const n = addTopics(key, (r.topics || []).map(str)); if (current === 'checklist') render(); toast(n ? `Added ${n} topics. Check them against your specification.` : 'No new topics found.');
     } catch (e) { toast(e.message); }
   },
 });
@@ -439,7 +439,8 @@ actions.mindmap = async el => {
   const c = explainUI.ctx, r = explainUI.data, out = el.parentElement.querySelector('.mindmap-out');
   let spec;
   try { spec = await askAI(Logic.PROMPTS.mindmap(c.topic, c.subject, c.level, c.board), { btn: el, cache: true, light: true }); }
-  catch {
+  catch (e) {
+    if (e.cancelled) return;
     // No AI: build the map from the explanation already on screen.
     spec = { centre: r.title || c.topic, branches: [...(r.steps || []).slice(0, 5).map(s => ({ label: s.heading, children: [] })), { label: 'Key words', children: (r.key_terms || []).slice(0, 4).map(k => k.term) }] };
   }
@@ -503,8 +504,8 @@ hooks.key.push(e => {
     const deck = order[at], target = up ? order[at - 1] : order[at + 1];
     if (!target) return true;
     deck.group = target.group || '';
-    state.decks = Logic.moveBefore(state.decks, deck, up ? target : order[at + 2] || null);
-    if (!up && !order[at + 2]) state.decks = Logic.moveBefore(state.decks, deck, null);
+    const rest = state.decks.filter(d => d !== deck); // down = straight after the next one, wherever that is in the full list
+    state.decks = Logic.moveBefore(state.decks, deck, up ? target : rest[rest.indexOf(target) + 1]);
     save(); render(); $(`[data-drag-deck="${deckId}"]`)?.focus(); toast(`Moved "${deck.name}" ${up ? 'up' : 'down'}`);
     return true;
   }
@@ -636,10 +637,11 @@ document.addEventListener('focusin', e => { if (e.target.matches('textarea, inpu
 function micUI(on) { const b = $('#mic-btn'); if (b) { b.setAttribute('aria-pressed', String(on)); b.classList.toggle('recording', on); } $$('[data-act="dictate"]').forEach(x => x.classList.toggle('recording', on)); }
 async function dictate(target) {
   if (mic.rec) { mic.rec.stop(); return; }
+  if (mic.opening) return; // pressed twice while the microphone starts
   target = target || lastField;
   if (!target || !document.contains(target)) { toast('Click in a text box first, then press 🎤.'); return; }
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked.'); return; }
+  let stream; mic.opening = true;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked.'); return; } finally { mic.opening = false; }
   const chunks = [], rec = recorder(stream); if (!rec) return;
   Object.assign(mic, { rec, target });
   rec.ondataavailable = e => chunks.push(e.data);
@@ -648,7 +650,7 @@ async function dictate(target) {
     const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
     if (blob.size < 1500) { toast("I didn't hear anything. Try again, a bit closer to the microphone."); return; }
     toast('Turning your speech into text…');
-    const r = await window.speechToText(blob); // voice.js: Groq online, or the on-device model
+    const r = await window.speechToText(blob).catch(() => ({ ok: false, error: "That recording couldn't be read. Please try again." })); // voice.js: Groq online, or the on-device model
     if (!r.ok) { toast(r.error); return; }
     insertText(mic.target, r.text);
   };

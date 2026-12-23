@@ -37,7 +37,8 @@
     const words = [];
     if (lab.d) words.push(`Demand ${lab.d > 0 ? 'increases (shifts right)' : 'decreases (shifts left)'}: e.g. ${lab.d > 0 ? 'higher incomes for a normal good, a successful advert, a substitute got dearer' : 'lower incomes, a complement got dearer, tastes changed'}.`);
     if (lab.s) words.push(`Supply ${lab.s > 0 ? 'increases (shifts right)' : 'decreases (shifts left)'}: e.g. ${lab.s > 0 ? 'lower costs, better technology, a subsidy' : 'higher costs (wages, raw materials), bad weather'}.`);
-    if (lab.tax) words.push(`An indirect tax of ${lab.tax} per unit shifts supply up by the tax. Price rises by ${(now.p - base.p).toFixed(2)}, so consumers pay that part of the tax and producers the rest (${(lab.tax - (now.p - base.p)).toFixed(2)}).`);
+    // Who pays: against the price without the tax (demand or supply may have moved as well).
+    if (lab.tax) { const up = now.p - Logic2.equilibrium(10 + lab.d, 1, 2 - lab.s, 0.8).p; words.push(`An indirect tax of ${lab.tax} per unit shifts supply up by the tax. The tax makes the price ${up.toFixed(2)} higher, so consumers pay that part of it and producers the rest (${(lab.tax - up).toFixed(2)}).`); }
     if (words.length) words.push(`Equilibrium price ${dir(base.p, now.p)} (${base.p} → ${now.p}) and quantity ${dir(base.q, now.q)} (${base.q} → ${now.q}).`);
     return { g: { title: 'Supply and demand', x_label: 'Quantity', y_label: 'Price', x: [0, 10], y: [0, 12], numbers: false, lines, points }, text: [...words, note].filter(Boolean) };
   }

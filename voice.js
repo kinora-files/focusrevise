@@ -20,8 +20,7 @@
 
   // ---------- Speech to text: Groq when online, the on-device model offline (or if chosen) ----------
   async function toSamples(blob) {
-    const ctxA = new AudioContext();
-    const buf = await ctxA.decodeAudioData(await blob.arrayBuffer()); ctxA.close();
+    const ctxA = new AudioContext(), data = await blob.arrayBuffer(), buf = await ctxA.decodeAudioData(data).finally(() => ctxA.close()); // browsers allow only a few open at once
     const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000);
     const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
     return (await off.startRendering()).getChannelData(0);
@@ -52,7 +51,7 @@
     const said = Logic.speakable(text).replace(/_{3,}/g, ' blank ');
     const parts = Logic.sentences(said).flatMap(s => (s.length > 300 ? s.match(/.{1,300}(\s|$)/g) : [s])).filter(s => s.trim());
     if (!parts.length) { onEnd?.(); return; }
-    nat.ctx ||= new AudioContext();
+    nat.ctx ||= new AudioContext(); nat.on = true;
     let bar = $('#karaoke');
     if (S.settings.karaoke) {
       if (!bar) { bar = document.createElement('div'); bar.id = 'karaoke'; document.body.append(bar); }
@@ -67,7 +66,7 @@
     for (let i = 0; i < parts.length; i++) {
       const r = await next;
       if (my !== nat.token) return;
-      if (!r?.ok) { toast(`Natural voice didn't work (${r?.error || 'error'}). Using the Windows voice.`); bar?.remove(); baseSpeak(parts.slice(i).join(' '), onEnd); return; }
+      if (!r?.ok) { toast(`Natural voice didn't work (${r?.error || 'error'}). Using the Windows voice.`); nat.on = false; bar?.remove(); baseSpeak(parts.slice(i).join(' '), onEnd); return; }
       next = make(i + 1); // make the next sentence while this one plays
       const f = new Float32Array(new Uint8Array(r.data.samples).buffer);
       const buf = nat.ctx.createBuffer(1, f.length, r.data.rate); buf.copyToChannel(f, 0);
@@ -79,9 +78,9 @@
       if (my !== nat.token) return;
     }
     if (local.status && !local.status.voice) refreshLocal();
-    bar?.remove(); onEnd?.();
+    nat.on = false; bar?.remove(); onEnd?.();
   }
-  function stopNatural() { nat.token++; try { nat.src?.stop(); } catch { /* not playing */ } $('#karaoke')?.remove(); }
+  function stopNatural() { nat.token++; nat.on = false; try { nat.src?.stop(); } catch { /* not playing */ } $('#karaoke')?.remove(); }
   // eslint-disable-next-line no-global-assign
   speak = function (text, onEnd) {
     if (S.settings.voice === 'natural' && L && text) return naturalSpeak(text, onEnd);
@@ -89,7 +88,7 @@
     return baseSpeak(text, onEnd);
   };
   // Anything that stops the Windows voice also stops the natural voice.
-  speechSynthesis.cancel = () => { if (S.settings.voice === 'natural') { nat.token++; try { nat.src?.stop(); } catch { /* idle */ } } baseCancel(); };
+  speechSynthesis.cancel = () => { if (nat.on) stopNatural(); baseCancel(); };
 
   slots.settings = [...(slots.settings || []), () => {
     if (!L) return '';
@@ -170,11 +169,11 @@
   hooks.render.push(() => { if (current !== 'tutor') tutorDrop(); });
   Object.assign(actions, {
     'tutor-talk': tutorListen,
-    'tutor-type': async () => { const t = await askText('Type your answer to the tutor:'); if (t?.trim()) tutorReply(t.trim()); },
+    'tutor-type': async () => { const t = await askText('Type your answer to the tutor:'); if (!t?.trim()) return; if (tutor.state === 'thinking') { toast('One moment: the tutor is still answering.'); return; } tutorDrop(); speechSynthesis.cancel(); tutorReply(t.trim()); },
     'tutor-end': () => {
       speechSynthesis.cancel(); tutorDrop();
       if (tutor.log.length > 2) {
-        S.notes.unshift({ id: uid(), name: `Tutor chat: ${tutor.topic} (${todayStr()})`, subject: S.settings.subject, pages: [tutor.log.map(m => `${m.who === 'you' ? 'Me' : 'Tutor'}: ${m.text}`).join('\n')], chunks: Logic2.chunkPages([tutor.log.map(m => m.text).join(' ')]) });
+        S.notes.unshift({ id: uid(), name: `Tutor chat: ${tutor.topic} (${todayStr()})`, subject: tutor.subject || S.settings.subject, pages: [tutor.log.map(m => `${m.who === 'you' ? 'Me' : 'Tutor'}: ${m.text}`).join('\n')], chunks: Logic2.chunkPages([tutor.log.map(m => m.text).join(' ')]) });
         save(); toast('Saved in My notes.');
       }
       Object.assign(tutor, { msgs: [], log: [], state: 'idle' }); render();
@@ -200,7 +199,8 @@
   const KEEP = new Set('P BR B STRONG I EM U S SUB SUP UL OL LI TABLE THEAD TBODY TFOOT TR TD TH CAPTION H1 H2 H3 H4 DIV SPAN IMG BLOCKQUOTE PRE CODE HR'.split(' '));
   const DROP = new Set('SCRIPT STYLE IFRAME OBJECT EMBED META LINK TEMPLATE SVG MATH NOSCRIPT TITLE FORM INPUT BUTTON SELECT TEXTAREA VIDEO AUDIO'.split(' '));
   // A <template> is inert: nothing in it loads or runs while it is cleaned.
-  const parse = html => { const t = document.createElement('template'); t.innerHTML = `<div>${html}</div>`; return t.content.firstChild; };
+  // Its content goes in a new box afterwards: a stray </div> in pasted text closed the box early and the rest was lost.
+  const parse = html => { const t = document.createElement('template'); t.innerHTML = html; const box = t.content.ownerDocument.createElement('div'); box.append(...t.content.childNodes); return box; };
   function cleanHtml(html) {
     const root = parse(html);
     const walk = el => {
@@ -332,6 +332,18 @@
     const left = Math.round((dump.end - Date.now()) / 1000), el = $('#dump-left');
     if (el) el.textContent = left > 0 ? `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : "⏱ Time's up: check it when ready";
   }, 1000);
+  // What a text means, as numbers from the on-device model. Kept while the app is open: only new texts are worked out.
+  const vecs = new Map();
+  async function meaningOf(texts) {
+    const todo = [...new Set(texts)].filter(t => !vecs.has(t));
+    if (vecs.size > 20000) { vecs.clear(); return meaningOf(texts); }
+    for (let i = 0; i < todo.length; i += 64) {
+      const part = todo.slice(i, i + 64), r = await L.embed(part);
+      if (!r.ok) return r;
+      part.forEach((t, j) => vecs.set(t, Float32Array.from(r.data[j])));
+    }
+    return { ok: true, data: texts.map(t => vecs.get(t)) };
+  }
   const allChunks = () => S.notes.flatMap(n => (n.chunks || []).map(c => ({ ...c, name: n.name })));
   async function findChunks(q, top = 5) {
     const chunks = allChunks();
@@ -339,7 +351,7 @@
     // With the on-device model ready, re-rank by meaning (finds "cell division" for "mitosis").
     if (L && local.status?.embed && chunks.length) {
       const pool = hits.length >= top ? hits : chunks.slice(0, 200);
-      const r = await L.embed([q, ...pool.map(c => c.text)]);
+      const r = await meaningOf([q, ...pool.map(c => c.text)]);
       if (r.ok) { const [qv, ...vs] = r.data; hits = pool.map((c, i) => ({ ...c, score: Logic2.cosine(qv, vs[i]) })).sort((a, b) => b.score - a.score); }
     }
     return hits.slice(0, top);
@@ -400,6 +412,7 @@ BRAIN DUMP:
         dump.result = { sections: marked, wrong: (r.wrong || []).map(str).filter(Boolean), missed: all.filter(p => p.got !== 'yes').map(p => p.point),
           score: Math.round((all.reduce((n, p) => n + (p.got === 'yes' ? 1 : p.got === 'partly' ? 0.5 : 0), 0) / all.length) * 100) };
       } catch (e) {
+        if (e.cancelled) return;
         dump.result = { ...Logic3.dumpCheck(dump.notes, dump.text), offline: true };
       }
       record(c.subject, dump.topic, Number(dump.result.score) || 0, 'dump');
@@ -510,11 +523,11 @@ BRAIN DUMP:
         try {
           notesUI.answer = String(await askAI([{ role: 'system', content: `Answer ONLY from the student's notes below. Skim them and pick out only the facts that answer the question; leave out everything else. Answer in short bullet points, in a logical order (e.g. the steps of a process in sequence). ${STYLE} After each fact put the source number like [1]. If the notes don't say, write "Your notes don't cover this."` },
             { role: 'user', content: `Question: ${notesUI.q}\n\nNotes:\n${notesUI.hits.map((h, i) => `[${i + 1}] (${h.name}, page ${h.page}) ${h.text}`).join('\n\n')}` }], { json: false, btn, cache: true, live: t => { const o = $('#notes-out'); if (o) o.innerHTML = `<div class="card"><p style="white-space:pre-wrap">${esc(t)}</p></div>`; } })).replace(/\\\(|\\\)/g, '');
-        } catch (err) { notesUI.answer = null; render(); $('#notes-out').insertAdjacentHTML('afterbegin', aiError(err)); return; }
+        } catch (err) { notesUI.answer = null; render(); $('#notes-out')?.insertAdjacentHTML('afterbegin', aiError(err)); return; }
       }
       render();
     } else if (f.id === 'tutor-form') {
-      const d = readForm(f); tutor.topic = d.topic.trim();
+      const d = readForm(f); tutor.topic = d.topic.trim(); tutor.subject = d.subject;
       tutor.msgs = [{ role: 'system', content: `You are a warm, patient UK tutor talking OUT LOUD with a ${lvl(d.level)} ${d.subject} student (${d.board}) about "${tutor.topic}". ${STYLE}
 Rules: reply in 1-3 short spoken sentences (no lists, no markdown, no LaTeX: say maths in words). Ask ONE question at a time. Start with an easy question about what they already know.
 Use the Socratic method: don't lecture; give a hint if they're stuck; praise what's right, gently fix what's wrong with the correct fact. Every few turns, ask an exam-style question.` }];
@@ -544,15 +557,10 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
       ...allChunks().map(c => ({ kind: '📒', text: c.text, where: `${c.name}, page ${c.page}`, view: 'notes' }))];
     if (!items.length) return;
     el.disabled = true; el.innerHTML = '<span class="spinner"></span>' + (local.status?.embed ? 'Searching…' : 'Getting the meaning model ready (25 MB, first time only)…');
-    const q = searchUI.q.trim(), vecs = [];
-    let qv = null;
-    for (let i = 0; i < items.length; i += 63) {
-      const r = await L.embed(i ? items.slice(i, i + 63).map(x => x.text) : [q, ...items.slice(0, 63).map(x => x.text)]);
-      if (!r.ok) { toast(r.error); el.disabled = false; el.textContent = '🧠 Search by meaning'; return; }
-      if (!i) { qv = r.data[0]; vecs.push(...r.data.slice(1)); } else vecs.push(...r.data);
-    }
+    const r = await meaningOf([searchUI.q.trim(), ...items.map(x => x.text)]);
+    if (!r.ok) { toast(r.error); el.disabled = false; el.textContent = '🧠 Search by meaning'; return; }
     refreshLocal();
-    const top = items.map((x, i) => ({ ...x, score: Logic2.cosine(qv, vecs[i]) })).sort((a, b) => b.score - a.score).slice(0, 15).filter(x => x.score > 0.25);
+    const [qv, ...found] = r.data, top = items.map((x, i) => ({ ...x, score: Logic2.cosine(qv, found[i]) })).sort((a, b) => b.score - a.score).slice(0, 15).filter(x => x.score > 0.25);
     const box = $('#meaning-out'); if (!box) return; // the student moved on
     box.innerHTML = `<div class="card">${top.length ? top.map(x => `<div class="task"><span class="grow">${x.kind} ${esc(x.text.length > 160 ? x.text.slice(0, 157) + '…' : x.text)} <span class="muted">· ${esc(x.where)}</span></span>
       <button class="btn small" data-act="go" data-view="${x.view}">Open</button></div>`).join('') : '<p class="muted">Nothing related found.</p>'}</div>`;
@@ -566,7 +574,7 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
   const exText = () => { const r = explainUI.data; return r ? [r.title, r.big_idea, ...(r.steps || []).map(s => `${s.heading}: ${s.text}`)].join('\n') : ''; };
   const out = () => view.querySelector('.plus-out') || document.createElement('div'); // the student may have left the page
   actions.ground = async el => {
-    const c = ctx(), key = `ground:${c.subject}:${explainUI.topic}`;
+    const c = ctx(), key = `ground:${c.subject}:${c.level}:${c.board}:${explainUI.topic}`;
     let r = S.aiCache[key]?.data;
     if (!r) {
       el.disabled = true; el.innerHTML = '<span class="spinner"></span>Checking…';
@@ -670,30 +678,34 @@ JSON: {"steps": [{"line": what the student wrote (LaTeX ok), "ok": true/false, "
   if (!window.api?.web) $('.side-tools')?.insertAdjacentHTML('beforeend', '<button id="snip-btn" class="btn ghost small" title="Cut out a question from the screen (e.g. a past paper PDF)" aria-label="Cut out from screen">✂️</button>');
   $('#snip-btn')?.addEventListener('click', snip);
   async function snip() {
-    const r = await window.api.screenGrab();
+    if (snip.busy || $('#snip')) return; // pressed twice
+    snip.busy = true;
+    const r = await window.api.screenGrab().finally(() => { snip.busy = false; });
     if (!r.ok) { toast("Couldn't capture the screen."); return; }
     const o = document.createElement('div'); o.id = 'snip';
     o.innerHTML = `<div class="snip-bar">Drag a box around the question, then pick what to do. <button class="btn ghost small" data-s="x">Cancel</button></div><div class="snip-wrap"><img src="${r.data}" alt="Screen"><div class="snip-box" hidden></div></div>`;
     document.body.append(o);
     const img = o.querySelector('img'), box = o.querySelector('.snip-box');
-    let a = null, rect = null;
-    img.addEventListener('mousedown', e => { e.preventDefault(); const b = img.getBoundingClientRect(); a = [e.clientX - b.left, e.clientY - b.top]; box.hidden = false; });
-    o.addEventListener('mousemove', e => {
+    let a = null, rect = null, pick = null; // pick = the last box big enough to use
+    img.style.touchAction = 'none'; // a finger draws the box instead of scrolling
+    img.addEventListener('pointerdown', e => { e.preventDefault(); const b = img.getBoundingClientRect(); a = [e.clientX - b.left, e.clientY - b.top]; box.hidden = false; });
+    o.addEventListener('pointermove', e => {
       if (!a) return; const b = img.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
       rect = [Math.min(a[0], x), Math.min(a[1], y), Math.abs(x - a[0]), Math.abs(y - a[1])];
       Object.assign(box.style, { left: rect[0] + 'px', top: rect[1] + 'px', width: rect[2] + 'px', height: rect[3] + 'px' });
     });
-    o.addEventListener('mouseup', () => {
-      if (!a || !rect || rect[2] < 20 || rect[3] < 20) { a = null; return; }
-      a = null;
+    o.addEventListener('pointerup', () => {
+      if (!a) return;
+      a = null; if (!rect || rect[2] < 20 || rect[3] < 20) { rect = null; box.hidden = !pick; if (pick) ['left', 'top', 'width', 'height'].forEach((k, i) => { box.style[k] = `${pick[i]}px`; }); return; }
+      pick = rect; rect = null;
       o.querySelector('.snip-bar').innerHTML = `What should I do with it? <button class="btn small" data-s="explain">💡 Explain / solve it</button><button class="btn small" data-s="cards">🃏 Make flashcards</button><button class="btn small" data-s="mark">📷 Mark my answer to it</button><button class="btn ghost small" data-s="x">Cancel</button>`;
     });
     o.addEventListener('click', async e => {
       const k = e.target.dataset?.s; if (!k) return;
       if (k === 'x') { o.remove(); return; }
       const sc = img.naturalWidth / img.getBoundingClientRect().width, c = document.createElement('canvas');
-      c.width = rect[2] * sc; c.height = rect[3] * sc;
-      c.getContext('2d').drawImage(img, rect[0] * sc, rect[1] * sc, c.width, c.height, 0, 0, c.width, c.height);
+      c.width = pick[2] * sc; c.height = pick[3] * sc;
+      c.getContext('2d').drawImage(img, pick[0] * sc, pick[1] * sc, c.width, c.height, 0, 0, c.width, c.height);
       const url = c.toDataURL('image/jpeg', 0.9);
       o.remove();
       if (k === 'mark') { markerUI.answer = []; markerUI.caseImg = [...markerUI.caseImg, url]; go('marker'); toast('Added as a case study / question photo. Type the question and add your answer.'); return; }
@@ -704,8 +716,13 @@ JSON: {"steps": [{"line": what the student wrote (LaTeX ok), "ok": true/false, "
     const o = document.createElement('div'); o.id = 'calm';
     o.innerHTML = `<div class="calm-box stack" style="text-align:left;max-width:760px;max-height:85vh;overflow:auto"><img src="${url}" alt="Your cut-out" style="max-width:100%;border:1px solid var(--line)"><div class="snip-out"><span class="spinner"></span>Thinking…</div><div class="row"><button class="btn ghost" data-s="x">Close</button></div></div>`;
     document.body.append(o);
-    o.addEventListener('click', e => { if (e.target.dataset?.s === 'x') o.remove(); });
     const box = o.querySelector('.snip-out');
+    // This window is not part of the page, so its buttons (read aloud, and those of an error message) are run from here.
+    o.addEventListener('click', e => {
+      if (e.target.dataset?.s === 'x') { o.remove(); return; }
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      if (b.dataset.act === 'speak') speak(box.innerText); else { o.remove(); actions[b.dataset.act]?.(b, e); }
+    });
     try {
       if (kind === 'explain') {
         const r = await askAI([{ role: 'user', content: [{ type: 'text', text: `This is a picture of an exam question or notes for a ${lvl(S.settings.level)} student. ${STYLE} If it's a question, explain what it is asking, then solve it step by step and give exam tips. If it's notes, explain them simply. JSON: {"what": string, "steps": [string], "answer": string, "tips": [string]}` }, { type: 'image_url', image_url: { url } }] }]);
@@ -714,8 +731,10 @@ JSON: {"steps": [{"line": what the student wrote (LaTeX ok), "ok": true/false, "
       } else {
         const r = await askAI([{ role: 'user', content: [{ type: 'text', text: `Make 5-10 exam flashcards from this picture for a ${lvl(S.settings.level)} student. JSON: {"title": short deck name, "cards": [{"front": question, "back": short answer}]}` }, { type: 'image_url', image_url: { url } }] }]);
         const cards = (r.cards || []).filter(c => c.front && c.back).map(c => ({ id: uid(), front: String(c.front), back: String(c.back), box: 1 }));
-        S.decks.push({ id: uid(), name: String(r.title || 'From the screen').slice(0, 60), subject: S.settings.subject, cards }); save();
-        box.innerHTML = `<p>✅ ${cards.length} cards added to <b>${esc(r.title || 'From the screen')}</b>.</p>`;
+        if (!cards.length) throw new Error('No flashcards came out of that picture. Try a bigger or clearer part of the screen.');
+        const name = (str(r.title) || 'From the screen').slice(0, 60);
+        S.decks.push({ id: uid(), name, subject: S.settings.subject, cards }); save();
+        box.innerHTML = `<p>✅ ${cards.length} cards added to <b>${esc(name)}</b>.</p>`;
       }
       renderMath(box);
     } catch (e) { box.innerHTML = aiError(e); }

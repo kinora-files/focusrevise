@@ -473,7 +473,9 @@
   function near(a, b) {
     if (a === b) return true;
     if (/\d/.test(a) || /\d/.test(b) || Math.min(a.length, b.length) < 4) return false;
-    if (a.slice(0, 5) === b.slice(0, 5) && Math.min(a.length, b.length) >= 5) return true;
+    // The same start is the same word in another form ("produce", "production"), but "inter…" or "macro…" starts many different words.
+    const start = /^(inter|trans|under|super|micro|macro|multi|hyper|count|contr|const)/.test(a) ? 8 : 5;
+    if (a.slice(0, start) === b.slice(0, start) && Math.min(a.length, b.length) >= start) return true;
     if (Math.abs(a.length - b.length) > 1) return false; // one typo allowed
     let i = 0, j = 0, edits = 0;
     while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++edits > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }

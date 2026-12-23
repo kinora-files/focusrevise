@@ -40,7 +40,7 @@
       // shortcut: sends every typed note (pictures too) each time; send only changes if syncing gets slow.
       const notes = [...window.noteList(), ...(S.noteTomb || [])];
       const host = /:\d+$/.test(c.host) ? c.host : `${c.host}:47821`;
-      const r = await fetch(`http://${host}/fr/notes`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Code': c.code }, body: JSON.stringify({ notes }), signal: AbortSignal.timeout(10000) });
+      const r = await fetch(`http://${host}/fr/notes`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Code': c.code }, body: JSON.stringify({ notes }), signal: AbortSignal.timeout(40000) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || `PC said ${r.status}`);
       window.noteMerge(d.notes || []);

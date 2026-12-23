@@ -106,9 +106,10 @@
       const qs = Logic.cleanPaper(found);
       if (!qs.length) throw last || new Error('No questions were found. Check that you chose the question paper, or add photos of its pages.');
       const r = { id: uid(), title: (title || name?.replace(/\.\w+$/, '') || `${about.subject} paper`).slice(0, 100), ...about, date: todayStr(), qs };
-      S.paperRuns = [r, ...S.paperRuns].slice(0, 12); save();
+      const full = S.paperRuns.length >= 12;
+      window.undoable(() => { S.paperRuns = [r, ...S.paperRuns].slice(0, 12); }); save(); // the oldest goes to Recently deleted, with its answers
       Object.assign(P, { run: r.id, i: 0, paper: [], scheme: [], paperImg: [], schemeImg: [], img: {}, names: {}, err: '' });
-      toast(failed ? `Found ${many(qs.length, 'question')}, but ${many(failed, 'part')} of the paper could not be read.` : `Found ${many(qs.length, 'question')}.`);
+      toast((failed ? `Found ${many(qs.length, 'question')}, but ${many(failed, 'part')} of the paper could not be read.` : `Found ${many(qs.length, 'question')}.`) + (full ? ' Your oldest paper moved to Recently deleted (Settings).' : ''));
     } catch (e) { P.err = aiError(e); } finally { job.end(); }
     if (current === 'paper') render();
   }

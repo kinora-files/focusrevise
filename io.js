@@ -49,7 +49,7 @@
     <p class="muted" style="margin:0">Both PCs on the same Wi-Fi. On the PC that has your work, press Send. On the other PC, type the address and code. The code works once.</p>
     ${copy.share ? `<p>Ready. On the other PC type: address <b>${esc(copy.share.address)}</b>, code <b>${esc(copy.share.code)}</b> <button class="btn ghost small" data-act="copy-stop">Cancel</button></p>`
       : `<div class="row"><button class="btn ghost small" data-act="copy-send">📤 Send from this PC</button><span>or receive:</span><input id="copy-addr" placeholder="192.168.1.20:51234" style="width:170px"><input id="copy-code" placeholder="6-digit code" style="width:110px" inputmode="numeric"><button class="btn ghost small" data-act="copy-get">📥 Receive</button></div>`}</div>` : ''];
-  A.lan?.onPeer(p => { if (p.stopped && copy.share) { copy.share = null; toast('Sending stopped: too many wrong codes were tried. Press Send for a new code.'); if (current === 'settings') render(); } if (p.done && copy.share) { copy.share = null; toast('✅ Your work was copied to the other PC.'); if (current === 'settings') render(); } });
+  A.lan?.onPeer(p => { if (p.late && copy.share) { copy.share = null; toast('Sending stopped after 15 minutes. Press Send for a new code.'); if (current === 'settings') render(); } if (p.stopped && copy.share) { copy.share = null; toast('Sending stopped: too many wrong codes were tried. Press Send for a new code.'); if (current === 'settings') render(); } if (p.done && copy.share) { copy.share = null; toast('✅ Your work was copied to the other PC.'); if (current === 'settings') render(); } });
 
   // ---------- Phone: today's tasks and the timer ----------
   const D = A.desk;
