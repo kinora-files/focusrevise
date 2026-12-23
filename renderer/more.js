@@ -194,6 +194,13 @@
       '📱 A long web link no longer pushes a page off the screen, and My progress fits on tablets.',
       '🗑️ Delete decks fast: press the ✕ next to a deck or a whole folder in the deck list. Undo brings it back.',
     ],
+    '1.30.0': [
+      '📚 Many more questions: every A-level Economics, Business and Psychology topic now has its own quiz and written questions, and Maths has twice as many quiz questions.',
+      '🎯 Pick a topic from the list and you only get questions on that topic.',
+      '📝 Notes for every A-level topic in those three subjects, tips on where marks are lost, and 11 new essays with full model answers.',
+      '✅ Essay marking gives strong answers fairer marks. It can still be too kind to weaker essays, so use the mark as a guide.',
+      '📱 Quiz answers with maths in them no longer get jumbled or run off the phone screen. A backup AI also answers sooner when the main one is stuck.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

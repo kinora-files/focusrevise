@@ -148,12 +148,12 @@ window.BANK = [
     ms: ['Electrophilic addition (1)', 'curly arrow from C=C double bond to H of HBr, and from H–Br bond to Br (1)', 'carbocation intermediate drawn correctly (1)', 'curly arrow from lone pair on Br⁻ to the positive carbon; product bromoethane (1)'] },
 
   // ---------- A-level Economics ----------
-  { s: 'Economics', l: 'alevel', t: 'Elasticity', m: 4, ty: 'calc', q: 'The price of a good rises from £10 to £12. Quantity demanded falls from 500 to 450 units. Calculate the price elasticity of demand and state whether demand is elastic or inelastic.',
+  { s: 'Economics', l: 'alevel', t: 'Price elasticity of demand', m: 4, ty: 'calc', q: 'The price of a good rises from £10 to £12. Quantity demanded falls from 500 to 450 units. Calculate the price elasticity of demand and state whether demand is elastic or inelastic.',
     ms: ['% change in quantity = −50/500 × 100 = −10% (M1)', '% change in price = 2/10 × 100 = 20% (M1)', 'PED = −10 ÷ 20 = −0.5 (A1)', 'inelastic (since |PED| < 1) (1)'] },
   { s: 'Economics', l: 'alevel', t: 'Market failure', m: 9, ty: 'levels', c: 'Sugary drinks are linked to obesity, which costs the NHS billions of pounds each year. The UK introduced a tax on soft drinks with high sugar content.',
     q: 'With the help of a diagram, explain why the consumption of sugary drinks may lead to market failure.',
     ms: ['Level 3 (7-9 marks): good knowledge and understanding, well applied; accurate diagram fully used; well-developed analysis.', 'Level 2 (4-6 marks): reasonable knowledge with some application and analysis; diagram may have errors or be underused.', 'Level 1 (1-3 marks): limited knowledge; little application; diagram absent or inaccurate.', 'Indicative content: negative consumption externality / demerit good; external costs (e.g. NHS treatment costs, lost productivity); marginal social benefit below marginal private benefit; diagram showing MPB, MSB, MC with Q (market) > Q* (social optimum) and welfare loss triangle; information failure — consumers underestimate long-term harm; over-consumption and misallocation of resources.'] },
-  { s: 'Economics', l: 'alevel', t: 'Macroeconomic policy', m: 5, ty: 'points', q: 'Explain how a cut in interest rates by the Bank of England could increase aggregate demand.',
+  { s: 'Economics', l: 'alevel', t: 'Monetary policy and the Bank of England', m: 5, ty: 'points', q: 'Explain how a cut in interest rates by the Bank of England could increase aggregate demand.',
     ms: ['Borrowing becomes cheaper (1)', 'consumption rises, e.g. more spending on credit / mortgage payments fall so disposable income rises (1)', 'investment rises as the cost of borrowing for firms falls (1)', 'saving becomes less attractive (1)', 'pound may depreciate, making exports cheaper so net exports rise (1)'] },
 
   // A-level Economics: 9-mark "with the use of a diagram, explain" questions (fictional case studies).
@@ -194,11 +194,11 @@ window.BANK = [
     ms: ['Opportunity cost of 1 tractor = 2,000 ÷ 500 (M1)', '= 4 tonnes of wheat (A1)', 'A straight-line PPF shows a constant opportunity cost (1)', 'because resources are equally suited to producing both goods (1)'] },
 
   // ---------- A-level Psychology ----------
-  { s: 'Psychology', l: 'alevel', t: 'Memory', m: 4, ty: 'points', q: 'Outline the multi-store model of memory.',
+  { s: 'Psychology', l: 'alevel', t: 'Multi-store model of memory', m: 4, ty: 'points', q: 'Outline the multi-store model of memory.',
     ms: ['Sensory register: modality-specific, very brief duration, large capacity (1)', 'attention transfers information to short-term memory (1)', 'STM: limited capacity (about 7 ± 2 items), duration about 18-30 s, mainly acoustic coding (1)', 'rehearsal transfers information to long-term memory: unlimited capacity and duration, mainly semantic coding (1)'] },
   { s: 'Psychology', l: 'alevel', t: 'Research methods', m: 2, ty: 'points', q: 'Explain the difference between a directional and a non-directional hypothesis.',
     ms: ['A directional hypothesis states the direction of the difference or relationship (e.g. "more", "less") (1)', 'a non-directional hypothesis states there will be a difference/relationship without saying which direction (1)'] },
-  { s: 'Psychology', l: 'alevel', t: 'Social influence', m: 4, ty: 'points', q: 'Explain two situational variables that affected obedience in Milgram\'s variation studies.',
+  { s: 'Psychology', l: 'alevel', t: 'Obedience (Milgram)', m: 4, ty: 'points', q: 'Explain two situational variables that affected obedience in Milgram\'s variation studies.',
     ms: ['Proximity: obedience fell when the teacher and learner were in the same room (40%) (1); explained, e.g. harder to ignore the consequences (1)', 'Location: obedience fell in a run-down office (47.5%) (1); explained, e.g. less legitimate authority (1)', 'Uniform: obedience fell when the experimenter was an "ordinary member of the public" (20%) (1); explained (1)', 'Any two variables, 2 marks each'] },
 
   // ---------- GCSE English Language ----------
@@ -305,9 +305,9 @@ window.BANK = [
   // ---------- A-level Business ----------
   { s: 'Business', l: 'alevel', t: 'Investment appraisal', m: 4, ty: 'calc', q: 'A machine costs £200 000. It is expected to bring in total net returns of £350 000 over 5 years. Calculate the average rate of return (ARR).',
     ms: ['Total profit = 350 000 − 200 000 = £150 000 (M1)', 'average annual profit = 150 000 ÷ 5 = £30 000 (M1)', 'ARR = 30 000 ÷ 200 000 × 100 (M1)', '= 15% (A1)'] },
-  { s: 'Business', l: 'alevel', t: 'Organisational structure', m: 4, ty: 'points', q: 'Explain two benefits to a business of having a flat organisational structure.',
+  { s: 'Business', l: 'alevel', t: 'Organisational design', m: 4, ty: 'points', q: 'Explain two benefits to a business of having a flat organisational structure.',
     ms: ['Benefit, e.g. faster communication (1); explained, e.g. messages pass through fewer layers, so decisions are made quickly (1)', 'Benefit, e.g. lower costs (1); explained, e.g. fewer managers to pay (1)', 'Benefit, e.g. more motivated staff (1); explained, e.g. wider spans of control mean more delegation and responsibility (1)', 'Max 4: two benefits, 2 marks each'] },
-  { s: 'Business', l: 'alevel', t: 'Pricing strategies', m: 6, ty: 'levels', q: 'Analyse one advantage for a technology firm of using price skimming when it launches a new product.',
+  { s: 'Business', l: 'alevel', t: 'The marketing mix (7Ps)', m: 6, ty: 'levels', q: 'Analyse one advantage for a technology firm of using price skimming when it launches a new product.',
     ms: ['Level 3 (5-6 marks): good knowledge; well applied to a technology firm; a developed chain of reasoning showing the effect on the business.', 'Level 2 (3-4 marks): reasonable knowledge with some application; some analysis, but the chain of reasoning is limited.', 'Level 1 (1-2 marks): limited knowledge; little or no application or analysis.', 'Indicative content: price skimming = a high price at launch, lowered over time; early adopters will pay more for the newest technology, so profit margins are high; helps recover high research and development costs quickly; creates a premium, high-quality image; the price can be cut later to reach more customers, but it is hard to raise a price once set.'] },
 
   // ---------- A-level Sociology ----------

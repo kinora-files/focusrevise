@@ -55,6 +55,14 @@ for (const board of ['AQA', 'Edexcel', 'OCR']) for (const x of S.questions(board
   else { const p = L.schemePoints(x.mark_scheme), n = p.points.reduce((a, b) => a + b.marks, 0); assert.ok(Math.min(n, p.cap) === x.marks, `${at}: ${n} of ${x.marks}`); }
   if (x.answer_graph) assert.ok(Graph.pointsFit(x.answer_graph), at);
 }
+// Every topic has its own questions of both kinds, and picking a topic never brings a question on another one.
+global.window = {}; require('../renderer/mcq.js'); require('../renderer/mcq2.js');
+const builtIn = [...global.window.MCQ.map(L.fromMCQ), ...S.mcqs(), ...S.questions('Edexcel')];
+for (const s of Object.keys(S.NOTES)) for (const t of T[s].alevel) {
+  assert.ok(S.note(t) && S.mcqs().concat(global.window.MCQ.map(L.fromMCQ)).some(q => q.topic === t) && builtIn.some(q => q.marks && q.topic === t), `nothing built in for: ${t}`);
+  for (const q of L.mcqMatch(builtIn, { subject: s, level: 'alevel', topic: L.plainTopic(t) })) assert.strictEqual(q.topic, t);
+}
+assert.deepStrictEqual([...new Set(L.mcqMatch(builtIn, { subject: 'Economics', level: 'alevel', topic: 'PPF and PED' }).map(q => q.topic))].sort(), ['Price elasticity of demand', 'Production possibility frontiers']);
 for (const x of S.mcqs()) assert.ok(T[x.subject].alevel.includes(x.topic) && x.options.length === 4 && new Set(x.options).size === 4 && x.why, x.id);
 assert.strictEqual(L.schemeBands(S.questions('Edexcel').find(x => x.marks === 25).mark_scheme, 25).length, 7);
 // A labelled point beside the crossing makes the diagram wrong. Points along one line, or on two PPFs, are fine.

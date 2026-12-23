@@ -70,7 +70,7 @@ function mockTestView() {
     ${window.paperTop(m.written)}
     ${m.mcqs.length ? `<h2>Section A: multiple choice (${m.mcqs.length} marks)</h2>${m.mcqs.map((q, i) => `<div class="card stack">
       <b>A${i + 1}.</b>${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>
-      <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${m.picks[i] === j ? 'picked' : ''}" data-act="mockx-pick" data-i="${i}" data-j="${j}" aria-pressed="${m.picks[i] === j}"><b>${LETTERS[j]}</b> ${esc(o)}</button>`).join('')}</div></div>`).join('')}` : ''}
+      <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${m.picks[i] === j ? 'picked' : ''}" data-act="mockx-pick" data-i="${i}" data-j="${j}" aria-pressed="${m.picks[i] === j}"><b>${LETTERS[j]}</b> <span>${esc(o)}</span></button>`).join('')}</div></div>`).join('')}` : ''}
     ${m.written.length ? `<h2>Section B: written questions</h2>${m.written.map((q, i) => `<div class="card stack">${window.qInfo(q)}
       <div class="row"><b class="grow">B${i + 1}.</b><span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span></div>
       ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>${cmdTip(q.question)}
@@ -199,7 +199,7 @@ views.warmup = () => {
     const q = step.q, shown = w.pick != null;
     return `${head}<div class="card stack">${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${figureBox(q)}
       <p style="font-size:1.1em"><b>${esc(q.question)}</b></p>
-      <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${shown ? (j === q.answer ? 'right' : j === w.pick ? 'wrong' : '') : ''}" data-act="warm-pick" data-j="${j}" ${shown ? 'disabled' : ''}><b>${LETTERS[j]}</b> ${esc(o)}</button>`).join('')}</div>
+      <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${shown ? (j === q.answer ? 'right' : j === w.pick ? 'wrong' : '') : ''}" data-act="warm-pick" data-j="${j}" ${shown ? 'disabled' : ''}><b>${LETTERS[j]}</b> <span>${esc(o)}</span></button>`).join('')}</div>
       ${shown ? `<div class="card ${w.pick === q.answer ? 'good-box' : 'bad-box'}"><b>${w.pick === q.answer ? '✅ Correct' : `❌ The answer is ${LETTERS[q.answer]}`}</b><p>${esc(q.why)}</p></div><div class="row">${next}</div>` : ''}</div>`;
   }
   const q = w.short[0];

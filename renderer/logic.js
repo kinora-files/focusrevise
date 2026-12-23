@@ -495,19 +495,22 @@ Reply with ONLY JSON: {"title": "paper name and year if shown, else empty", "que
 - Read the whole answer first, then pick the ONE level whose descriptor best fits the answer as a whole (best fit, not ticking points).
 - Use the mark scheme's level descriptors if given. Otherwise use the usual ${board} ${L} descriptors: low levels = isolated, generic or asserted points, little or no use of the context; middle = some developed reasoning and some application; top = accurate detailed knowledge, used throughout with the context/case study, well-developed chains of reasoning, and (where the command word asks for it) a supported, balanced judgement.
 - Then say where in the level it sits: "low", "mid" or "high". The app turns this into the mark, so do NOT give a mark.
-- Do not reward length, repetition, or copying from the case study without using it. A judgement without support is not evaluation.${skillRule(subject, level, board, marks)}${ev.length ? `
+- Do not reward length, repetition, or copying from the case study without using it. A judgement without support is not evaluation.
+- FIRST, one check: does the answer show it knows what the key term of the question means, and does it answer THIS question? If it takes the term to mean something else, or writes about the topic without ever answering the question, the level is 0, however long and fluent it is. If it only states things with no reasons, level 1.${standard(subject, level, board, marks, question)}
+- Use the WHOLE range of marks. The top level is what a very good student can write by hand in about a minute a mark. It is not a perfect essay. Before you settle on a level, name the exact words in the descriptor ABOVE it that the answer fails. "Could go deeper", "more detail", "more theory", "more data" or one weak paragraph are not reasons to hold it down: if that is all you have, give the higher level. It works the other way too. The LOWER HALF of the marks is for answers where flawed or only-stated points are as many as the clean explained ones, and for "evaluate", "discuss" or "justify" questions of 12 marks or more with two or fewer clean explained points. Fluent writing and case names dropped in do not lift such an answer.
+- Torn between two levels: take the one that fits more of the answer, not always the lower.${skillRule(subject, level, board, marks)}${ev.length ? `
 - TWO SCALES. The levels above are for knowledge, application and analysis only. Evaluation is marked on its own: ${ev.map((b, i) => `Evaluation level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ')}. Give it in "ev_level" (0 = no evaluation) and "ev_within". Evaluation = weighing up: it depends on, how big, how likely, short run against long run, other views, a judgement with reasons. Its top level needs developed evaluation in this context and a supported judgement.
 - Judge each scale alone. Strong analysis with no evaluation keeps its high level but gets ev_level 0. The same sentence can't count twice.` : ''}`
         : type === 'calc'
           ? 'This is a CALCULATION question. Award method marks (M) for correct working shown and accuracy marks (A) for correct answers, as a real mark scheme would. Follow through (ft) errors only where the mark scheme allows. A correct later line earns the method marks of the steps it skips: "2x - 1 = 2.292" also shows log 40 ÷ log 5. In a hypothesis test, comparing P(X = k), not the tail P(X ≤ k) or P(X ≥ k), with the significance level is a wrong method: it loses that accuracy mark, the comparison mark and the conclusion mark. A correct final answer with no working gets only the marks the mark scheme allows for that. Rounding: a correct answer given to MORE figures than asked (24.82 for 24.8) keeps its mark; one rounded too much (7.2 for 7.24) loses one mark, once in the whole question, not once per part. Accept any equal form (0.5, \\(\\frac{1}{2}\\), 50%) unless a form was asked for. A step not written down still earns its method mark when the next correct line could only come from it.'
-          : `This is a POINT-MARKED question. Each creditworthy point earns its marks (usually 1). Total available: ${marks}. List every point you award AND the key points that were missing, with the marks each is worth.${skillRule(subject, level, board, marks)}`;
+          : `This is a POINT-MARKED question. Each creditworthy point earns its marks (usually 1). Total available: ${marks}. List every point you award AND the key points that were missing, with the marks each is worth. If the mark scheme gives a ladder for one answer ("3 marks for a full..., 2 marks for..., 1 mark for a muddled...") or small levels ("Level 2: 3-4 marks"), find the step the answer reaches and give it as ONE awarded point with that step's marks: a partly right answer gets the lower step, not 0. The top step needs an answer that is clear, correct and detailed, not only listed.${skillRule(subject, level, board, marks)}`;
       return [
         { role: 'system', content: `You are a strict, fair, senior ${board} ${L} ${subject} examiner. You mark exactly as a real ${board} examiner would, and you are harsh rather than generous.
 Rules:
 1. Mark ONLY what is written or drawn. Never assume what the student meant. Every mark or level needs evidence: quote the student's words, or describe what their diagram shows.
 2. If a mark scheme is given, apply it strictly. Accept other wording only where the mark scheme would ("allow", "accept", "or equivalent").
 3. If no mark scheme is given, use the usual ${board} standard for this command word and tariff, and say the mark is an estimate.
-4. When torn between two levels or between awarding and not awarding a mark, choose the LOWER. Never give benefit of the doubt.
+4. When torn between awarding and not awarding a mark, choose the LOWER. Never give benefit of the doubt.
 5. Spelling and grammar only matter where they make the meaning unclear (or where the mark scheme gives marks for them). Wrong key terms are wrong.
 6. Feedback must be specific, objective and kind: say what went well as clearly as what went wrong.
 7. Before saying a figure, date or fact in the answer is wrong, check it word for word against the case study and the photos. If it matches, it is NOT an error. Never invent mistakes.
@@ -524,7 +527,7 @@ The student's answer:
 Reply with ONLY JSON:
 {"type": "${type}",
  ${type === 'levels'
-    ? '"level": number (0-' + main.length + '), "within": "low" | "mid" | "high", ' + (ev.length ? `"ev_level": number (0-${ev.length}), "ev_within": "low" | "mid" | "high", "ev_reasoning": "why this evaluation level and not the one above, quoting the answer", ` : '') + '"level_reasoning": "why this level and not the one above, quoting the answer", "level_evidence": [{"quote": "exact words from the answer (or the diagram) that earned this level", "why": "which skill it shows, e.g. AO3: a chain of reasoning from cap to price to how firms behave"}] (2-4 items), "ao_comments": [{"ao": "e.g. AO1 Knowledge", "well": "what went well, quoting the answer", "fix": "what was wrong or missing, or empty"}], "to_next_level": "exactly what would have lifted it to the next level (or full marks)",'
+    ? '"checks": {"term": "the key term of the question, and in a few words what the ANSWER takes it to mean", "knows_term": "yes" | "partly" | "no", "answers_question": "yes" | "partly" | "no" (no = it writes about the topic but not about what was asked), "flawed_points": number (points with a step that does not follow, a wrong or muddled fact or term, a claim with no evidence where the subject expects some, or the wrong thing being judged, e.g. praising a study when the theory is asked about; check each point for this, however confident it sounds), "explained_points": number (the points left that go through at least two linked steps, each one correct and really following from the last; words copied from the case are not a step), "only_stated": number (points with no reason given), "sides": "both" | "one", "context": "throughout" | "in places" | "none", "judgement": "reasoned" | "stated" | "none"},\n ' + '"level": number (0-' + main.length + '), "within": "low" | "mid" | "high", ' + (ev.length ? `"ev_level": number (0-${ev.length}), "ev_within": "low" | "mid" | "high", "ev_reasoning": "why this evaluation level and not the one above, quoting the answer", ` : '') + '"level_reasoning": "why this level and not the one above, quoting the answer", "level_evidence": [{"quote": "exact words from the answer (or the diagram) that earned this level", "why": "which skill it shows, e.g. AO3: a chain of reasoning from cap to price to how firms behave"}] (2-4 items), "ao_comments": [{"ao": "e.g. AO1 Knowledge", "well": "what went well, quoting the answer", "fix": "what was wrong or missing, or empty"}], "to_next_level": "exactly what would have lifted it to the next level (or full marks)",'
     : '"points": [{"point": "mark scheme point", "awarded": boolean, "marks": number, "type": "e.g. M1, A1, B1 or AO1", "evidence": "exact words copied from the answer that earned it, or empty", "lost": "why the mark was lost: \\"knowledge\\" (did not know it or got it wrong), \\"technique\\" (knew it but too vague, no working, units or development), \\"misread\\" (answered a different question); \\"none\\" if awarded"}],'}
  "mark_scheme_used": "official" | "estimated",
  "confidence": "high" | "medium" | "low",
@@ -554,7 +557,7 @@ Reply with ONLY JSON:
     bulkNumbers: { numbers: ['s'] },
     bulkSplit: { questions: [{ n: 's', question: 's', marks: 'n', case: 's', scheme: 's', answer: 's', drawn: 'b' }] },
     mark: ({ type, bands }) => ({ type: 's',
-      ...(type === 'levels' ? { level_evidence: [{ quote: 's', why: 's' }], ao_comments: [{ ao: 's', well: 's', fix: 's' }], level_reasoning: 's', level: 'n', within: 'low|mid|high', ...(bands?.some(b => b[2]) ? { ev_reasoning: 's', ev_level: 'n', ev_within: 'low|mid|high' } : {}), to_next_level: 's' }
+      ...(type === 'levels' ? { checks: { term: 's', knows_term: 'yes|partly|no', answers_question: 'yes|partly|no', flawed_points: 'n', explained_points: 'n', only_stated: 'n', sides: 'both|one', context: 'throughout|in places|none', judgement: 'reasoned|stated|none' }, level_evidence: [{ quote: 's', why: 's' }], ao_comments: [{ ao: 's', well: 's', fix: 's' }], level_reasoning: 's', level: 'n', within: 'low|mid|high', ...(bands?.some(b => b[2]) ? { ev_reasoning: 's', ev_level: 'n', ev_within: 'low|mid|high' } : {}), to_next_level: 's' }
         : { points: [{ point: 's', evidence: 's', awarded: 'b', marks: 'n', type: 's', lost: 'knowledge|technique|misread|none' }] }),
       mark_scheme_used: 'official|estimated', confidence: 'high|medium|low', diagram: 's', strengths: ['s'], missing: ['s'], next_steps: ['s'], model_answer: 's', examiner_comment: 's' }),
     cardMark: { points: [{ point: 's', got: 'yes|partly|no' }], score: 'n', missed: ['s'], feedback: 's' },
@@ -605,13 +608,26 @@ Reply with ONLY JSON:
   // books: the maths book chapters among the topics. typed: the topics that are not chapters.
   function topicParts(topic) {
     const all = String(topic || '').split(/[,;]/).map(t => ({ t, books: logic2().bookChapters(t) }));
+    const names = all.map(x => x.t.trim().toLowerCase()).filter(t => t && isListed(t));
+    const loose = wordParts(all.filter(x => !CHAPTER.test(x.t) && !isListed(x.t)).map(x => x.t).join(',')).filter(alts => {
+      const full = alts.flatMap(a => [a, a + 's']).filter(isListed); // "PED" is "Price elasticity of demand"
+      names.push(...full); return !full.length;
+    });
     return Object.assign(wordParts(all.filter(x => !CHAPTER.test(x.t)).map(x => x.t).join(',')), {
+      names, loose,
       books: all.flatMap(x => x.books), typed: wordParts(all.filter(x => !x.books.length).map(x => x.t).join(',')) });
   }
   // A question matches when every word of one of the alternatives for any part appears in its topic, data or question.
   // Short forms (3 letters or fewer) must appear as whole words.
   // A-level Maths chapters go by the chapters of the question instead: "expressions" is a word in questions on any chapter.
+  // A question on another topic of the app's list is off topic, though it may share words ("Supply", "Long-run aggregate supply").
   function topicMatch(q, parts) {
+    const own = plainTopic(q.topic || '').toLowerCase();
+    if (parts.names?.length && q.level === 'alevel' && subjectBook()?.NOTES[q.subject] && isListed(own)) {
+      if (parts.names.includes(own)) return true;
+      if (!parts.loose.length) return false;
+      return topicMatch(q, parts.loose);
+    }
     const books = parts.books?.length ? parts.books : null, alevel = q.subject === 'Maths' && q.level === 'alevel';
     if (books && alevel && logic2().inChapters(q, books)) return true;
     const by = books && alevel ? parts.typed : parts;
@@ -688,6 +704,15 @@ Reply with ONLY JSON:
     'Business|Edexcel': { 8: '2 each for knowledge, application, analysis and evaluation', 10: '2 for knowledge, 2 for application, 3 for analysis and 3 for evaluation', 12: '2 for knowledge, 2 for application, 4 for analysis and 4 for evaluation', 20: '4 for knowledge, 4 for application, 6 for analysis and 6 for evaluation' },
   };
   const skillRule = (subject, level, board, marks) => { const t = level === 'alevel' && SKILLS[`${subject}|${board}`]?.[Number(marks)]; return t ? `\n- Marks for each skill in this question: ${t}. A mark scheme given above that says otherwise wins.` : ''; };
+  // What real top answers look like, from the reasons examiners gave for the marks of real scripts.
+  function standard(subject, level, board, marks, question) {
+    const m = Number(marks) || 0;
+    if (level !== 'alevel' || m < 9 || isMaths(subject)) return '';
+    const judge = /evaluat|assess|discuss|justify|to what extent|recommend|do you agree|how far|\bview\b/i.test(question);
+    if (!judge) return '\n- What real full-mark answers to this kind of question look like: two reasons, each explained in a few linked steps and used on this context. One very well explained reason can be enough. No judgement or conclusion is needed, so never ask for one. About 120 to 200 words can get full marks.';
+    if (subject === 'Psychology') return '\n- What real top-level answers look like: a short, accurate description, then three or four evaluation points, each explained (what the study or criticism shows AND what it means for the theory). Slips in names, dates or percentages do not lower the level.';
+    return `\n- What real top-level answers to this kind of question look like: one side explained in linked steps, the other side explained in linked steps, both used on the context or a real example, then a conclusion that answers the question with a reason. A conclusion that says when it is true and when it is not ("it depends on the firm's aims: if..., then...") IS a supported judgement. ${m >= 20 ? 'Three or four paragraphs' : 'Two or three paragraphs'} are enough. The level below the top is for answers with only one side well explained, or where the context is hard to see.`;
+  }
   const paper = ({ subject, level, board } = {}) => (level === 'alevel' && PAPERS[`${subject}|${board}`]) || null;
   const boardBands = (marks, about) => { const t = paper(about)?.bands[Number(marks)]; return t ? parseBands(t, marks) : null; };
   const tariffRule = (subject, level, board, max) => {

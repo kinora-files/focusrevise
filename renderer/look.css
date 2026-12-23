@@ -285,6 +285,7 @@ button.dl-name:hover { text-decoration: none; }
 .stars { color: var(--warn); font-size: 1.12em; }
 .mcq-bar { max-width: none; margin-top: 0; margin-bottom: 20px; }
 .mcq-opt { display: flex; align-items: center; gap: 16px; min-height: 58px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r-m); transition: border-color .15s, background .15s; }
+.mcq-opt > span { flex: 1; min-width: 0; } /* one column: words and maths together */
 .mcq-opt:hover:not(:disabled) { background: var(--quiet); }
 .mcq-opt b { display: grid; place-items: center; flex: none; width: 32px; height: 32px; min-width: 32px; border-radius: 9px; background: color-mix(in srgb, var(--panel) 91%, var(--text)); color: var(--text); font-weight: 600; }
 .mcq-opt.picked { box-shadow: 0 0 0 1px var(--accent); } .mcq-opt.picked b { background: var(--accent); color: var(--on-strong); }

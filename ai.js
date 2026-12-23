@@ -68,7 +68,10 @@ const extractJson = t => (typeof module !== 'undefined' && module.exports ? requ
 
 // wait between retries, longest wait for one reply, and longest to keep starting new tries for one request (tests set them lower)
 // second: one second, for waits the AI service itself asks for; patience: the longest such wait worth sitting through
-const retry = { ms: 2000, timeout: 60000, total: 150000, second: 1000, patience: 30 };
+// hedge: how long the main model may stay silent before a spare model is asked the same thing
+const retry = { ms: 2000, timeout: 60000, total: 150000, second: 1000, patience: 30, hedge: 25000 };
+// Google's spare free models, best first. Each has its own capacity and its own daily limit.
+const LITE = 'gemini-flash-lite-latest', SPARES = ['gemini-3-flash-preview', LITE];
 const noShape = new Set(); // models that don't take a fixed reply shape
 const cancelled = () => Object.assign(new Error('Cancelled.'), { cancelled: true });
 const sleep = (ms, signal) => new Promise((ok, no) => {
@@ -163,7 +166,7 @@ async function chat(cfg, messages, { json = false, schema, effort, signal, onTok
   // The reply's shape, strictest first. A model that refuses one gets the next.
   const formats = json ? [schema && ['gemini', 'groq'].includes(cfg.provider) && !noShape.has(model) && { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } }, { type: 'json_object' }, null].filter(f => f !== undefined && f !== false) : [];
 
-  const send = async () => {
+  const send = async (body, signal, onToken) => {
     for (;;) {
       if (formats[0]) body.response_format = formats[0]; else delete body.response_format;
       // Groq can't stream a fixed format.
@@ -178,45 +181,71 @@ async function chat(cfg, messages, { json = false, schema, effort, signal, onTok
       return res;
     }
   };
+  const slow = spare => { retry.slowUntil = Date.now() + 600000; retry.spare = spare; };
+  // The main model says nothing for a while: ask a spare the same thing, and take the first good reply.
+  const race = async () => {
+    const models = [body.model, ...SPARES], stops = models.map(() => new AbortController()), stopAll = () => stops.forEach(c => c.abort());
+    let live = -1; // the one whose words the student is reading
+    const run = i => send({ ...body, model: models[i] }, stops[i].signal, onToken && (t => { if (live < 0) live = i; if (live === i) onToken(t); }));
+    const good = (i, p) => p.then(x => { if (!x.ok) throw x; return [i, x]; });
+    signal?.addEventListener('abort', stopAll);
+    let wait;
+    try {
+      const first = run(0);
+      first.catch(() => {});
+      if (await Promise.race([first.then(() => 1, () => 1), new Promise(ok => { wait = setTimeout(ok, retry.hedge); })]) || live === 0) return await first;
+      // The last one starts when the spare is silent too, or at once when it says no.
+      const spare = good(1, run(1)), next = new Promise(ok => { spare.catch(ok); });
+      const [i, x] = await Promise.any([good(0, first), spare,
+        good(2, Promise.race([next, sleep(retry.hedge / 2, stops[2].signal)]).then(() => run(2)))]);
+      if (i) { slow(models[i]); body.model = models[i]; }
+      return x;
+    } catch (e) {
+      const bad = e.errors ? e.errors[0] : e;
+      if (bad.status && 'ok' in bad) return bad;
+      throw bad;
+    } finally { clearTimeout(wait); stopAll(); signal?.removeEventListener('abort', stopAll); }
+  };
   const busy = s => s >= 500; // 503 "high demand" and other temporary server errors
   let r;
   try {
-    const lite = 'gemini-flash-lite-latest';
-    // It hung in the last 10 minutes: use the quick model now instead of waiting a minute each time.
-    if (cfg.provider === 'gemini' && !cfg.model && Date.now() < (retry.slowUntil || 0)) body.model = lite;
-    // Gemini too slow to answer: the lite model is much quicker, so try it once before giving up on this key.
-    try { r = await send(); } catch (e) {
-      if (e.name !== 'TimeoutError' || cfg.provider !== 'gemini' || body.model === lite) throw e;
-      retry.slowUntil = Date.now() + 600000;
-      body.model = lite; r = await send();
+    const google = cfg.provider === 'gemini', again = () => send(body, signal, onToken);
+    // It hung in the last 10 minutes: use a spare now instead of waiting each time.
+    if (google && !cfg.model && Date.now() < (retry.slowUntil || 0)) body.model = retry.spare || SPARES[0];
+    // Both too slow to answer: the lite model is much quicker, so try it once before giving up on this key.
+    try { r = await (google && !SPARES.includes(body.model) ? race() : again()); } catch (e) {
+      if (e.name !== 'TimeoutError' || !google || body.model === LITE) throw e;
+      slow(LITE);
+      body.model = LITE; r = await again();
     }
-    // Gemini busy or out of quota: switch to the lite model at once (separate capacity and limit) instead of waiting.
-    if (!r.ok && (busy(r.status) || r.status === 429) && cfg.provider === 'gemini' && body.model !== lite) {
-      body.model = lite; r = await send();
+    // Busy or out of quota: go to the spares at once instead of waiting.
+    if (google) for (const spare of SPARES.filter(id => id !== body.model)) {
+      if (r.ok || !(busy(r.status) || r.status === 429 || (r.status === 404 && body.model === SPARES[0]))) break;
+      body.model = spare; r = await again();
     }
     // Server busy: wait a moment and try again (2 more tries).
     for (let i = 1; i <= 2 && !r.ok && busy(r.status); i++) {
       await sleep(retry.ms * i, signal);
-      r = await send();
+      r = await again();
     }
     const usable = id => /flash/.test(id) && !/image|tts|audio|live|embed|preview|exp/.test(id);
     // Default model retired? Pick a current free 'flash' model automatically and remember it.
     if (!r.ok && r.status === 404 && !cfg.model && cfg.provider === 'gemini') {
       const ids = await listModels(cfg).catch(() => []);
       const pick = ids.find(id => usable(id) && !/lite/.test(id)) || ids.find(id => /flash/.test(id));
-      if (pick) { p.defaultModel = pick; body.model = pick; r = await send(); }
+      if (pick) { p.defaultModel = pick; body.model = pick; r = await again(); }
     }
     // Groq retires models often: if the default is gone, pick a current chat model and remember it.
     if (!r.ok && r.status === 404 && !cfg.model && cfg.provider === 'groq') {
       const ids = (await listModels(cfg).catch(() => [])).filter(id => !/guard|whisper|orpheus|tts|allam/.test(id));
       const pick = ids.find(id => /gpt-oss-120b/.test(id)) || ids.find(id => /gpt-oss|qwen|llama/.test(id));
-      if (pick) { p.defaultModel = pick; body.model = pick; r = await send(); }
+      if (pick) { p.defaultModel = pick; body.model = pick; r = await again(); }
     }
     // Still busy: try other free Gemini models (they have separate capacity).
     if (!r.ok && busy(r.status) && cfg.provider === 'gemini') {
       const ids = await listModels(cfg).catch(() => []);
       for (const alt of ids.filter(id => usable(id) && id !== body.model).slice(0, 3)) {
-        body.model = alt; r = await send();
+        body.model = alt; r = await again();
         if (r.ok || !busy(r.status)) break;
       }
     }

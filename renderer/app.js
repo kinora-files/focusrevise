@@ -1397,7 +1397,7 @@ function mcqTestView() {
     let cls = 'mcq-opt';
     if (shown) cls += j === q.answer ? ' right' : j === pick ? ' wrong' : '';
     else if (j === pick) cls += ' picked';
-    return `<button class="${cls}" data-act="mcq-pick" data-j="${j}" ${shown ? 'disabled' : ''} aria-pressed="${j === pick}"><b>${LETTERS[j]}</b> ${esc(o)}</button>`;
+    return `<button class="${cls}" data-act="mcq-pick" data-j="${j}" ${shown ? 'disabled' : ''} aria-pressed="${j === pick}"><b>${LETTERS[j]}</b> <span>${esc(o)}</span></button>`;
   };
   const last = m.i === m.qs.length - 1;
   return `<h1>Multiple choice <span class="muted" style="font-size:.6em">Question ${m.i + 1} of ${m.qs.length}</span></h1>

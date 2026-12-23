@@ -32,4 +32,6 @@ assert(used.length > 100); for (const n of used) assert(drawn.has(n), `no drawin
 const map = js.match(/const MAP = \{([\s\S]*?)\n {2}\};/)[1], missing = new Set();
 for (const f of ['index.html', ...fs.readdirSync(path.join(__dirname, '..', 'renderer')).filter(f => /\.js$/.test(f) && !/bank|mcq|mathsbook|content2|elements|topiclist|look/.test(f))]) for (const e of read(f).match(/\p{Emoji_Presentation}/gu) || []) if (!map.includes(e)) missing.add(`${e} (${f})`);
 assert.deepStrictEqual([...missing], []);
+// Options keep words and maths in one column: loose text next to a maths piece gets split up by the flex layout.
+for (const f of ['app.js', 'features.js']) assert.ok(!/LETTERS\[j\]\}<\/b> \$\{/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8')), 'option text needs its own span: ' + f);
 console.log('look-test: all passed');

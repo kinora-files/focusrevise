@@ -221,7 +221,7 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
   const img = [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:x' } }] }];
   await assert.rejects(chat({ provider: 'cerebras', key: 'k' }, img), /cannot read photos/);
 
-  // Busy server (503): Gemini switches straight to the lite model
+  // Busy server (503): Gemini goes straight to its spare models, the lite one last
   const ai = require('../ai.js'); ai.retry.ms = 1;
   const realFetch = global.fetch, seen = [];
   const reply = (status, obj) => ({ ok: status < 400, status, text: async () => JSON.stringify(obj), json: async () => obj });
@@ -231,7 +231,26 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
     return model === 'gemini-flash-lite-latest' ? reply(200, { choices: [{ message: { content: '{"ok":1}' } }] }) : reply(503, { error: { message: 'high demand' } });
   };
   assert.deepStrictEqual(await chat({ provider: 'gemini', key: 'k' }, [], { json: true }), { ok: 1 });
-  assert.deepStrictEqual(seen, ['gemini-flash-latest', 'gemini-flash-lite-latest']);
+  assert.deepStrictEqual(seen, ['gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-flash-lite-latest']);
+  // The main model says nothing: a spare is asked too, its answer is used, and the main one is stopped and left alone for a while
+  { seen.length = 0; ai.retry.hedge = 5; let stopped = false;
+    global.fetch = (url, o) => { const model = JSON.parse(o.body).model; seen.push(model);
+      return model === 'gemini-flash-latest' ? new Promise((_, no) => o.signal.addEventListener('abort', () => { stopped = true; no(new Error('aborted')); })) : Promise.resolve(reply(200, { choices: [{ message: { content: '{"ok":5}' } }] })); };
+    assert.deepStrictEqual(await chat({ provider: 'gemini', key: 'k' }, [], { json: true }), { ok: 5 });
+    assert.deepStrictEqual(await chat({ provider: 'gemini', key: 'k' }, [], { json: true }), { ok: 5 });
+    assert.deepStrictEqual(seen, ['gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-3-flash-preview']); assert.ok(stopped);
+    // The first spare says no: the last one is asked at once, not after another wait
+    seen.length = 0; ai.retry.slowUntil = 0; ai.retry.hedge = 2000; const t0 = Date.now();
+    global.fetch = (url, o) => { const model = JSON.parse(o.body).model; seen.push(model);
+      return model === 'gemini-flash-latest' ? new Promise((_, no) => o.signal.addEventListener('abort', () => no(new Error('aborted')))) : Promise.resolve(/lite/.test(model) ? reply(200, { choices: [{ message: { content: '{"ok":6}' } }] }) : reply(429, {})); };
+    assert.deepStrictEqual(await chat({ provider: 'gemini', key: 'k' }, [], { json: true }), { ok: 6 });
+    assert.strictEqual(seen.length, 3); assert.ok(Date.now() - t0 < 2900, 'the last spare had to wait'); ai.retry.hedge = 5;
+    // Cancel stops both
+    ai.retry.slowUntil = 0; const c = new AbortController();
+    global.fetch = (url, o) => new Promise((_, no) => o.signal.addEventListener('abort', () => no(new Error('aborted'))));
+    setTimeout(() => c.abort(), 20);
+    await assert.rejects(chat({ provider: 'gemini', key: 'k' }, [], { signal: c.signal }), e => e.cancelled === true);
+    ai.retry.hedge = 25000; }
   global.fetch = async () => reply(503, {});
   await assert.rejects(chat({ provider: 'groq', key: 'k' }, []), /very busy/);
   // Out of quota (429): Gemini tries the lite model, then the next built-in key, then Groq
@@ -241,7 +260,7 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
     const tries = [{ provider: 'gemini', key: 'g1' }, { provider: 'gemini', key: 'g2' }, { provider: 'groq', key: 'g3' }];
     const r = await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true });
     assert.deepStrictEqual(r, { ok: true, data: { ok: 2 } });
-    assert.deepStrictEqual(calls, ['Bearer g1 gemini-flash-latest', 'Bearer g1 gemini-flash-lite-latest', 'Bearer g2 gemini-flash-latest', 'Bearer g2 gemini-flash-lite-latest', 'Bearer g3 openai/gpt-oss-120b']);
+    assert.deepStrictEqual(calls, ['g1', 'g2'].flatMap(k => ['gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-flash-lite-latest'].map(x => `Bearer ${k} ${x}`)).concat('Bearer g3 openai/gpt-oss-120b'));
     // All out of quota: flagged as the limit, with the friendly message
     const r2 = await chatWithBackups(tries.slice(0, 2), [{ role: 'user', content: 'hi' }]);
     assert.strictEqual(r2.ok, false); assert.strictEqual(r2.limit, true); assert.match(r2.error, /limit/);
