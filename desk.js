@@ -97,7 +97,7 @@
   // ---------- Phone companion ----------
   slots.cards = [...(slots.cards || []), () => `<div class="row"><button class="btn ghost small" data-act="phone-open">📱 Review on my phone</button></div>`];
   actions['phone-open'] = async el => {
-    const cards = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => ({ id: c.id, deck: d.name, front: c.front, back: c.back })));
+    const cards = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => ({ id: c.id, deck: d.name, front: c.front + (c.img ? '\n(This card has a picture: look at it on the PC.)' : ''), back: c.back })));
     if (!cards.length) { toast('No cards are due right now. Come back later, or study a deck here.'); return; }
     el.disabled = true;
     const r = await D.phoneStart(cards); el.disabled = false;

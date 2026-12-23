@@ -37,25 +37,24 @@ views.mock = () => {
 async function mockStart(d, btn) {
   const mins = Number(d.mins) || 45, target = Math.max(8, Math.round(mins / (d.level === 'alevel' ? 1.2 : 1)));
   const ctx = { subject: d.subject, level: d.level, board: d.board, topic: d.topic.trim() };
-  const mcqs = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen).slice(0, Math.round(target * 0.25));
-  const maxMarks = mins <= 20 ? 9 : 20;
+  const mcqs = Logic.spread(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), ctx.topic, Math.round(target * 0.25));
+  const maxMarks = mins <= 20 ? 9 : 25;
   // Written questions: unseen first, added until the paper's marks are reached. Copies, so marks from before don't show.
-  const pick = list => {
+  const pick = (list, left) => {
     const out = [];
-    let left = target - mcqs.length;
     for (const q of list) { if (left <= 0) break; if (Number(q.marks) <= left) { out.push({ ...q, got: undefined }); left -= Number(q.marks); } }
     return out;
   };
-  let written = pick(Logic.unseenFirst(Logic.bankMatch(allBank(), { ...ctx, maxMarks }), state.seen));
-  const short = target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0);
+  const inBank = Logic.unseenFirst(Logic.bankMatch(allBank(), { ...ctx, maxMarks }), state.seen), had = new Set(state.seen);
+  const fresh = inBank.filter(q => !had.has(q.id));
+  let written = pick(Logic.spread(fresh, ctx.topic, fresh.length), target - mcqs.length);
+  const gap = () => target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0), short = gap();
   if (short > target * 0.3 && (navigator.onLine || state.settings.provider === 'ollama')) {
     try {
-      const list = await askBatches(Logic.batchPlan(ctx.topic, Math.min(6, Math.ceil(short / 6)), 'practice'),
-        b => Logic.PROMPTS.practice(b.topic, ctx.subject, ctx.level, ctx.board, b.count, Math.min(maxMarks, short), 'mixed', b.focus), btn);
-      const have = new Set(written.map(q => q.question));
-      written = [...written, ...pick(aiPractice(list, ctx, maxMarks).filter(q => !have.has(q.question)))];
-    } catch (e) { if (!mcqs.length && !written.length) { toast(e.message); return; } }
+      written = [...written, ...pick(await writeQuestions(ctx, Math.min(6, Math.ceil(short / 6)), Math.min(maxMarks, short), 'mixed', btn, written), short)];
+    } catch (e) { if (!mcqs.length && !written.length && !inBank.length) { toast(e.message); return; } }
   }
+  written = [...written, ...pick(inBank.filter(q => had.has(q.id)), gap())]; // questions done before only fill what is left
   if (!mcqs.length && !written.length) { toast('No questions found for this subject and level. Try leaving the topic empty.'); return; }
   written.sort((a, b) => a.marks - b.marks);
   Object.assign(mockUI, { phase: 'test', mcqs: mcqs.map(q => Logic.shuffleOptions(q)), written, picks: [], answers: [], ctx, mins, saved: false,
@@ -68,12 +67,13 @@ function mockTestView() {
   return `<h1>Mock exam <span class="muted" style="font-size:.6em">${esc(m.ctx.subject)} · ${mockMarks()} marks · ${m.mins} minutes</span></h1>
     <div class="card warn-box row mock-bar"><b class="grow">⏱️ <span id="mockx-clock">${mcqClockOf(m.ends)}</span> left</b>
       <button class="btn small" data-act="mockx-finish">I've finished: mark it</button></div>
+    ${window.paperTop(m.written)}
     ${m.mcqs.length ? `<h2>Section A: multiple choice (${m.mcqs.length} marks)</h2>${m.mcqs.map((q, i) => `<div class="card stack">
-      <b>A${i + 1}.</b>${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${graphBox(q.graph)}<p style="margin:0">${esc(q.question)}</p>
-      <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${m.picks[i] === j ? 'picked' : ''}" data-act="mockx-pick" data-i="${i}" data-j="${j}" aria-pressed="${m.picks[i] === j}"><b>${LETTERS[j]}</b> ${esc(o)}</button>`).join('')}</div></div>`).join('')}` : ''}
-    ${m.written.length ? `<h2>Section B: written questions</h2>${m.written.map((q, i) => `<div class="card stack">
+      <b>A${i + 1}.</b>${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>
+      <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${m.picks[i] === j ? 'picked' : ''}" data-act="mockx-pick" data-i="${i}" data-j="${j}" aria-pressed="${m.picks[i] === j}"><b>${LETTERS[j]}</b> <span>${esc(o)}</span></button>`).join('')}</div></div>`).join('')}` : ''}
+    ${m.written.length ? `<h2>Section B: written questions</h2>${m.written.map((q, i) => `<div class="card stack">${window.qInfo(q)}
       <div class="row"><b class="grow">B${i + 1}.</b><span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span></div>
-      ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${graphBox(q.graph)}<p style="margin:0">${esc(q.question)}</p>${cmdTip(q.question)}
+      ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>${cmdTip(q.question)}
       <textarea class="mockx-ans" data-i="${i}" rows="${Math.min(14, 3 + Number(q.marks))}" placeholder="Your answer (or write it on paper)">${esc(m.answers[i] || '')}</textarea>
       <div class="row"><button type="button" class="btn ghost small" data-act="dictate" data-target='.mockx-ans[data-i="${i}"]'>🎤 Speak</button></div></div>`).join('')}` : ''}
     <div class="row"><button class="btn big" data-act="mockx-finish">I've finished: mark it</button><button class="btn ghost" data-act="mockx-quit">Give up</button></div>`;
@@ -123,7 +123,7 @@ function mockDoneView() {
     <div class="row"><button class="btn ghost" data-act="mockx-new">New mock exam</button></div>
     ${m.written.length ? `<h2>Section B: mark your answers</h2>${m.written.map((q, i) => `<div class="card" data-src="mock" data-i="${i}">
       <div class="row"><h3 class="grow" style="margin:0">B${i + 1} <span class="muted" style="font-weight:normal">· ${esc(q.topic)}</span></h3><span class="tag">${esc(q.marks)} marks</span></div>
-      <p style="margin-top:8px">${esc(q.question)}</p>
+      <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>
       <div class="case"><b>Your answer:</b> <span style="white-space:pre-wrap">${esc(m.answers[i] || '(written on paper)')}</span></div>
       <div class="self">${q.got !== undefined ? `<div class="card"><b>${q.got} / ${esc(q.marks)}</b> saved.</div>` : selfMarkBox(q)}</div>
       <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
@@ -146,11 +146,12 @@ Object.assign(actions, {
   'mockx-ai': el => {
     const i = Number(el.closest('[data-src]').dataset.i), typed = mockUI.answers[i] || '';
     actions['q-mark'](el);
-    markerUI.typed = typed; render();
+    const box = $('#mark-form [name=typed]'); if (box) { box.value = typed; markerUI.typed = typed; } // into the box: a redraw reads the form back
   },
 });
 view.addEventListener('input', e => {
   if (e.target.classList.contains('mockx-ans')) mockUI.answers[e.target.dataset.i] = e.target.value;
+  if (e.target.classList.contains('essay-box')) essayUI.boxes[e.target.name] = e.target.value;
   if (e.target.classList.contains('warm-ans')) warmUI.answer = e.target.value;
 });
 
@@ -166,7 +167,7 @@ function warmStart() {
   const s = state.settings;
   const due = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => ({ deck: d.id, card: c })));
   const pool = due.length ? due : state.decks.flatMap(d => d.cards.map(c => ({ deck: d.id, card: c })));
-  const cards = [...pool].sort(() => Math.random() - 0.5).slice(0, 3).map(x => ({ type: 'card', ...x, review: due.length > 0 }));
+  const cards = Logic.shuffle(pool).slice(0, 3).map(x => ({ type: 'card', ...x, review: due.length > 0 }));
   const mcq = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), { subject: s.subject, level: s.level, topic: '' }), state.mcqSeen)[0];
   // The shortest question there is (1-4 marks if possible), unseen first.
   const short = Logic.unseenFirst(Logic.bankMatch(allBank(), { subject: s.subject, level: s.level, topic: '', maxMarks: 40 }), state.seen)
@@ -196,15 +197,15 @@ views.warmup = () => {
   }
   if (step.type === 'mcq') {
     const q = step.q, shown = w.pick != null;
-    return `${head}<div class="card stack">${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${graphBox(q.graph)}
+    return `${head}<div class="card stack">${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}${figureBox(q)}
       <p style="font-size:1.1em"><b>${esc(q.question)}</b></p>
-      <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${shown ? (j === q.answer ? 'right' : j === w.pick ? 'wrong' : '') : ''}" data-act="warm-pick" data-j="${j}" ${shown ? 'disabled' : ''}><b>${LETTERS[j]}</b> ${esc(o)}</button>`).join('')}</div>
+      <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${shown ? (j === q.answer ? 'right' : j === w.pick ? 'wrong' : '') : ''}" data-act="warm-pick" data-j="${j}" ${shown ? 'disabled' : ''}><b>${LETTERS[j]}</b> <span>${esc(o)}</span></button>`).join('')}</div>
       ${shown ? `<div class="card ${w.pick === q.answer ? 'good-box' : 'bad-box'}"><b>${w.pick === q.answer ? '✅ Correct' : `❌ The answer is ${LETTERS[q.answer]}`}</b><p>${esc(q.why)}</p></div><div class="row">${next}</div>` : ''}</div>`;
   }
   const q = w.short[0];
   return `${head}<div class="card stack" data-src="warm" data-i="0">
     <div class="row"><b class="grow">Short question · ${esc(q.topic)}</b><span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span></div>
-    ${q.case_study ? `<div class="case">${esc(q.case_study)}</div>` : ''}<p style="margin:0">${esc(q.question)}</p>
+    ${q.case_study ? `<div class="case">${esc(q.case_study)}</div>` : ''}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>
     <textarea class="warm-ans" rows="3" placeholder="Your answer">${esc(w.answer)}</textarea>
     <div class="row"><button class="btn small" data-act="q-self">✔ Check with the mark scheme</button>${next}</div><div class="self"></div></div>`;
 };
@@ -229,7 +230,8 @@ Object.assign(actions, {
 // ---------- Topic checklist (red / amber / green) ----------
 const ckKey = (s = state.settings) => `${s.subject}|${s.level}|${s.board}`;
 const RAG = { r: 'Red: not confident', a: 'Amber: getting there', g: 'Green: confident' };
-const bankTopics = (subject, level) => [...new Set([...allBank(), ...mcqPool()].filter(q => q.subject === subject && q.level === level).map(q => String(q.topic).trim()).filter(Boolean))];
+const bankTopics = (subject, level) => [...new Set([...((window.TOPIC_LIST?.[subject] || {})[level === 'alevel' ? 'alevel' : 'gcse'] || []),
+  ...[...allBank(), ...mcqPool()].filter(q => q.subject === subject && q.level === level).map(q => String(q.topic).trim()).filter(Boolean)])];
 function addTopics(key, names) {
   const list = state.checklist[key] ||= [], have = new Set(list.map(t => t.t.toLowerCase()));
   let n = 0;
@@ -256,16 +258,16 @@ views.checklist = () => {
     : `<div class="card"><p>No topics yet for ${esc(s.subject)} (${esc(Logic.LEVEL_NAMES[s.level] || s.level)}, ${esc(s.board)}). Add them below.</p></div>`}
     <div class="card stack"><h3 style="margin-top:0">Add topics</h3>
       <div class="row"><button class="btn" data-act="ck-ai">✨ Get my exam board's topic list (AI)</button>
-        <button class="btn ghost" data-act="ck-bank">Add topics from the question bank (offline)</button></div>
+        <button class="btn ghost" data-act="ck-bank">Add the common topics list (offline)</button></div>
       <form id="ck-form" class="row"><div class="grow"><input name="t" required placeholder="Type a topic, e.g. Monopoly"></div><button class="btn ghost" type="submit">Add</button></form>
       <p class="muted">AI lists can be wrong or out of date: check them against your exam board's specification (free on their website).</p>
       ${list.length ? '<button class="link" data-act="ck-clear">Remove all topics</button>' : ''}</div>`;
 };
 Object.assign(actions, {
-  'ck-rag': el => { const t = state.checklist[ckKey()][el.dataset.i]; t.rag = t.rag === el.dataset.c ? '' : el.dataset.c; save(); render(); },
-  'ck-del': el => { state.checklist[ckKey()].splice(Number(el.dataset.i), 1); save(); render(); },
+  'ck-rag': el => { const t = state.checklist[ckKey()]?.[el.dataset.i]; if (!t) { render(); return; } t.rag = t.rag === el.dataset.c ? '' : el.dataset.c; save(); render(); },
+  'ck-del': el => { state.checklist[ckKey()]?.splice(Number(el.dataset.i), 1); save(); render(); },
   'ck-clear': () => { if (confirm('Remove every topic from this checklist?')) { delete state.checklist[ckKey()]; save(); render(); } },
-  'ck-bank': () => { const s = state.settings, n = addTopics(ckKey(), bankTopics(s.subject, s.level)); render(); toast(n ? `Added ${n} topics.` : 'No new topics in the question bank for this subject.'); },
+  'ck-bank': () => { const s = state.settings, n = addTopics(ckKey(), bankTopics(s.subject, s.level)); render(); toast(n ? `Added ${n} topics.` : 'No new topics for this subject.'); },
   'ck-ai': async el => {
     const s = state.settings;
     try {
@@ -293,14 +295,19 @@ function planTopics(subject) {
 const redTopics = () => Object.entries(state.checklist).flatMap(([k, l]) => l.filter(t => t.rag === 'r').map(t => ({ subject: k.split('|')[0], topic: t.t })));
 
 // ---------- Exam revision plans ----------
+// Adds planner tasks, leaving out ones already planned for that day (the button pressed twice). Returns how many were new.
+function addTasks(list) {
+  const have = new Set(state.tasks.map(t => `${t.day}|${t.text}`)), fresh = list.filter(t => !have.has(`${t.day}|${t.text}`));
+  state.tasks.push(...fresh.map(t => ({ id: uid(), done: false, ...t }))); save();
+  return fresh.length;
+}
 actions['exam-plan'] = el => {
   const e = state.exams.find(x => x.id === el.dataset.id);
   const plan = Logic.examPlan(e, planTopics(e.subject), todayStr());
   if (!plan.length) { toast('The exam is too soon for a plan. Do a mock exam instead.'); return; }
   const topics = planTopics(e.subject).length;
   if (!confirm(`Add ${plan.length} revision tasks for ${e.subject}, one a day until ${dayName(plan[plan.length - 1].day)}?${topics ? '' : '\n\nTip: add topics in the Topic checklist first, so each day has a topic.'}\nYou can delete any task you don't want.`)) return;
-  plan.forEach(p => state.tasks.push({ id: uid(), ...p, done: false }));
-  save(); render(); toast(`Added ${plan.length} tasks. See them in the week view.`);
+  const n = addTasks(plan); render(); toast(n ? `Added ${n} tasks. See them in the week view.` : 'This plan is already in your planner.');
 };
 
 // ---------- Formula sheets ----------
@@ -341,11 +348,45 @@ function savePdf(title, body, file) {
     table{border-collapse:collapse;width:100%} td,th{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top} th{background:#EEF4FB}
     .muted{color:#555;font-size:9pt} .tag{border:1px solid #bbb;border-radius:10px;padding:0 6px;font-size:9pt} .r{color:#B03A2E} .a{color:#8A6D00} .g{color:#2E7D4F}</style></head>
     <body><h1>${esc(title)}</h1>${body}<p class="muted">Made with FocusRevise on ${esc(new Date().toLocaleDateString('en-GB'))}.</p></body></html>`;
-  window.api.savePdf(html, file).then(r => { if (r.ok) toast('PDF saved and opened.'); else if (r.error) toast(`Could not save the PDF: ${r.error}`); });
+  window.api.savePdf(html, file).then(r => { if (r.ok) { if (!r.print) toast('PDF saved and opened.'); } else if (r.error) toast(`Could not save the PDF: ${r.error}`); });
 }
 
+// The practice questions on screen as a paper to print: one after another, no answer lines (students write on their own lined paper). The mark scheme is a separate file.
+function paperHtml(qs, ctx, answers) {
+  const marks = qs.reduce((n, q) => n + (Number(q.marks) || 0), 0), many = n => `${n} mark${Number(n) === 1 ? '' : 's'}`;
+  const chapters = [...new Set(qs.flatMap(q => { const c = Logic2.chapters(q).list; return c.length ? c : [String(q.topic || '').trim()]; }).filter(Boolean))];
+  const css = `<style>.q{margin:0 0 24px;break-inside:avoid}.t{white-space:pre-line;margin:6px 0;line-height:1.7}.katex-base:has(.mfrac){margin:7px 0}.end{text-align:right;font-weight:bold;margin:8px 0}.graph-box{break-inside:avoid;margin:8px 0}.graph{display:block;width:100%;max-width:420px;height:auto}.case{border:1px solid #999;padding:8px 12px;margin:6px 0}.top td{height:26px}h3{margin:0;font-size:11.5pt;break-after:avoid}</style>`;
+  const q1 = (q, i) => answers
+    ? `<div class="q"><h3>Question ${i + 1} (${many(q.marks)})</h3><ul>${(q.mark_scheme || []).map(l => `<li>${esc(l)}</li>`).join('')}</ul>${q.model_answer ? `<b>Model answer</b><div class="t">${esc(q.model_answer)}</div>${graphBox(q.answer_graph)}` : ''}</div>`
+    : `<div class="q"><h3>Question ${i + 1}</h3>${q.case_study ? `<div class="case t">${esc(q.case_study)}</div>` : ''}${figureBox(q)}<div class="t">${esc(q.question)}</div><div class="end">(Total for Question ${i + 1}: ${many(q.marks)})</div></div>`;
+  const box = document.createElement('div');
+  box.innerHTML = css + (answers ? '' : `<table class="top"><tr><td>Name:</td><td>Date:</td></tr><tr><td>Time: ${Logic.mockMinutes(marks, ctx.level)} minutes</td><td>Mark: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/ ${marks}</td></tr></table>
+    <p>Answer all ${qs.length} questions on your own lined paper. Write the question number next to each answer. Show your working. Marks are in brackets.</p>`) + `<p class="muted">Chapters: ${chapters.map(esc).join(' · ')}</p>` + qs.map(q1).join('');
+  renderMath(box, true);
+  return box.innerHTML;
+}
+Object.assign(actions, {
+  // The test paper was done on paper: its questions and mark scheme go into bulk marking, so only photos of the answers are needed.
+  'paper-mark': () => {
+    const qs = practiceUI.data?.questions || [], M = markerUI; if (!qs.length) return;
+    if (M.busy) { toast('Still marking the last set. Try again when it is done.'); return; }
+    if ((M.ba.trim() || M.baImg.length) && !confirm('Bulk marking already has answers in it. Clear them and mark this paper?')) return;
+    const num = (q, i, body) => `Question ${i + 1} (${q.marks} mark${Number(q.marks) === 1 ? '' : 's'})\n${body}`;
+    Object.assign(M, { bulk: true, ctx: practiceUI.ctx, paper: qs.map(q => q.topic), ba: '', bqImg: [], baImg: [], bsImg: [], bhtml: '',
+      bq: qs.map((q, i) => num(q, i, [q.case_study, q.graph && `Graph shown: ${JSON.stringify(q.graph).slice(0, 700)}`, q.question].filter(Boolean).join('\n'))).join('\n\n'),
+      bs: qs.map((q, i) => num(q, i, (q.mark_scheme || []).join('\n'))).join('\n\n') });
+    go('marker');
+    toast('The questions and mark scheme are in. Now add photos of your answers, then press "Mark them all".');
+  },
+  'paper-save': el => {
+    const qs = practiceUI.data?.questions || []; if (!qs.length) return;
+    const answers = !!el.dataset.answers, ctx = { subject: qs[0].subject, level: qs[0].level }, name = `${ctx.subject} (${Logic.LEVEL_NAMES[ctx.level] || ctx.level})`;
+    savePdf(`${answers ? 'Mark scheme' : 'Practice test paper'}: ${name}`, paperHtml(qs, ctx, answers), `FocusRevise ${answers ? 'mark scheme' : 'test paper'} - ${ctx.subject} ${todayStr()}.pdf`);
+  },
+});
+
 // ---------- Essay planner (PEEL) ----------
-const essayUI = { question: '', marks: '', caseText: '', plan: null, shown: false };
+const essayUI = { question: '', marks: '', caseText: '', plan: null, shown: false, boxes: {} }; // boxes: what the student typed
 const JUDGE = /\b(evaluate|assess|discuss|to what extent|justify|recommend|how far|consider whether|examine)\b/i;
 const EVAL_TIPS = ['It depends on… (how big, how long, who is affected)', 'In the short run… but in the long run…', 'However, this assumes…', 'The most important factor is… because…', 'This is more likely if…'];
 views.essay = () => `<h1>Essay planner</h1>
@@ -361,7 +402,7 @@ function essayFrame() {
   const n = marks <= 9 ? 2 : marks <= 16 ? 3 : 4;
   const paras = Array.isArray(p.paragraphs) && p.paragraphs.length ? p.paragraphs.slice(0, 5) : Array.from({ length: n }, () => ({}));
   const judge = JUDGE.test(q) || paras.some(x => str(x.evaluate));
-  const box = (name, label, val, ph) => `<div><label>${label}</label><textarea class="essay-box" name="${name}" rows="2" placeholder="${esc(ph)}">${esc(str(val) || (typeof val === 'string' ? val : ''))}</textarea></div>`;
+  const box = (name, label, val, ph) => `<div><label>${label}</label><textarea class="essay-box" name="${name}" rows="2" placeholder="${esc(ph)}">${esc(essayUI.boxes[name] ?? str(val))}</textarea></div>`;
   return `<div class="card stack" id="essay-frame">
     ${cmdTip(q)}${p.command ? `<p><b>What the question wants:</b> ${esc(str(p.command))}</p>` : ''}
     <p class="muted">⏱️ ${esc(str(p.timing) || `About ${Logic.mockMinutes(marks, state.settings.level)} minutes: spend the first few planning.`)}</p>
@@ -378,14 +419,14 @@ function essayFrame() {
     <p class="muted">Write full sentences in the boxes, then press the button. Or use the plan to write the essay on paper.${essayUI.plan ? ' The AI plan is a starting point: change anything you disagree with.' : ''}</p></div>`;
 }
 Object.assign(actions, {
-  'essay-blank': () => { const f = $('#essay-form'), d = readForm(f); Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText, plan: null, shown: true }); render(); $('#essay-out')?.scrollIntoView({ behavior: 'smooth' }); },
+  'essay-blank': () => { const f = $('#essay-form'), d = readForm(f); Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText, plan: null, shown: true, boxes: {} }); render(); $('#essay-out')?.scrollIntoView({ behavior: 'smooth' }); },
   'essay-mark': () => {
     const v = name => ($(`#essay-frame [name="${name}"]`)?.value || '').trim();
     const n = $$('#essay-frame .step').length;
     const text = [v('intro'), ...Array.from({ length: n }, (_, i) => ['p', 'e', 'x', 'l', 'v'].map(k => v(k + i)).filter(Boolean).join(' ')), v('concl')].filter(Boolean).join('\n\n');
     if (text.split(/\s+/).length < 15) { toast('Write a bit more in the boxes first.'); return; }
     const marks = Number(essayUI.marks) || '';
-    Object.assign(markerUI, { topic: '', question: essayUI.question, marks, qtype: marks >= 8 ? 'levels' : 'auto', bands: '', caseText: essayUI.caseText || '', scheme: '', typed: text, answer: [], caseImg: [], schemeImg: [], html: '', fromQ: null });
+    Object.assign(markerUI, { topic: '', question: essayUI.question, marks, qtype: marks >= 8 ? 'levels' : 'auto', bands: '', caseText: essayUI.caseText || '', scheme: '', typed: text, answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', fromQ: null });
     go('marker');
   },
 });
@@ -474,7 +515,7 @@ hooks.key.push(e => {
   } else {
     const di = state.decks.indexOf(from), to = state.decks[di + (e.key === 'ArrowLeft' ? -1 : 1)];
     if (!to) return true;
-    moveCard(from.id, cardId, to.id, null); cardsUI.open = to.id; toast(`Card moved to "${to.name}"`);
+    moveCard(from.id, cardId, to.id, null); toast(`Card moved to "${to.name}"`);
   }
   save(); render(); $(`[data-drag-card="${cardId}"]`)?.focus();
   return true;
@@ -536,7 +577,7 @@ const THEMES = { lavender: 'Lavender', sunset: 'Sunset', mint: 'Mint', night: 'N
 function tintOptions(sel) {
   const base = [['cream', 'Cream'], ['blue', 'Soft blue'], ['green', 'Soft green'], ['peach', 'Peach'], ['grey', 'Grey'], ['dark', 'Dark']];
   const all = earned();
-  return opts(base, sel) + all.filter(b => b.theme).map(b => `<option value="${b.theme}" ${b.got ? '' : 'disabled'} ${b.theme === sel ? 'selected' : ''}>${esc(THEMES[b.theme])}${b.got ? ' ✨' : ` (🔒 ${esc(b.need.toLowerCase())})`}</option>`).join('');
+  return opts(base, sel) + all.filter(b => b.theme).map(b => `<option value="${b.theme}" ${b.got ? '' : 'disabled'} ${b.theme === sel ? 'selected' : ''}>${esc(THEMES[b.theme])}${b.got ? '' : ` (${esc(b.need.toLowerCase())})`}</option>`).join('');
 }
 hooks.render.push(() => {
   const fresh = Logic.badges(badgeStats()).filter(b => b.got && !state.badges.includes(b.id));
@@ -581,6 +622,13 @@ hooks.key.push(e => {
 
 // ---------- Voice typing (Groq's free speech-to-text) ----------
 const mic = { rec: null, target: null };
+// Not every phone records webm. Switches the microphone off again if it can't record at all.
+function recorder(stream) {
+  try {
+    const mimeType = ['audio/webm', 'audio/mp4', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported(t));
+    return new MediaRecorder(stream, mimeType ? { mimeType } : {});
+  } catch { stream.getTracks().forEach(t => t.stop()); toast('This device can\'t record sound here.'); return null; }
+}
 let lastField = null;
 document.addEventListener('focusin', e => { if (e.target.matches('textarea, input:not([type]), input[type=text], input[type=search]') && e.target.id !== 'search') lastField = e.target; });
 function micUI(on) { const b = $('#mic-btn'); if (b) { b.setAttribute('aria-pressed', String(on)); b.classList.toggle('recording', on); } $$('[data-act="dictate"]').forEach(x => x.classList.toggle('recording', on)); }
@@ -590,12 +638,12 @@ async function dictate(target) {
   if (!target || !document.contains(target)) { toast('Click in a text box first, then press 🎤.'); return; }
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked.'); return; }
-  const chunks = [], rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+  const chunks = [], rec = recorder(stream); if (!rec) return;
   Object.assign(mic, { rec, target });
   rec.ondataavailable = e => chunks.push(e.data);
   rec.onstop = async () => {
     stream.getTracks().forEach(t => t.stop()); mic.rec = null; micUI(false);
-    const blob = new Blob(chunks, { type: 'audio/webm' });
+    const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
     if (blob.size < 1500) { toast("I didn't hear anything. Try again, a bit closer to the microphone."); return; }
     toast('Turning your speech into text…');
     const r = await window.speechToText(blob); // voice.js: Groq online, or the on-device model
@@ -607,6 +655,8 @@ async function dictate(target) {
 }
 function insertText(el, text) {
   if (!text || !document.contains(el)) { toast(text ? 'The text box has gone: open the page again.' : "I couldn't make out any words. Try again."); return; }
+  // Rich notes box (contenteditable): add the words at the end.
+  if (el.isContentEditable) { el.focus(); getSelection().selectAllChildren(el); getSelection().collapseToEnd(); document.execCommand('insertText', false, ` ${text}`); toast('Added. Check it says what you meant.'); return; }
   const s = el.selectionStart ?? el.value.length, end = el.selectionEnd ?? s, before = el.value.slice(0, s);
   el.value = before + (before && !/\s$/.test(before) ? ' ' : '') + text + el.value.slice(end);
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -616,6 +666,19 @@ actions.dictate = el => { const t = $(el.dataset.target); if (t) t.focus(); dict
 hooks.key.push(e => { if (e.key === 'Escape' && mic.rec) { mic.rec.stop(); return true; } return false; });
 
 // ---------- Weekly summary and the report for a parent or teacher ----------
+// The last 12 weeks, one square a day: darker = more done.
+function heatCard() {
+  const today = new Date(), back = (today.getDay() + 6) % 7 + 77, cells = [];
+  for (let i = back; i >= 0; i--) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    const k = d.toLocaleDateString('en-CA'), n = (state.activity[k] || 0) + (state.focusLog[k] || 0) * 3;
+    cells.push([d, n, n ? Math.min(4, Math.ceil(n / 5)) : 0]);
+  }
+  const days = cells.filter(c => c[1]).length; if (!days) return '';
+  return `<div class="card"><h2 style="margin-top:0">Last 12 weeks</h2><div class="heat" role="img" aria-label="${days} days revised in the last 12 weeks">${cells.map(([d, n, l]) =>
+    `<span class="h${l}" title="${esc(d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}: ${n ? 'revised' : 'rest day'}"></span>`).join('')}</div>
+    <p class="muted" style="margin:10px 0 0">${days} ${days === 1 ? 'day' : 'days'} revised. Darker squares are days you did more.</p></div>`;
+}
 function weekCard() {
   const w = Logic.weekSummary({ focusLog: state.focusLog, activity: state.activity, results: state.results, exams: state.exams, red: redTopics() }, todayStr());
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">📅 Your last 7 days</h2>${speakBtn}</div>
@@ -632,11 +695,11 @@ function weekCard() {
 }
 actions['week-plan'] = () => {
   const w = Logic.weekSummary({ focusLog: state.focusLog, activity: state.activity, results: state.results, exams: state.exams, red: redTopics() }, todayStr());
-  w.plan.forEach((text, i) => {
+  const n = addTasks(w.plan.map((text, i) => {
     const d = new Date(); d.setDate(d.getDate() + 1 + i);
-    state.tasks.push({ id: uid(), subject: w.weak[i]?.subject || state.settings.subject, text, day: d.toLocaleDateString('en-CA'), done: false });
-  });
-  save(); toast(`Added ${w.plan.length} tasks, one a day from tomorrow. See them in the Planner.`);
+    return { subject: w.weak[i]?.subject || state.settings.subject, text, day: d.toLocaleDateString('en-CA') };
+  }));
+  toast(n ? `Added ${n} tasks, one a day from tomorrow. See them in the Planner.` : 'This plan is already in your planner.');
 };
 actions.report = () => {
   const name = ($('#report-name')?.value || '').trim().slice(0, 60);
@@ -670,7 +733,7 @@ view.addEventListener('submit', async e => {
     $('#ck-form [name=t]')?.focus();
   } else if (f.id === 'essay-form') {
     const d = readForm(f);
-    Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText.trim(), plan: null, shown: false });
+    Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText.trim(), plan: null, shown: false, boxes: {} });
     $('#essay-out').innerHTML = '<div class="card"><span class="spinner"></span>Planning…</div>';
     try {
       essayUI.plan = await askAI(Logic.PROMPTS.essay({ subject: d.subject, level: d.level, board: d.board, question: essayUI.question, marks: d.marks, caseStudy: essayUI.caseText }), { btn, cache: true });

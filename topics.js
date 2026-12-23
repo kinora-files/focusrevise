@@ -1,22 +1,29 @@
-/* global state, esc, hooks, current, Logic2, allBank, mcqPool, qList, mcqUI, $, view */
+/* global state, Logic, esc, hooks, current, Logic2, allBank, mcqPool, qList, mcqUI, $, view */
 'use strict';
-// Topics: every question shows all the topics it covers (and the Edexcel Pure Maths chapter at A-level),
+// Every question shows its difficulty in stars and the chapters it covers (Edexcel Pure Maths chapters at A-level),
 // and topic boxes get a "Pick topics" list (multi-select) for the chosen subject and level.
 (() => {
   const S = state;
+  const starTag = (n, about) => `<span class="stars" role="img" aria-label="Difficulty: ${about ? 'about ' : ''}${n} out of 5 stars">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>${about ? ' <span class="muted">(estimate)</span>' : ''}`;
   const tagLine = q => {
     const topics = [...new Set([q.topic, ...(q.topics || [])].map(t => String(t || '').trim()).filter(Boolean))];
-    const chapters = q.subject === 'Maths' && q.level === 'alevel' ? Logic2.pureChapters(q) : [];
-    if (!topics.length && !chapters.length) return '';
-    return `<p class="qtopics muted">${topics.length ? `Covers: <b>${topics.map(esc).join(', ')}</b>` : ''}
-      ${chapters.length ? `<br>📘 Edexcel Pure (approx.): ${chapters.map(c => `Year ${c.y}, Ch ${c.c} ${esc(c.t)}`).join(' · ')}` : ''}</p>`;
+    const ch = Logic2.chapters(q), st = Logic.stars(q), names = ch.list.length ? ch.list : topics;
+    if (!names.length && !st) return '';
+    return `<p class="qtopics">${st ? `${starTag(st.n, st.about)}<br>` : ''}${names.length ? `📘 <b>Chapters:</b> ${names.map(esc).join(' · ')}${ch.about && ch.list.length ? ' <span class="muted">(a guess)</span>' : ''}` : ''}${q.source === 'ai' && q.checked != null ? `<br><span class="muted">${q.checked ? '✔ Double-checked by AI' : '⚠️ Not double-checked: look at the answer carefully'}</span>` : ''}</p>`;
+  };
+  window.qInfo = tagLine;
+  // Top of a practice paper: how hard it is overall, and every chapter in it.
+  window.paperTop = qs => {
+    const st = qs.map(Logic.stars).filter(Boolean); if (qs.length < 2 || !st.length) return '';
+    const names = [...new Set(qs.flatMap(q => { const c = Logic2.chapters(q).list; return c.length ? c : [String(q.topic || '').trim()]; }).filter(Boolean))];
+    return `<div class="card paper-top">${starTag(Math.round(st.reduce((n, s) => n + s.n, 0) / st.length), st.some(s => s.about))} <span class="muted">overall · ${qs.length} questions</span><br>📘 <b>Chapters covered:</b> ${names.map(esc).join(' · ')}</div>`;
   };
   hooks.render.push(() => {
     view.querySelectorAll('[data-src][data-i]').forEach(card => {
       if (card.querySelector('.qtopics')) return;
       const q = qList(card.dataset.src)[Number(card.dataset.i)];
       const head = card.querySelector('.row');
-      if (q && head) head.insertAdjacentHTML('afterend', tagLine(q));
+      if (q && head) head.insertAdjacentHTML('beforebegin', tagLine(q));
     });
     if (current === 'mcq' && mcqUI.phase === 'test' && !view.querySelector('.qtopics')) {
       const q = mcqUI.qs[mcqUI.i], box = view.querySelector('.card.stack');
@@ -25,37 +32,46 @@
   });
 
   // ---------- Pick topics from a list ----------
+  // A-level Maths: the chapters of the book, in book order. Everything else: the topics this app knows, A to Z.
+  const isBook = (subject, level) => subject === 'Maths' && level === 'alevel';
   function topicsFor(subject, level) {
+    if (isBook(subject, level)) return Logic2.BOOK.map(b => b.label);
+    const built = window.TOPIC_LIST?.[subject] || {};
     const names = [
+      ...(built[level === 'alevel' ? 'alevel' : 'gcse'] || []),
       ...[...allBank(), ...mcqPool()].filter(q => q.subject === subject && q.level === level).map(q => q.topic),
       ...Object.entries(S.checklist || {}).filter(([k]) => k.startsWith(`${subject}|${level}|`)).flatMap(([, v]) => v.map(t => t.t)),
     ];
     const seen = new Map();
     names.map(n => String(n || '').trim()).filter(n => n && n.length < 60).forEach(n => { if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n); });
     const list = [...seen.values()].sort((a, b) => a.localeCompare(b));
-    return subject === 'Maths' && level === 'alevel' ? { chapters: Logic2.PURE.map(([y, c, t]) => ({ y, c, t })), list } : { chapters: [], list };
+    return list;
   }
   hooks.render.push(() => {
     view.querySelectorAll('form').forEach(f => {
       const inp = f.querySelector('input[name=topic]');
       if (!inp || !f.querySelector('select[name=subject]') || f.querySelector('.tp-btn')) return;
-      inp.insertAdjacentHTML('afterend', '<button type="button" class="btn ghost small tp-btn" aria-expanded="false">📋 Pick topics from a list</button><div class="tp-box card" hidden></div>');
+      inp.insertAdjacentHTML('afterend', '<button type="button" class="btn ghost small tp-btn" aria-expanded="false">📋 Pick topics or chapters from a list</button><div class="tp-box card" hidden></div>');
     });
   });
   const chosen = inp => new Set(inp.value.split(/\s*[,;]\s*/).map(s => s.trim().toLowerCase()).filter(Boolean));
-  // "Graphs and transformations" would be split into two topics: drop the "and".
-  const clean = t => t.replace(/\s+and\s+/gi, ' ');
+  // A comma in a name would split it into two topics.
+  const clean = Logic.plainTopic;
   function drawBox(f) {
     const box = f.querySelector('.tp-box'), inp = f.querySelector('input[name=topic]');
-    const { chapters, list } = topicsFor(f.querySelector('[name=subject]').value, f.querySelector('[name=level]')?.value || S.settings.level);
+    const at = [f.querySelector('[name=subject]').value, f.querySelector('[name=level]')?.value || S.settings.level], book = isBook(...at), list = topicsFor(...at), heads = at[1] === 'alevel' && window.TOPIC_LIST.groups(at[0]);
     const have = chosen(inp), filter = (box.dataset.q || '').toLowerCase();
     const item = (label, value) => `<label class="tp-item"><input type="checkbox" value="${esc(value)}" ${have.has(value.toLowerCase()) ? 'checked' : ''}> ${esc(label)}</label>`;
+    const groups = l => [...new Set(Logic2.BOOK.map(b => b.group))].map(g => [g, Logic2.BOOK.filter(b => b.group === g && l.includes(b.label))]).filter(([, bs]) => bs.length)
+      .map(([g, bs]) => `<h4 class="tp-h">${esc(g)}</h4><div class="tp-grid">${bs.map(b => item(`${b.c}. ${b.t}`, b.label)).join('')}</div>`).join('');
+    // Topics in course order under headings; anything else the app knows goes last.
+    const course = l => { const inIt = new Set(heads.flatMap(([, ts]) => ts)); return [...heads, ['More topics', l.filter(t => !inIt.has(t))]].map(([g, ts]) => [g, ts.filter(t => l.includes(t))]).filter(([, ts]) => ts.length)
+      .map(([g, ts]) => `<h4 class="tp-h">${esc(g)}</h4><div class="tp-grid">${ts.map(t => item(t, clean(t))).join('')}</div>`).join(''); };
     const shown = list.filter(t => !filter || t.toLowerCase().includes(filter));
     box.innerHTML = `<div class="row"><div class="grow"><input class="tp-q" placeholder="Filter the list…" value="${esc(box.dataset.q || '')}" aria-label="Filter topics"></div>
       <button type="button" class="btn ghost small tp-clear">Clear</button><button type="button" class="btn small tp-done">Done</button></div>
-      ${chapters.length ? `<h4 style="margin:8px 0 4px">📘 Edexcel Pure Maths chapters</h4><div class="tp-grid">${chapters.filter(c => !filter || c.t.toLowerCase().includes(filter)).map(c => item(`Y${c.y} Ch ${c.c}: ${c.t}`, clean(c.t))).join('')}</div>` : ''}
-      <h4 style="margin:8px 0 4px">Topics${chapters.length ? ' from the question banks' : ''}</h4>
-      ${shown.length ? `<div class="tp-grid">${shown.map(t => item(t, clean(t))).join('')}</div>` : '<p class="muted">No topics saved for this subject yet. Type one in the box, or add some on the Topic checklist page.</p>'}
+      <p class="muted" style="margin:6px 0">${book ? 'The chapters of the A-level Maths books. Questions stay inside the chapters you tick.' : `${list.length} topics.`} Type in the filter box to find one fast.</p>
+      ${shown.length ? book ? groups(shown) : heads ? course(shown) : `<div class="tp-grid">${shown.map(t => item(t, clean(t))).join('')}</div>` : '<p class="muted">No topics saved for this subject yet. Type one in the box, or add some on the Topic checklist page.</p>'}
       <p class="muted" style="margin:6px 0 0">Tick as many as you like: they go into the topic box, separated by commas.</p>`;
   }
   view.addEventListener('click', e => {

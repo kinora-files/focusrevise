@@ -19,7 +19,7 @@
 
   // ---------- Just start ----------
   function justStart() {
-    const task = S.tasks.find(t => !t.done && t.day === todayStr()) || S.tasks.find(t => !t.done);
+    const task = S.tasks.find(t => !t.done && t.day === todayStr()) || S.tasks.filter(t => !t.done).sort((a, b) => a.day.localeCompare(b.day))[0];
     timer.running = false; clearInterval(timer.id); timerReset('work');
     timer.total = timer.left = 5 * 60;
     timer.intention = dueCount() ? 'Flashcards that are due' : task ? task.text : 'Anything small for 5 minutes';
@@ -85,8 +85,13 @@
 
   // ---------- Study together (same Wi-Fi) ----------
   const room = { host: null, join: null, peers: [], hostInfo: null, err: '' };
-  const me = () => ({ name: (S.settings.roomName || 'Me').slice(0, 30), doing: timer.running ? `${timer.phase === 'work' ? '🎯 Focusing' : '☕ On a break'} · ${fmt(Math.max(0, timer.left))} left${timer.intention ? ` · ${timer.intention}` : ''}` : '⏸ Not started' });
-  LAN?.onPeer(p => { if (p.peers) { room.peers = p.peers; if (current === 'focus') render(); } });
+  const friend = `Friend ${Math.floor(10 + Math.random() * 90)}`; // two people who typed no name must not look like one
+  const me = () => ({ name: (S.settings.roomName || friend).slice(0, 30), doing: timer.running ? `${timer.phase === 'work' ? '🎯 Focusing' : '☕ On a break'} · ${fmt(Math.max(0, timer.left))} left${timer.intention ? ` · ${timer.intention}` : ''}` : '⏸ Not started' });
+  const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName); // a redraw would close or empty it
+  LAN?.onPeer(p => {
+    if (p.stopped && room.host) { clearInterval(roomTimer); Object.assign(room, { host: null, peers: [] }); toast('The room was closed: too many wrong codes were tried. Start it again for a new code.'); if (current === 'focus') render(); }
+    if (p.peers) { room.peers = p.peers; if (current === 'focus' && !typing()) render(); }
+  });
   let roomTimer = null;
   async function roomTick() {
     if (room.host) { LAN.update(me()); room.peers = room.peers.filter(p => Date.now() - p.t < 30000); }
@@ -94,7 +99,7 @@
       const r = await LAN.pull(room.join.address, ['/room', { code: room.join.code, ...me() }]);
       if (r.ok) { room.hostInfo = r.data.host; room.peers = r.data.peers.filter(p => p.name !== me().name); room.err = ''; } else room.err = r.error;
     }
-    if (current === 'focus' && !document.activeElement?.closest?.('.room-card input')) render();
+    if (current === 'focus' && !typing()) render();
   }
   slots.focus = [...(slots.focus || []), () => {
     if (!LAN) return '';
@@ -148,7 +153,7 @@
     <label><input type="checkbox" data-act-change="set" name="plainView" ${S.settings.plainView ? 'checked' : ''}> Plain view: hide pictures and decorations, text in one narrow column</label>
     <label>Wind-down from <input type="time" data-act-change="set" name="windDown" value="${esc(S.settings.windDown || '')}" style="width:auto"> (clear it to turn off)</label>
     ${F ? `<label><input type="checkbox" data-act-change="set" name="distractWatch" ${S.settings.distractWatch ? 'checked' : ''}> Distraction nudge: during a focus block, if a game or a site like YouTube or TikTok is in front for 15 seconds, get a gentle reminder. Checked on this PC only; nothing is saved or sent.</label>` : ''}
-    <label><input type="checkbox" data-act-change="set" name="hyperGuard" ${S.settings.hyperGuard ? 'checked' : ''}> Hyperfocus guard: remind me to take a break after <input type="number" min="45" max="240" step="15" data-act-change="set" name="hyperMins" value="${Number(S.settings.hyperMins) || 90}" style="width:70px"> minutes of focus</label>
+    <label><input type="checkbox" data-act-change="set" name="hyperGuard" ${S.settings.hyperGuard ? 'checked' : ''}> Hyperfocus guard: remind me to take a break after <input type="number" min="45" max="240" step="15" data-act-change="set" name="hyperMins" aria-label="Minutes before the break reminder" value="${Number(S.settings.hyperMins) || 90}" style="width:70px"> minutes of focus</label>
     <label><input type="checkbox" data-act-change="set" name="rewardsOn" ${S.settings.rewardsOn ? 'checked' : ''}> Give me a reward from my reward menu after each focus block</label>
     <label>My reward menu (one per line)<textarea id="rewards" rows="4">${esc(S.rewards.join('\n'))}</textarea></label>
     <div class="row"><button class="btn ghost small" data-act="rewards-save">Save rewards</button></div></div>`];

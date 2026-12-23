@@ -18,13 +18,13 @@
   // Tab (Quizlet, spreadsheets), then " - ", then comma or semicolon (CSV with quotes).
   function parseCards(text) {
     const lines = String(text).replace(/\r/g, '').split('\n').filter(l => l.trim());
-    const csv = (l, sep) => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
+    const csv = (l, sep) => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q && ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
     return lines.map(l => {
       // Each line picks its own separator, so a mixed paste still works.
       const sep = l.includes('\t') ? '\t' : / - /.test(l) ? ' - ' : l.includes(';') && !l.includes(',') ? ';' : ',';
       const p = sep === ',' || sep === ';' ? csv(l, sep) : (() => { const i = l.indexOf(sep); return [l.slice(0, i), l.slice(i + sep.length)]; })();
       return [String(p[0] || '').trim(), p.slice(1).join(sep === ',' ? ', ' : ' ').trim()];
-    }).filter(([f, b]) => f && b);
+    }).filter(([f, b], i) => f && b && !(i === 0 && /^(front|term|question|word)$/i.test(f) && /^(back|definition|answer|meaning)$/i.test(b)));
   }
   view.addEventListener('input', e => { if (e.target.form?.id === 'paste-form' && e.target.name === 'text') { const n = parseCards(e.target.value).length; $('#paste-n').textContent = n ? `${n} cards found` : ''; } });
 
@@ -40,24 +40,8 @@
   // ---------- Calendar export and progress report ----------
   slots.progress = [...(slots.progress || []), () => `<div class="card stack"><h3 style="margin:0">📤 Share your plan and progress</h3>
     <div class="row"><button class="btn ghost small" data-act="ics-export">📅 Exams and plan to my calendar (.ics)</button>
-    <button class="btn ghost small" data-act="report-pdf">📄 Progress report (PDF)</button></div>
+    <button class="btn ghost small" data-act="report">📄 Progress report (PDF)</button></div>
     <p class="muted" style="margin:0">The calendar file opens in Outlook, Google Calendar or a phone. The report is handy for parents, tutors or a SENCo.</p></div>`];
-  function reportHtml() {
-    const days = [...Array(28)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 27 + i); return d.toLocaleDateString('en-CA'); });
-    const blocks = days.reduce((n, d) => n + (S.focusLog[d] || 0), 0), recent = S.results.filter(r => r.date >= days[0]);
-    const weak = Logic.weakTopics(S.results).slice(0, 8), strong = Logic.weakTopics(S.results).slice(-5).reverse();
-    const cards = S.decks.reduce((n, d) => n + d.cards.length, 0);
-    const ck = Object.entries(S.checklist).map(([k, list]) => { const [sub, lv] = k.split('|'); const c = x => list.filter(t => t.rag === x).length; return `<tr><td>${esc(sub)} (${esc(lv)})</td><td>${c('g')}</td><td>${c('a')}</td><td>${c('r')}</td><td>${list.length}</td></tr>`; }).join('');
-    const row = r => `<tr><td>${esc(r.subject)}</td><td>${esc(r.topic)}</td><td>${r.avg}%</td><td>${r.n}</td></tr>`;
-    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>body{font-family:Verdana,sans-serif;font-size:11pt;line-height:1.5;color:#222}h1{color:#2E6DB4}table{border-collapse:collapse;width:100%;margin:6px 0 14px}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}.big{font-size:20pt;font-weight:bold;color:#2E6DB4}.grid{display:flex;gap:24px}</style></head><body>
-      <h1>FocusRevise progress report</h1><p>${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} · last 4 weeks</p>
-      <div class="grid"><div><div class="big">${blocks}</div>focus blocks</div><div><div class="big">${streakDays()}</div>day streak</div><div><div class="big">${recent.length}</div>questions and quizzes marked</div><div><div class="big">${cards}</div>flashcards (${dueCount()} due)</div></div>
-      <h2>Topics to work on</h2>${weak.length ? `<table><tr><th>Subject</th><th>Topic</th><th>Recent average</th><th>Times tested</th></tr>${weak.map(row).join('')}</table>` : '<p>No marked work yet.</p>'}
-      ${strong.length > 2 ? `<h2>Strongest topics</h2><table><tr><th>Subject</th><th>Topic</th><th>Recent average</th><th>Times tested</th></tr>${strong.map(row).join('')}</table>` : ''}
-      ${ck ? `<h2>Topic checklist (green / amber / red)</h2><table><tr><th>Course</th><th>Green</th><th>Amber</th><th>Red</th><th>Total</th></tr>${ck}</table>` : ''}
-      <h2>Upcoming exams</h2>${S.exams.filter(e => Logic.daysUntil(e.date) >= 0).sort((a, b) => a.date.localeCompare(b.date)).map(e => `<p>${esc(e.subject)} ${esc(e.paper || '')}: ${esc(e.date)} (${Logic.daysUntil(e.date)} days)</p>`).join('') || '<p>None added.</p>'}
-      <p style="color:#666;font-size:9pt">Scores come from AI marking and quizzes in the app: a guide, not a teacher's assessment.</p></body></html>`;
-  }
 
   // ---------- Copy everything to another PC (same Wi-Fi) ----------
   const copy = { share: null };
@@ -65,7 +49,7 @@
     <p class="muted" style="margin:0">Both PCs on the same Wi-Fi. On the PC that has your work, press Send. On the other PC, type the address and code. The code works once.</p>
     ${copy.share ? `<p>Ready. On the other PC type: address <b>${esc(copy.share.address)}</b>, code <b>${esc(copy.share.code)}</b> <button class="btn ghost small" data-act="copy-stop">Cancel</button></p>`
       : `<div class="row"><button class="btn ghost small" data-act="copy-send">📤 Send from this PC</button><span>or receive:</span><input id="copy-addr" placeholder="192.168.1.20:51234" style="width:170px"><input id="copy-code" placeholder="6-digit code" style="width:110px" inputmode="numeric"><button class="btn ghost small" data-act="copy-get">📥 Receive</button></div>`}</div>` : ''];
-  A.lan?.onPeer(p => { if (p.done && copy.share) { copy.share = null; toast('✅ Your work was copied to the other PC.'); if (current === 'settings') render(); } });
+  A.lan?.onPeer(p => { if (p.stopped && copy.share) { copy.share = null; toast('Sending stopped: too many wrong codes were tried. Press Send for a new code.'); if (current === 'settings') render(); } if (p.done && copy.share) { copy.share = null; toast('✅ Your work was copied to the other PC.'); if (current === 'settings') render(); } });
 
   // ---------- Phone: today's tasks and the timer ----------
   const D = A.desk;
@@ -83,14 +67,13 @@
     e.preventDefault(); e.stopImmediatePropagation();
     const d = Object.fromEntries(new FormData(e.target)), cards = parseCards(d.text);
     if (!cards.length) { toast('No cards found. Put the front and back on one line, separated by a tab or a comma.'); return; }
-    S.decks.push({ id: uid(), name: d.name.trim().slice(0, 60), subject: S.settings.subject, cards: cards.map(([front, back]) => ({ id: uid(), front, back, box: 1 })) });
-    ui.paste = false; save(); render(); toast(`🃏 ${cards.length} cards added.`);
+    ui.paste = false; addCards(d.name.trim().slice(0, 60) || 'Pasted cards', S.settings.subject, cards.map(([front, back]) => ({ front, back }))); render();
   }, true);
   Object.assign(actions, {
     'paste-open': () => { ui.paste = !ui.paste; render(); },
     'apkg-export': async el => {
       el.disabled = true;
-      const r = await A.cardsExport(S.decks.map(d => ({ name: d.name, cards: d.cards.map(c => ({ front: c.front, back: c.back, img: c.img })) })), `FocusRevise cards ${todayStr()}`);
+      const r = await A.cardsExport(S.decks.map(d => ({ name: d.name, group: d.group || '', cards: d.cards.map(c => ({ front: c.front, back: c.back, img: c.img })) })), `FocusRevise cards ${todayStr()}`);
       el.disabled = false;
       if (!r.ok) toast(r.error); else if (r.data) toast(`✅ ${r.data} cards saved. Double-click the file to open it in Anki.`);
     },
@@ -111,12 +94,7 @@
       if (!ev.length) { toast('Add exams or planned tasks first.'); return; }
       const text = Logic3.ics(ev);
       if (A.saveFile) { if (await A.saveFile('focusrevise.ics', text)) toast('📅 Saved. Open the file to add it to your calendar.'); }
-      else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar' })); a.download = 'focusrevise.ics'; a.click(); }
-    },
-    'report-pdf': async el => {
-      el.disabled = true;
-      try { const r = await A.savePdf(reportHtml(), `FocusRevise report ${todayStr()}.pdf`); if (r?.error) toast(r.error); }
-      finally { el.disabled = false; }
+      else download('focusrevise.ics', text, 'text/calendar');
     },
     'copy-send': async () => {
       flushSave();
@@ -130,10 +108,11 @@
       el.disabled = true; const r = await A.lan.pull(address, ['/data', { code }]); el.disabled = false;
       if (!r.ok) { toast(r.error); return; }
       const data = r.data;
-      if (!data?.settings || !Array.isArray(data.tasks)) { toast("That didn't look like FocusRevise work."); return; }
+      try { Logic2.checkBackup(JSON.stringify(data)); } catch { toast("That didn't look like FocusRevise work."); return; }
       const n = data.decks?.reduce((a, d) => a + d.cards.length, 0) || 0;
       if (!confirm(`Replace everything on this PC with the other PC's work (${data.decks?.length || 0} decks, ${n} cards, ${data.tasks.length} tasks)? Save a backup first if this PC has work you want to keep.`)) return;
-      state = fromSaved(data); save(); flushSave(); toast('✅ Copied. Restarting the page…'); setTimeout(() => location.reload(), 800);
+      state = fromSaved(data); save(); flushSave(); localStorage.removeItem('fr-sync-seen'); // or sync would count this PC's old items as deleted
+      toast('✅ Copied. Restarting the page…'); setTimeout(() => location.reload(), 800);
     },
   });
 })();

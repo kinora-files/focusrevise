@@ -66,7 +66,8 @@
   // Mocks count most, then recent scores, then how many checklist topics are green.
   function predicted({ mocks = [], results = [], rag = null }) {
     const avg = xs => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-    const parts = [[avg(mocks.slice(0, 3).map(m => m.pct)), 0.5], [avg(results.slice(-15).map(r => r.pct)), 0.3],
+    const newest = [...mocks].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))); // an old paper added today is still old
+    const parts = [[avg(newest.slice(0, 3).map(m => m.pct)), 0.5], [avg(results.slice(-15).map(r => r.pct)), 0.3],
       [rag && rag.total ? ((rag.green + rag.amber * 0.5) / rag.total) * 100 : null, 0.2]].filter(([v]) => v !== null);
     if (!parts.length) return null;
     const w = parts.reduce((a, [, x]) => a + x, 0);
@@ -190,15 +191,190 @@
     [2, 11, 'Integration', /by parts|by substitution|differential equation|trapezium rule/i],
     [2, 12, 'Vectors', /three dimensions|3d|\bk\b.*vector|\bi\s*\+\s*\d*\s*j\s*[+-]\s*\d*\s*k/i],
   ];
-  const PURE_TOPICS = PURE.map(([y, c, t]) => `${t} (Pure Y${y} ch ${c})`);
-  // Chapters a question touches, most likely first (the chosen topic counts double).
-  function pureChapters(q) {
-    const text = [q.question, q.case_study, (q.mark_scheme || []).join(' '), q.model_answer, q.why, (q.options || []).join(' ')].filter(Boolean).join(' ');
-    const topic = [q.topic, ...(q.topics || [])].join(' ');
-    return PURE.map(([y, c, t, re]) => ({ y, c, t, score: (re.test(text) ? 1 : 0) + (re.test(topic) || topic.toLowerCase().includes(t.toLowerCase()) ? 2 : 0) }))
-      .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c).slice(0, 3);
+
+  // Statistics and Mechanics Year 1 and Year 2, the other two books of the same course.
+  const APPLIED = [
+    [1, 1, 'Data collection', /\bsampling|\bsample frame|census|stratified|large data set/i],
+    [1, 2, 'Measures of location and spread', /standard deviation|variance|interquartile|percentile|\bcoding\b/i],
+    [1, 3, 'Representations of data', /histogram|box plot|outlier|cumulative frequency/i],
+    [1, 4, 'Correlation', /correlation|regression line|scatter/i],
+    [1, 5, 'Probability', /probabilit|venn|tree diagram|mutually exclusive/i],
+    [1, 6, 'Statistical distributions', /binomial distribution|discrete random variable|\\sim\s*(\\?\w+\{)?B\b|probability distribution/i],
+    [1, 7, 'Hypothesis testing', /hypothes|critical region|significance level/i],
+    [1, 8, 'Modelling in mechanics', /modelling assumption|modelled as a particle/i],
+    [1, 9, 'Constant acceleration', /suvat|constant acceleration|velocity-time graph|free ?fall|vertically upwards/i],
+    [1, 10, 'Forces and motion', /newton's|resultant force|pulley|connected particles|tension/i],
+    [1, 11, 'Variable acceleration', /variable acceleration|displacement[^.]*t\^|velocity[^.]*t\^/i],
+    [2, 1, 'Regression correlation and hypothesis testing', /product moment|exponential model[^.]*regression|\brho\b/i],
+    [2, 2, 'Conditional probability', /conditional probabilit|given that[^.]*probabilit|P\(\w\s*(\||\\mid)/i],
+    [2, 3, 'The normal distribution', /normal(ly)? distribut|\\sim\s*(\\?\w+\{)?N\b/i],
+    [2, 4, 'Moments', /\bmoments?\b|uniform rod|\btilt/i],
+    [2, 5, 'Forces and friction', /friction|rough (inclined )?plane|inclined plane/i],
+    [2, 6, 'Projectiles', /projectile|projected (from|with|at)/i],
+    [2, 7, 'Applications of forces', /limiting equilibrium|static|ladder|resolving forces/i],
+    [2, 8, 'Further kinematics', /\\mathbf\{?i\}?[^.]*(velocity|acceleration|m s)|vectors in kinematics/i],
+  ];
+  // Every chapter of the A-level Maths books, in book order. label is what the student picks and what a question shows.
+  const BOOK = [['Pure', PURE], ['Stats & Mech', APPLIED]].flatMap(([book, list]) => list.map(([y, c, t, re]) => ({ group: `${book} Year ${y}`, y, c, t, re, label: `${book} Year ${y} Ch ${c}: ${t}` })));
+  const plain = t => String(t || '').toLowerCase().replace(/\b(and|the)\b/g, ' ').replace(/[^a-z]+/g, ' ').trim();
+  // The chapters a typed or picked topic names: a full label is one chapter, a bare title ("Vectors") every chapter called that.
+  const bookChapters = text => {
+    const one = BOOK.filter(b => b.label.toLowerCase() === String(text || '').trim().toLowerCase());
+    return (one.length ? one : BOOK.filter(b => plain(text) === plain(b.t))).map(b => b.label);
+  };
+  // Does an A-level Maths question stay inside the picked chapters? The AI names every chapter a question needs: all must be picked.
+  // Questions with no named chapters (the built-in ones) go by their most likely chapter.
+  function inChapters(q, picked) {
+    const { list, about } = chapters(q);
+    if (!about) return list.length > 0 && list.every(c => picked.includes(c));
+    const g = guess(q); return g.some(x => x.score === g[0].score && picked.includes(x.label));
   }
 
-  const api = { PURE, PURE_TOPICS, pureChapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  // Chapters a question touches, most likely first (the chosen topic counts double).
+  function guess(q) {
+    const text = [q.question, q.case_study, (q.mark_scheme || []).join(' '), q.model_answer, q.why, (q.options || []).join(' ')].filter(Boolean).join(' ');
+    const topic = [q.topic, ...(q.topics || [])].join(' ');
+    return BOOK.map(b => ({ ...b, score: (b.re.test(text) ? 1 : 0) + (b.re.test(topic) || topic.toLowerCase().includes(b.t.toLowerCase()) ? 2 : 0) }))
+      .filter(x => x.score).sort((a, b) => b.score - a.score || a.y - b.y || a.c - b.c);
+  }
+
+  // Chapters to show: the ones the AI named, checked against the real list, else a guess from key words (about: true).
+  function chapters(q) {
+    if (q.subject !== 'Maths' || q.level !== 'alevel') return { list: [...new Set((q.chapters || []).map(c => String(c).trim()).filter(Boolean))].slice(0, 4), about: false };
+    const named = (q.chapters || []).map(s => { const m = String(s).match(/(\d)\D+(\d+)/); return m && BOOK.find(b => b.y === +m[1] && b.c === +m[2] && plain(s).includes(plain(b.t))); }).filter(Boolean);
+    if (named.length || Array.isArray(q.chapters)) return { list: [...new Set(named.map(b => b.label))].slice(0, 4), about: false };
+    return { list: guess(q).slice(0, 3).map(b => b.label), about: true };
+  }
+
+  // ---------- What to revise today ----------
+  // Retests: a topic scored under 60% comes back 2, 7 and 21 days later. Worked out from the saved scores, so nothing extra is stored.
+  const RETEST = [2, 7, 21], WEAK = 60;
+  const addDays = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+  const daysFrom = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
+  const topicKey = t => `${t.subject}|${String(t.topic).trim().toLowerCase()}`;
+  function byTopic(results) {
+    const g = new Map();
+    for (const r of results || []) {
+      if (!r?.topic || !r.date || r.kind === 'paper' || /^(past paper|mixed)$/i.test(r.topic)) continue;
+      const k = topicKey(r);
+      if (!g.has(k)) g.set(k, { subject: r.subject, topic: String(r.topic).trim(), list: [] });
+      g.get(k).list.push(r);
+    }
+    for (const t of g.values()) t.list.sort((a, b) => a.date.localeCompare(b.date));
+    return [...g.values()];
+  }
+  const lastAvg = t => { const l = t.list.slice(-3); return l.reduce((n, r) => n + r.pct, 0) / l.length; };
+  function retests(results) {
+    return byTopic(results).map(t => {
+      const weak = t.list.findLastIndex(r => r.pct < WEAK); if (weak < 0) return null;
+      const start = t.list[weak].date, passed = [...new Set(t.list.slice(weak + 1).map(r => r.date))].filter(d => d > start); // one a day counts
+      if (passed.length >= RETEST.length) return null;
+      const n = passed.length, gap = RETEST[n] - (n ? RETEST[n - 1] : 0);
+      return { subject: t.subject, topic: t.topic, due: addDays(passed.at(-1) || start, gap), step: n + 1 };
+    }).filter(Boolean).sort((a, b) => a.due.localeCompare(b.due));
+  }
+  // 'ready': 3 tries or more on different days, the last 3 at 70% or better on average, tried in the last 30 days, no retest waiting.
+  function readiness(results, today) {
+    const due = new Map(retests(results).map(r => [topicKey(r), r])), out = {};
+    for (const t of byTopic(results)) {
+      const avg = lastAvg(t), r = due.get(topicKey(t)), days = new Set(t.list.map(x => x.date)).size, age = daysFrom(t.list.at(-1).date, today), wait = r ? daysFrom(today, r.due) : 0;
+      out[topicKey(t)] = avg < WEAK ? { state: 'weak', text: 'Needs work' }
+        : r ? { state: 'retest', text: wait <= 0 ? 'Retest now' : `Retest in ${wait} day${wait === 1 ? '' : 's'}` }
+          : avg < 70 ? { state: 'nearly', text: 'Nearly there' }
+            : t.list.length < 3 || days < 2 ? { state: 'nearly', text: `Good start: try ${Math.max(1, 3 - t.list.length)} more on another day` }
+              : age > 30 ? { state: 'nearly', text: 'Check you still know it' } : { state: 'ready', text: 'Ready for the exam' };
+    }
+    return out;
+  }
+  // Today's list, most useful first: due flashcards, retests, the weakest topic (subjects with a near exam first), then planned tasks.
+  function dayPlan({ results, exams, tasks, due, today, mins = 60 }) {
+    const left = s => Math.min(...(exams || []).filter(e => e.subject === s && e.date >= today).map(e => daysFrom(today, e.date)), 999);
+    const rush = s => Math.max(0, 30 - left(s)), soon = s => (left(s) < 999 ? ` (exam in ${left(s)} day${left(s) === 1 ? '' : 's'})` : '');
+    const out = []; let used = 0;
+    const add = (id, kind, text, m, more = {}) => { if (used && used + m > mins) return; used += m; out.push({ id, kind, text, mins: m, done: false, ...more }); };
+    if (due) add('cards', 'cards', `Review ${due} flashcard${due === 1 ? '' : 's'}`, Math.min(15, Math.max(3, Math.ceil(due * 0.4))));
+    retests(results).filter(r => r.due <= today).sort((a, b) => rush(b.subject) - rush(a.subject)).slice(0, 2)
+      .forEach(r => add(`r|${topicKey(r)}`, 'retest', `Retest: ${r.topic}${soon(r.subject)}`, 10, { subject: r.subject, topic: r.topic }));
+    const score = t => 100 - lastAvg(t) + rush(t.subject) * 2;
+    byTopic(results).filter(t => lastAvg(t) < WEAK && !out.some(o => o.topic && topicKey(o) === topicKey(t)))
+      .sort((a, b) => score(b) - score(a)).slice(0, (exams || []).some(e => left(e.subject) <= 14) ? 2 : 1)
+      .forEach(t => add(`w|${topicKey(t)}`, 'weak', `Learn: ${t.topic}${soon(t.subject)}`, 20, { subject: t.subject, topic: t.topic }));
+    // The student's own plan is never cut to fit the time.
+    (tasks || []).filter(t => !t.done && t.day && t.day <= today).forEach(t => out.push({ id: `t|${t.id}`, kind: 'task', text: t.text, mins: 15, done: false, subject: t.subject, task: t.id }));
+    return out;
+  }
+  // Can this backup be opened again, and is everything in it? Returns what it holds, or throws.
+  function checkBackup(text, now) {
+    const b = JSON.parse(text);
+    if (!b?.settings || ![b.tasks, b.decks, b.results].every(Array.isArray)) throw new Error('parts are missing');
+    const count = s => ({ decks: s.decks.length, cards: s.decks.reduce((n, d) => n + d.cards.length, 0), tasks: s.tasks.length, scores: s.results.length, notes: (s.notes || []).length });
+    const got = count(b), want = now ? count(now) : got;
+    for (const k of Object.keys(want)) if (got[k] !== want[k]) throw new Error(`${want[k] - got[k]} ${k} missing`);
+    return got;
+  }
+
+  // ---------- The app's own sums check: an AI can guess a figure and another AI can agree with it ----------
+  const graph = typeof module !== 'undefined' && module.exports ? require('./graph.js') : root.Graph;
+  // LaTeX made only of numbers -> its value, or null when it has letters, angles, ±, a list or anything else unsure.
+  function numeric(tex) {
+    let s = String(tex).replace(/\\(left|right|,|;|!| |displaystyle)/g, '').replace(/\{,\}|(?<=\d),(?=\d{3}(?!\d))/g, '').replace(/\\[dt]frac/g, '\\frac').replace(/[£$]/g, '');
+    for (let i = 0; i < 8 && /\\(frac|sqrt)/.test(s); i++) {
+      s = s.replace(/\\frac\s*(\d)\s*(\d)/g, '(($1)/($2))').replace(/\\sqrt\s*(\d)/g, 'sqrt($1)')
+        .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '(($1)/($2))').replace(/\\sqrt\s*\{([^{}]*)\}/g, 'sqrt($1)').replace(/\^\s*\{([^{}]*)\}/g, '^($1)');
+    }
+    s = s.replace(/\^\s*\{([^{}]*)\}/g, '^($1)').replace(/\\(times|cdot)/g, '*').replace(/\\div/g, '/').replace(/\\pi/g, 'pi').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, '');
+    if (!/\d/.test(s) || /[a-z]/i.test(s.replace(/sqrt|pi/g, '')) || /[^\w.+\-*/^()]/.test(s)) return null;
+    const f = graph.compileFn(s), v = f ? f(0) : NaN;
+    return Number.isFinite(v) ? v : null;
+  }
+  const decimals = s => (String(s).replace(/\{,\}/g, '').match(/^\s*[-£$]*\s*\d+\.(\d+)\s*$/) || ['', ''])[1].length;
+  const phi = z => { // normal distribution, area to the left (error under 0.0000002)
+    const t = 1 / (1 + 0.2316419 * Math.abs(z));
+    const p = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return z > 0 ? 1 - p : p;
+  };
+  const binomial = (n, p, k) => { let t = Math.pow(1 - p, n), sum = t; if (k < 0) return 0; for (let i = 1; i <= Math.min(k, n); i++) { t *= (n - i + 1) / i * p / (1 - p); sum += t; } return sum; };
+  // The first wrong sum or probability in an answer, or null.
+  // shortcut: reads only plain-number steps and P(X ... k) with one distribution in the question; algebra is left to the AI check.
+  function wrongSum(q) {
+    const answer = [q.model_answer, q.why, ...(Array.isArray(q.mark_scheme) ? q.mark_scheme : [])].filter(Boolean).join('\n'), all = `${q.question || ''}\n${answer}`;
+    for (const m of answer.matchAll(/\\\(([\s\S]*?)\\\)/g)) {
+      const sides = m[1].split(/=|\\approx|\\simeq/);
+      if (/\\(pm|mp|ne|neq|text|circ|sin|cos|tan|begin|implies|Rightarrow|bmod)|[<>%:;]|\\[lg]e/.test(sides.slice(0, -1).join('='))) continue;
+      for (let i = 1; i < sides.length; i++) {
+        const right = sides[i].replace(/\\text\s*\{[^}]*\}(\^\{?-?\d\}?)?|\\(dots|ldots|ldotp)|\.\.\.|…/g, ''), a = numeric(sides[i - 1]), b = numeric(right);
+        if (a === null || b === null) continue;
+        const d = decimals(right), exact = /^[\d\s+\-()]*$/.test(sides[i - 1].replace(/\\(times|cdot)/g, '')) && /^\s*-?\d*[1-9]\s*$/.test(right);
+        if (Math.abs(a - b) > (exact ? 1e-9 : Math.max(1.01 * 10 ** -d * (d || /^\s*-?\d+\s*$/.test(right) ? 0.5 : 0), Math.abs(a) * 0.005))) return `${sides[i - 1].trim()} = ${right.trim()}`;
+      }
+    }
+    // Probabilities: only when the question has one distribution, so it is clear which one is meant.
+    const tidy = all.replace(/\\left|\\right|\\[,;! ]|\\text\s*\{([^}]*)\}|\\mathrm\s*\{([^}]*)\}/g, '$1$2').replace(/\\leq?(?![a-z])|≤/g, '<=').replace(/\\geq?(?![a-z])|≥/g, '>=');
+    const one = re => { const s = new Set([...tidy.matchAll(re)].map(m => `${+m[1]}|${+m[2]}|${m[3] || ''}`)); return s.size === 1 ? [...s][0].split('|') : null; };
+    const bi = one(/\bB\s*\(\s*(\d+)\s*,\s*(0?\.\d+)\s*\)/g), no = one(/\bN\s*\(\s*(-?\d+\.?\d*)\s*,\s*(\d+\.?\d*)\s*(\^\s*\{?2)?/g);
+    if (!!bi === !!no) return null;
+    // Not after a + or -: in "P(X <= 9) - P(X <= 4) = 0.8782 - ..." the figure is not P(X <= 4).
+    for (const m of tidy.matchAll(/(?<![-+]\s*)P\s*\(\s*([A-Z])\s*(<=|>=|<|>|=)\s*(-?\d+\.?\d*)\s*\)\s*(?:=|\\approx)\s*(0?\.\d{3,})/g)) {
+      if (m[1] === 'Z') continue;
+      const k = +m[3], said = +m[4], d = m[4].split('.')[1].length; let v;
+      if (bi) { const F = x => binomial(+bi[0], +bi[1], x); v = { '<=': F(k), '<': F(k - 1), '>': 1 - F(k), '>=': 1 - F(k - 1), '=': F(k) - F(k - 1) }[m[2]]; }
+      else { const z = (k - no[0]) / (no[2] ? +no[1] : Math.sqrt(no[1])); v = m[2] === '=' ? null : /</.test(m[2]) ? phi(z) : 1 - phi(z); }
+      // Normal tables round z to 2 decimal places, so allow a little more there.
+      if (v !== null && Math.abs(v - said) > (bi ? 10 ** -d : 0.003)) return `P(${m[1]} ${m[2]} ${m[3]}) = ${m[4]}`;
+    }
+    // A binomial critical region: each tail is the largest one that stays within the significance level.
+    const levels = new Set([...tidy.matchAll(/(\d+\.?\d*)\s*\\?%[\s\\)]*(?:level of )?significance/g)].map(m => +m[1]));
+    if (bi && levels.size === 1 && !/as close|closest|nearest/i.test(tidy)) for (const m of tidy.matchAll(/[Cc]ritical region[^.\nP]{0,60}?\bX\s*(<=|>=|<|>)\s*(\d+)(?:[^.\nP\d]{0,25}?\bX\s*(<=|>=|<|>)\s*(\d+))?/g)) {
+      const max = [...levels][0] / 100 / (m[3] || /\\neq?(?![a-z])|≠|two-tail/i.test(tidy) ? 2 : 1), F = x => binomial(+bi[0], +bi[1], x);
+      for (const [sign, k] of [[m[1], +m[2]], [m[3], +m[4]]]) {
+        if (!sign) continue;
+        const c = sign === '<' ? k - 1 : sign === '>' ? k + 1 : k, low = sign[0] === '<', tail = x => (low ? F(x) : 1 - F(x - 1));
+        if (tail(c) > max || tail(low ? c + 1 : c - 1) <= max) return `critical region X ${sign} ${k}`;
+      }
+    }
+    return null;
+  }
+
+  const api = { wrongSum, retests, readiness, dayPlan, checkBackup, PURE, BOOK, bookChapters, inChapters, chapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -154,7 +154,7 @@
     if (!target) { toast('Click in the answer box first, then press ∑.'); return; }
     try { await loadScript('vendor/mathlive/mathlive.min.js'); } catch (e) { toast(e.message); return; }
     const ML = window.MathLive;
-    if (ML?.MathfieldElement) { ML.MathfieldElement.fontsDirectory = 'vendor/mathlive/fonts'; ML.MathfieldElement.soundsDirectory = null; }
+    if (ML?.MathfieldElement) { ML.MathfieldElement.fontsDirectory = 'vendor/katex/fonts'; ML.MathfieldElement.soundsDirectory = null; }
     const o = document.createElement('div'); o.id = 'calm';
     o.innerHTML = `<div class="calm-box stack" style="text-align:left;width:min(680px,92vw)"><h2 style="margin:0">∑ Maths keyboard</h2>
       <p class="muted" style="margin:0">Type normally: / makes a fraction, ^ a power, sqrt a square root. Or use the on-screen keyboard.</p>
@@ -195,9 +195,7 @@
       if (k === 'x') o.remove();
       if (k === 'say') speak(word);
       if (k === 'card') {
-        let deck = S.decks.find(d => d.name === 'Word meanings');
-        if (!deck) { deck = { id: uid(), name: 'Word meanings', subject: S.settings.subject, cards: [] }; S.decks.push(deck); }
-        deck.cards.push({ id: uid(), front: `What does "${word}" mean?`, back: meaning || '(add the meaning)', box: 1 }); save(); toast('Added to "Word meanings".');
+        if (meaning) addCards('Word meanings', S.settings.subject, [{ front: `What does "${word}" mean?`, back: meaning }]); else toast('No meaning found yet, so there is nothing to put on the card.');
       }
     });
     const [d, sl] = await Promise.all([net(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`), net(`https://api.datamuse.com/words?sl=${encodeURIComponent(word)}&max=6`)]);
@@ -240,13 +238,12 @@
   slots.practice = [...(slots.practice || []), () => `<div class="card row"><span class="grow">🎯 <b>Command word drill</b>: Explain, Evaluate, Assess… know exactly what each one wants (2 minutes, no AI).</span><button class="btn small" data-act="cw-go">Start drill</button></div>`];
   const cw = { qs: [], i: 0, right: 0 };
   actions['cw-go'] = () => {
-    const pool = Logic2.COMMANDS.slice().sort(() => Math.random() - 0.5).slice(0, 8);
-    cw.qs = pool.map(([word, def]) => ({ def, word, opts: [word, ...Logic2.COMMANDS.filter(c => c[0] !== word).sort(() => Math.random() - 0.5).slice(0, 3).map(c => c[0])].sort(() => Math.random() - 0.5) }));
+    const mix = Logic.shuffle, pool = mix(Logic2.COMMANDS).slice(0, 8);
+    cw.qs = pool.map(([word, def]) => ({ def, word, opts: mix([word, ...mix(Logic2.COMMANDS.filter(c => c[0] !== word)).slice(0, 3).map(c => c[0])]) }));
     cw.i = 0; cw.right = 0; drawCw();
   };
   function drawCw(picked) {
-    let o = $('#cw'); if (!o) { o = document.createElement('div'); o.id = 'calm'; o.className = 'cw'; o.setAttribute('id', 'cw'); document.body.append(o); }
-    o.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(20,30,40,.55);display:grid;place-items:center';
+    let o = $('#cw'); if (!o) { o = document.createElement('div'); o.id = 'cw'; document.body.append(o); }
     if (cw.i >= cw.qs.length) {
       o.innerHTML = `<div class="calm-box"><h2>${cw.right} / ${cw.qs.length}</h2><p>${cw.right >= 7 ? 'Brilliant: you know your command words.' : 'Go through the ones you missed, then try again.'}</p>
         <div class="row" style="justify-content:center"><button class="btn" data-c="again">Again</button><button class="btn ghost" data-c="x">Close</button></div></div>`;

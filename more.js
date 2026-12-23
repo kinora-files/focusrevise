@@ -13,8 +13,7 @@
   if (S.settings.fsrsStart) Logic2.setStart(S.settings.fsrsStart);
   const G = { again: 1, hard: 2, good: 3, easy: 4 };
   function refit(manual) {
-    const r = Logic3.fitFsrs(S.reviewLog, Logic2.W.slice());
-    if (!r) { if (manual) toast(`Needs 400 reviews first (you have ${S.reviewLog.length}).`); return; }
+    if (S.reviewLog.length < 400) { if (manual) toast(`Needs 400 reviews first (you have ${S.reviewLog.length}).`); return; }
     Logic2.setStart(null);
     const fresh = Logic3.fitFsrs(S.reviewLog, Logic2.W.slice());
     if (fresh && fresh.loss < fresh.before - 1e-4) { S.settings.fsrsStart = fresh.weights.slice(0, 4).map(x => +x.toFixed(3)); Logic2.setStart(S.settings.fsrsStart); if (manual) toast('✅ Card timing now fitted to your memory.'); }
@@ -23,7 +22,7 @@
   }
   const oldGrade = actions.grade;
   actions.grade = el => {
-    const deck = S.decks.find(d => d.id === cardsUI.studying), c0 = cardsUI.queue[0], cram = cardsUI.cram;
+    const c0 = cardsUI.queue[0], deck = c0 && deckOf(c0.id), cram = cardsUI.cram;
     const prev = c0 && { fg: c0.fg, rn: c0.rn || 0, last: c0.last, s: c0.s, box: c0.box };
     oldGrade(el);
     if (!c0 || cram || !deck || !S.settings.smart) return;
@@ -43,9 +42,9 @@
   // ---------- Access arrangements in mocks ----------
   const pct = () => Number(S.settings.accessExtra) || 0;
   hooks.render.push(() => {
-    if (mockUI.phase !== 'test') { mockUI.accX = 0; return; }
+    if (mockUI.phase !== 'test') { if (mockUI.accX && mockUI.planned) mockUI.mins = mockUI.planned; mockUI.accX = 0; return; } // the form offers the normal length again
     if (!mockUI.accX) {
-      mockUI.accX = 1;
+      mockUI.accX = 1; mockUI.planned = mockUI.mins;
       if (pct()) { mockUI.ends += mockUI.mins * 60000 * pct() / 100; mockUI.mins = Math.round(mockUI.mins * (1 + pct() / 100)); render(); return; }
     }
   });
@@ -55,14 +54,14 @@
   let rest = 0;
   actions['acc-rest'] = () => {
     rest = Date.now();
+    // The end time moves on while resting. Adding the gap only at the end let the time run out during the break.
+    const hold = () => { const gap = Date.now() - rest; rest += gap; if (mockUI.phase === 'test') mockUI.ends += gap; if (practiceUI.mockEnd) practiceUI.mockEnd += gap; };
+    const id = setInterval(hold, 250);
     const o = document.createElement('div'); o.id = 'calm'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Rest break');
     o.innerHTML = '<div class="calm-box"><h2 style="margin-top:0">⏸ Rest break</h2><p>The clock is stopped. Look away from the page, stretch, breathe slowly. Come back when you are ready.</p><button class="btn big" data-r="go">Carry on</button></div>';
     document.body.append(o);
     o.querySelector('[data-r]').onclick = () => {
-      const gap = Date.now() - rest; o.remove();
-      if (mockUI.phase === 'test') mockUI.ends += gap;
-      if (practiceUI.mockEnd) practiceUI.mockEnd += gap;
-      render();
+      clearInterval(id); hold(); o.remove(); render();
     };
     o.querySelector('[data-r]').focus();
   };
@@ -107,9 +106,106 @@
       '▶ "Just start", study together on the same Wi-Fi, a distraction nudge, hyperfocus guard, rewards, coloured overlays and wind-down mode.',
       '📤 Export to Anki, paste from Quizlet, specification PDF to checklist, calendar export, progress report PDF, copy to another PC, timer and tasks on your phone.',
       '♿ Access arrangements in mocks: extra time, rest breaks and a reader.'],
+    '1.13.0': ['⭐ Daily cards (Flashcards → Daily cards): every folder gives you 10 cards a day, the ones you are most likely to get wrong.',
+      '📚 Miss a day and they stack up, so nothing gets skipped.',
+      '📁 Every new folder gets its own daily cards straight away.'],
+    '1.13.1': ['🎯 Exam-question flashcards are now marked like the examiner: one mark per point in the mark scheme, and differences must be compared directly.',
+      '📷 Use camera now works in the phone app (Android asks once to allow it).'],
+    '1.14.0': ['📚 Bulk marking (Mark my answer → Bulk): send many questions, your numbered answers and the mark scheme, and get them all marked at once.',
+      '📷 Type each part or add photos of it.'],
+    '1.14.1': ['📷 Use camera opens the back camera first, with a button to switch to the front one.'],
+    '1.15.0': ['🎯 Single and bulk marking now use the same marker, so the same answer gets the same mark in both.',
+      '💾 Safer work: a damaged save file is repaired from the newest daily copy, and a restored backup stays restored after a sync.',
+      '⏱️ The focus timer keeps the right time when your phone or PC sleeps, and rest breaks really stop the clock.',
+      '➗ Fairer scores: copying the question back, guessing twice or changing your answer after seeing it no longer counts.',
+      '🛠️ About 100 other fixes.'],
+    '1.16.0': ['📱 Phone app repaired: Notes, Brain dump and the tutor open again, and Read aloud works.',
+      '🔔 Phone: real reminders (even when the app is closed), a page scanner, voice typing, PDF notes, and saving or sharing your files.',
+      '🏠 Home shows one thing to do now, and a short plan for today: cards due, topics to retest, weak topics and your own tasks.',
+      '🔁 Topics you score under 60% on come back after 2, 7 and 21 days. My progress shows which topics are ready for the exam.',
+      '📄 Past papers (Practice questions → Do a past paper): add the PDF and mark scheme, answer one question at a time, get each one marked.',
+      '✍️ Marking highlights the words that earned marks, and "I disagree" gets a second check.',
+      '🃏 Every lost mark becomes a flashcard and goes in your mistake notebook.',
+      '✖ Cancel button while the AI works. If the AI is busy or you are offline, your answer is saved and marked later by itself.',
+      '↩️ Undo: anything you delete can be brought back for 30 days (Settings).',
+      '📦 The Windows app is about a third smaller.'],
+    '1.16.1': ['➗ Maths questions now look like a real exam paper: parts (a), (b), (c) with marks, "Show that" and "Hence", and method and accuracy marks.',
+      '🧭 A shorter menu: the main pages first, everything else under "More pages". Search still finds every page.'],
+    '1.17.0': ['⭐ Every question shows how hard it is (1 to 5 stars) and which chapters it covers. Practice papers show both at the top too.',
+      '🆕 Practice papers use questions you have not seen before. The app throws away any that are too close to ones you have had, or to past papers you added.',
+      '✔ Every question the AI writes is now answered a second time and checked before you see it. The app also checks the sums itself. If a question could not be checked, it says so.',
+      '🎓 Maths stays inside your course (no Further Maths in A-level Maths), in the style of real A-level papers.'],
+    '1.18.0': ['💾 Safer work: if the save file is locked or missing, the app waits or uses the newest daily copy, and tells you. One bad backup no longer stops the sync.',
+      '🎓 Mock exams: "Get this answer AI-marked" now brings your answer with it, and the mark counts in your mock total.',
+      '➗ The maths checker no longer gets stuck, understands degrees, ln and log, and says when it could not read a line.',
+      '🎯 Fairer scores: the same answer or past paper is never counted twice, and extra time works in multiple-choice exams.',
+      '✍️ Essay plans and drafts, poem answers and source answers stay when you leave the page.',
+      '🃏 Anki: maths and powers come in properly, and importing the same file again only adds new cards.',
+      '🛠️ About 100 fixes in all.'],
+    '1.18.1': ['🔑 The free AI now goes through the app\'s own small server (on Cloudflare), which passes your question or photo on to the AI and does not save it. It keeps the shared AI keys out of the app. Your own key, if you use one, still goes straight to the AI.'],
+    '1.19.0': ['↺ Daily cards have a Reset button: 10 fresh cards, with stacked cards and today\'s ticks cleared. Your cards, scores and review dates stay.',
+      '📐 Questions no longer mention a "Figure 1" that is not there. Saved questions are tidied too.'],
+    '1.20.0': ['📐 Triangle questions now come with a drawing, made from the lengths and angles in the question. Saved questions get one too. If two triangles would fit, there is no drawing.'],
+    '1.21.0': ['📐 Sector and circle questions now come with a drawing too: sectors, circle theorems, tangents and circles on axes. Saved questions get one as well. If two different pictures would fit, there is no drawing.'],
+    '1.22.0': ['📐 Solids and joined shapes now come with a drawing too: cylinders, cones, spheres, pyramids, prisms, cuboids, and shapes made from two parts. Saved questions get one as well. If the app is not sure, there is no drawing.'],
+    '1.23.0': [
+      '📄 Practice questions: save your questions as a PDF test paper, with space to write your answers. The mark scheme saves as a separate PDF.',
+      '📘 A-level Maths: pick chapters from the Edexcel books (Pure, and Statistics and Mechanics, Years 1 and 2). Questions now stay inside the chapters you tick.',
+    ],
+    '1.24.0': [
+      '📘 A-level Maths: 90 new exam-style questions and 45 multiple-choice questions, for every chapter of the Edexcel books. They work offline.',
+      '🎯 Questions are shared between the chapters you tick, "Easier" and "Harder" mean it, and you can ask for 12 questions at once.',
+      '📷 New button: Mark my paper from photos. Do your test paper on paper, then add photos of your answers. Scores are saved by chapter.',
+      '✔ Fairer maths marking: rounding costs one mark at most.',
+    ],
+    '1.25.0': [
+      '✨ A new, calmer look on every page, with line icons and clearer buttons. All 10 background colours are redone.',
+      '📈 Home shows today at a glance: focus, days in a row, cards due and your next exam. My progress has a 12-week chart.',
+      '⏱️ The focus timer has a full screen mode. On a PC, press Ctrl + K to jump to any page.',
+      '📱 On a phone, a bar at the bottom opens Home, Cards, Practice and Focus.',
+      '⚙️ The standard font has changed. Liked the old one? Pick Verdana in Settings, under Reading comfort.',
+    ],
+    '1.25.1': [
+      '📄 Test paper PDF: questions come one after another, with no answer lines. Write your answers on your own lined paper.',
+      '🔍 Fractions and powers are bigger in the test paper and mark scheme PDFs.',
+    ],
+    '1.26.0': [
+      '📘 A-level Economics, Business and Psychology: 131 new questions, written for this app. They work offline.',
+      '🎯 Long answers in these subjects are marked with the real exam levels (Edexcel and AQA). In Edexcel Economics, evaluation has its own marks.',
+      '📚 Economics, Business and Psychology topics are now in course order, under headings. New questions stay closer to the topic you tick.',
+      '📈 Economics diagrams are checked. If the points are in the wrong place, the diagram is left out.',
+      '📝 "Include long ones" now goes up to 25 marks.',
+    ],
+    '1.27.0': [
+      '📁 Imported flashcards now sort themselves. Import from psychC and they go in Psychology › psychC, with no dragging.',
+      '🃏 New button in the Windows app: Import a folder. Pick your whole Psychology folder and every deck goes in with the same folders.',
+      '📤 Export to Anki now keeps your folders.',
+    ],
+    '1.28.0': [
+      '📝 New questions and explanations now target the mistakes examiners say students really make, in Maths, Economics, Business and Psychology.',
+      '📐 Maths questions follow the real Edexcel paper design, and hypothesis test questions with a wrong critical region are thrown away.',
+      '🎯 Edexcel Economics 8-mark questions are marked by points, like the real paper. A curve with the wrong label no longer gets its marks.',
+    ],
+    '1.29.0': [
+      '📈 34 standard Economics diagrams are built in, so an explanation shows the right one with every point in the right place.',
+      '📚 Explanations, flashcards and mind maps now cover what the exam asks for in each topic. Essay plans follow the marks for each skill.',
+      '🧮 Fairer maths marking: working you skipped still counts when the next line proves it. Small powers in photos are read more carefully.',
+      '📐 Maths no longer shows as code inside a sentence or on a flashcard.',
+      '📱 A long web link no longer pushes a page off the screen, and My progress fits on tablets.',
+      '🗑️ Delete decks fast: press the ✕ next to a deck or a whole folder in the deck list. Undo brings it back.',
+    ],
+    '1.30.0': [
+      '📚 Many more questions: every A-level Economics, Business and Psychology topic now has its own quiz and written questions, and Maths has twice as many quiz questions.',
+      '🎯 Pick a topic from the list and you only get questions on that topic.',
+      '📝 Notes for every A-level topic in those three subjects, tips on where marks are lost, and 11 new essays with full model answers.',
+      '✅ Essay marking gives strong answers fairer marks. It can still be too kind to weaker essays, so use the mark as a guide.',
+      '📱 Quiz answers with maths in them no longer get jumbled or run off the phone screen. A backup AI also answers sooner when the main one is stuck.',
+    ],
   };
-  function showNews(v) {
-    const items = NEWS[v] || Object.values(NEWS).pop();
+  // since: the version used before; everything new after it is listed (students often skip versions).
+  const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+  const newsSince = (since, v) => Object.keys(NEWS).filter(k => num(k, since) > 0 && num(k, v) <= 0).reverse().flatMap(k => NEWS[k]);
+  function showNews(v, items = NEWS[v] || Object.values(NEWS).pop()) {
     const o = document.createElement('div'); o.id = 'calm'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', "What's new");
     o.innerHTML = `<div class="calm-box" style="text-align:left;max-width:640px"><h2 style="margin-top:0">🎉 What's new in version ${esc(v)}</h2><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
       <div class="row"><button class="btn" data-n="x">Got it</button><button class="btn ghost" data-n="read">🔊 Read aloud</button></div></div>`;
@@ -123,7 +219,8 @@
     const v = s?.current; if (!v) return;
     // Someone who used an older version (activity saved) sees the news once; brand-new students don't.
     const before = S.settings.seenVersion || (Object.keys(S.activity || {}).length ? 'older' : '');
-    if (before && before !== v && NEWS[v]) setTimeout(() => showNews(v), 1500);
+    const items = before === 'older' ? NEWS[v] || [] : before ? newsSince(before, v) : [];
+    if (items.length) setTimeout(() => showNews(v, items), 1500);
     if (S.settings.seenVersion !== v) { S.settings.seenVersion = v; save(); }
   }).catch(() => {});
 })();

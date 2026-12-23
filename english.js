@@ -59,11 +59,12 @@
         : `<div class="row"><button class="btn ghost small" data-act="en-page" data-d="-1" ${ui.page ? '' : 'disabled'}>◀</button><span>Page ${ui.page + 1} of ${pages}</span><button class="btn ghost small" data-act="en-page" data-d="1" ${ui.page < pages - 1 ? '' : 'disabled'}>▶</button>
           <button class="btn ghost small" data-act="en-read">🔊 Read this page</button><button class="btn ghost small" data-act="en-save-sel">💬 Save the words I selected as a quote</button></div><div class="reader">${list}</div>`}</div>`;
   }
-  const mark = p => { const w = ui.find.trim(); const e = esc(p.length > 400 ? p.slice(Math.max(0, p.toLowerCase().indexOf(w.toLowerCase()) - 150), p.toLowerCase().indexOf(w.toLowerCase()) + 250) : p); return w ? e.replace(new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`) : e; };
-  function addQuote(text) {
+  const mark = p => { const w = ui.find.trim(); const at = p.toLowerCase().indexOf(w.toLowerCase()), s = p.length > 400 ? p.slice(Math.max(0, at - 150), at + 250) : p;
+    return w ? s.split(new RegExp(`(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi')).map((x, i) => (i % 2 ? `<mark>${esc(x)}</mark>` : esc(x))).join('') : esc(s); };
+  async function addQuote(text) {
     text = text.trim().replace(/\s+/g, ' ');
     if (!text) { toast('Select some words in the book first.'); return; }
-    const theme = prompt('Theme or character for this quote (e.g. guilt, Scrooge, power)?', '') ?? '';
+    const theme = await askText('Theme or character for this quote (e.g. guilt, Scrooge, power)?', '') ?? '';
     S.quotes.push({ id: uid(), text: text.slice(0, 600), work: ui.text ? work(ui.text)[1] : '', theme: theme.slice(0, 60), note: '' }); save();
     toast('💬 Saved to your Quote bank.');
   }
@@ -86,8 +87,10 @@
         ${q.note ? `<div class="case">${q.note}</div>` : ''}</li>`).join('') || '<li class="muted">No quotes yet.</li>'}</ul></div>`;
   }
   function quoteQuiz(list) {
+    if (!list.length) { ui.quiz = null; return; }
     const q = list[Math.floor(Math.random() * list.length)], words = q.text.split(/\s+/);
-    const idx = words.map((w, i) => [w.replace(/[^\p{L}'-]/gu, ''), i]).filter(([w]) => w.length > 3).sort((a, b) => b[0].length - a[0].length)[Math.floor(Math.random() * 2)] || [words[0], 0];
+    const best = words.map((w, i) => [w.replace(/[^\p{L}'-]/gu, ''), i]).filter(([w]) => w).sort((a, b) => b[0].length - a[0].length).slice(0, 2);
+    const idx = best[Math.floor(Math.random() * best.filter(([w]) => w.length > 3).length)] || best[0] || [words[0], 0]; // one of the two longest words
     ui.quiz = { kind: 'quote', q, want: idx[0], shown: words.map((w, i) => (i === idx[1] ? w.replace(idx[0], '_'.repeat(Math.max(4, idx[0].length))) : w)).join(' ') };
   }
 
@@ -153,7 +156,7 @@
       ${p ? `<div class="poem"><h3 style="margin:0">${esc(p.title)}</h3><p class="muted">${esc(p.author)}</p><pre class="poem-text">${esc(p.lines.join('\n'))}</pre></div>
         <p><b>Question:</b> In "${esc(p.title)}", how does the poet present ${esc(p.focus)}? [24 marks]</p>
         <ul class="muted"><li>What is it about? What changes?</li><li>Pick 3 words or images. What do they suggest?</li><li>Form and structure: lines, rhyme, stanzas, any shift?</li><li>How does it make the reader feel, and why?</li></ul>
-        <textarea id="poem-ans" rows="8" placeholder="Your answer"></textarea><div class="row"><button class="btn" data-act="poem-mark">Mark it</button></div><div id="poem-out">${ui.poemOut}</div>` : ''}</div>`;
+        <textarea id="poem-ans" rows="8" placeholder="Your answer">${esc(ui.poemAns || '')}</textarea><div class="row"><button class="btn" data-act="poem-mark">Mark it</button></div><div id="poem-out">${ui.poemOut}</div>` : ''}</div>`;
   }
 
   // ---------- History sources ----------
@@ -167,7 +170,7 @@
         <span class="muted">Wikimedia Commons · ${esc(s.licence || '')}</span></div></div>
         <p><b>Think: NOP</b> — <b>N</b>ature (what kind of source?), <b>O</b>rigin (who made it, when?), <b>P</b>urpose (why was it made?).</p>
         <input id="src-enq" placeholder="Enquiry, e.g. How useful is this source for studying women's campaign for the vote?" value="How useful is this source for an enquiry into ${esc(s.topic)}?">
-        <textarea id="src-ans" rows="7" placeholder="Your answer: content, provenance (NOP) and your own knowledge"></textarea><div class="row"><button class="btn" data-act="src-mark">Mark it (8 marks)</button></div><div id="src-out"></div>` : ''}</div>`;
+        <textarea id="src-ans" rows="7" placeholder="Your answer: content, provenance (NOP) and your own knowledge">${esc(ui.srcAns || '')}</textarea><div class="row"><button class="btn" data-act="src-mark">Mark it (8 marks)</button></div><div id="src-out">${ui.srcOut || ''}</div>` : ''}</div>`;
   }
   const strip = h => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, ' ').trim();
 
@@ -206,6 +209,15 @@
   const STOP = new Set('the a an of to and or in on is are be by for with that this it as at from which its their they when into than more less can'.split(' '));
   const keyWords = s => [...new Set(String(s).toLowerCase().match(/[a-z]{3,}/g) || [])].filter(w => !STOP.has(w));
 
+  // What is typed stays when the page is redrawn or left.
+  view.addEventListener('input', e => {
+    if (e.target.id === 'poem-ans') ui.poemAns = e.target.value;
+    else if (e.target.id === 'src-ans') ui.srcAns = e.target.value;
+    else if (e.target.form?.id === 'ao-form' && e.target.name) { S.essayDraft[e.target.name] = e.target.name === 'marks' ? Number(e.target.value) || 30 : e.target.value; save(); }
+  });
+  const put = (sel, html) => { const o = $(sel); if (o) o.innerHTML = html; }; // the student may have left the page
+  const score = (n, max) => Math.max(0, Math.min(max, Math.round(Number(n) || 0))); // an AI can give 30 out of 24
+
   // ---------- Forms ----------
   view.addEventListener('submit', async e => {
     const f = e.target, id = f.id, d = Object.fromEntries(new FormData(f));
@@ -231,9 +243,12 @@
         const aos = AOS[d.subject];
         const r = await askAI([{ role: 'system', content: `You are a fair, encouraging GCSE/A-level ${d.subject} examiner. Mark against these assessment objectives: ${aos.join('; ')}. Use short, plain sentences (the student may have dyslexia). Reply as JSON: {"aos": [{"ao": "AO1", "score": number, "max": number, "good": string, "improve": string}], "total": number, "max": number, "next_step": string}. The maxima must add up to ${d.marks}; weight them as the exam board usually does.` },
           { role: 'user', content: `Question: ${d.question || '(not given)'}\n\nEssay:\n${d.text.slice(0, 12000)}` }], { btn });
-        const rows = (r.aos || []).map(a => `<tr><td><b>${esc(String(a.ao))}</b></td><td>${Number(a.score) || 0}/${Number(a.max) || '?'}</td><td>✅ ${esc(String(a.good || ''))}<br>➡️ ${esc(String(a.improve || ''))}</td></tr>`).join('');
-        ui.aoOut = `<h3>${Number(r.total) || 0}/${Number(r.max) || d.marks}</h3><table class="table"><tbody>${rows}</tbody></table><p><b>Your next step:</b> ${esc(String(r.next_step || ''))}</p><p class="muted">AI marking is a guide. Your teacher's mark is the real one.</p>`;
-        $('#ao-out').innerHTML = ui.aoOut;
+        const list = (Array.isArray(r.aos) ? r.aos : []).filter(a => Number(a?.max) > 0).map(a => ({ ...a, max: Math.round(Number(a.max)), score: score(a.score, Math.round(Number(a.max))) }));
+        const outOf = Number(d.marks) || 30, sum = k => list.reduce((n, a) => n + a[k], 0);
+        const total = list.length && sum('max') === outOf ? sum('score') : score(r.total, outOf); // the total is the sum of the skills
+        const rows = list.map(a => `<tr><td><b>${esc(String(a.ao))}</b></td><td>${a.score}/${a.max}</td><td>✅ ${esc(String(a.good || ''))}<br>➡️ ${esc(String(a.improve || ''))}</td></tr>`).join('');
+        ui.aoOut = `<h3>${total}/${outOf}</h3><table class="table"><tbody>${rows}</tbody></table><p><b>Your next step:</b> ${esc(String(r.next_step || ''))}</p><p class="muted">AI marking is a guide. Your teacher's mark is the real one.</p>`;
+        put('#ao-out', ui.aoOut);
       } else if (id === 'pace-form') {
         startPace(Math.max(5, Math.min(120, Number(d.mins) || 45)), Math.max(1, Math.min(8, Number(d.paras) || 4))); render();
       } else if (id === 'src-find') {
@@ -263,13 +278,14 @@
         S.defs.push({ id: uid(), subject: ui.defSub || S.settings.subject || 'General', term: d.term.trim(), def: d.def.trim() }); save(); render();
       } else if (id === 'def-quiz') {
         const want = keyWords(ui.quiz.d.def), got = new Set(keyWords(d.a)), hit = want.filter(w => got.has(w) || [...got].some(g => g.length > 4 && (g.startsWith(w.slice(0, 5)) || w.startsWith(g.slice(0, 5)))));
-        const pct = want.length ? Math.round((hit.length / want.length) * 100) : 0;
+        const same = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+        const pct = want.length ? Math.round((hit.length / want.length) * 100) : same(d.a) === same(ui.quiz.d.def) ? 100 : 0;
         $('#def-q-out').innerHTML = `<div class="${pct >= 60 ? 'good-box' : 'warn-box'}">${pct >= 60 ? '✅ Good' : '🤏 Not quite'}: you used ${hit.length} of ${want.length} key words.<br><b>Definition:</b> ${esc(ui.quiz.d.def)}<br>${want.filter(w => !hit.includes(w)).length ? `Missing: ${want.filter(w => !hit.includes(w)).map(esc).join(', ')}` : ''}</div><button class="btn small" data-act="def-quiz">Next</button>`;
       }
     } catch (err) { toast(err.message); if (btn) btn.disabled = false; }
   }, true);
 
-  const toCards = (name, cards) => { S.decks.push({ id: uid(), name, subject: S.settings.subject, cards: cards.map(([front, back]) => ({ id: uid(), front, back, box: 1 })) }); save(); toast(`🃏 ${cards.length} cards added to "${name}".`); };
+  const toCards = (name, cards) => addCards(name, S.settings.subject, cards.map(([front, back]) => ({ front, back }))); // pressing again adds only new ones
   Object.assign(actions, {
     'en-tab': el => { ui.tab = el.dataset.k; ui.quiz = null; render(); },
     'en-open': async el => { el.disabled = true; el.innerHTML = '<span class="spinner"></span>Getting the book…'; try { await openText(Number(el.dataset.id)); render(); } catch (e) { toast(e.message); el.disabled = false; el.textContent = work(Number(el.dataset.id))[1]; } },
@@ -298,10 +314,10 @@
       const r = await net('https://poetrydb.org/random/20');
       el.disabled = false;
       if (!r.ok) { toast(r.error); el.textContent = 'Give me a poem'; return; }
-      const list = JSON.parse(r.data).filter(p => Number(p.linecount) >= 6 && Number(p.linecount) <= 32);
+      let list = []; try { list = JSON.parse(r.data).filter(p => Number(p.linecount) >= 6 && Number(p.linecount) <= 32); } catch { /* the poem site sent an error page */ }
       const p = list[0]; if (!p) { toast('No short poem this time. Try again.'); el.textContent = 'Another poem'; return; }
       const FOCUS = ['their feelings', 'the speaker\'s experience', 'nature', 'time', 'love', 'loss'];
-      ui.poem = { title: p.title, author: p.author, lines: p.lines, focus: FOCUS[Math.floor(Math.random() * FOCUS.length)] }; ui.poemOut = ''; render();
+      ui.poem = { title: p.title, author: p.author, lines: p.lines, focus: FOCUS[Math.floor(Math.random() * FOCUS.length)] }; ui.poemOut = ui.poemAns = ''; render();
     },
     'poem-read': () => speak(`${ui.poem.title}, by ${ui.poem.author}. ${ui.poem.lines.join('\n')}`),
     'poem-mark': async el => {
@@ -309,15 +325,16 @@
       try {
         const p = ui.poem, r = await askAI([{ role: 'system', content: 'You mark GCSE English Literature unseen poetry answers out of 24 (AO1 ideas and quotes 12, AO2 language, form and structure 12). Be encouraging; short plain sentences. Reply as JSON: {"score": number, "good": string, "improve": string, "model_point": string}' },
           { role: 'user', content: `Poem "${p.title}" by ${p.author}:\n${p.lines.join('\n')}\n\nQuestion: how does the poet present ${p.focus}?\n\nAnswer:\n${ans.slice(0, 8000)}` }], { btn: el });
-        ui.poemOut = `<div class="card"><h3 style="margin-top:0">${Number(r.score) || 0}/24</h3><p>✅ ${esc(String(r.good || ''))}</p><p>➡️ ${esc(String(r.improve || ''))}</p>${r.model_point ? `<p><b>A strong point you could make:</b> ${esc(String(r.model_point))}</p>` : ''}</div>`;
-        $('#poem-out').innerHTML = ui.poemOut;
+        if (ui.poem !== p) return; // another poem was opened meanwhile
+        ui.poemOut = `<div class="card"><h3 style="margin-top:0">${score(r.score, 24)}/24</h3><p>✅ ${esc(String(r.good || ''))}</p><p>➡️ ${esc(String(r.improve || ''))}</p>${r.model_point ? `<p><b>A strong point you could make:</b> ${esc(String(r.model_point))}</p>` : ''}</div>`;
+        put('#poem-out', ui.poemOut);
       } catch (e) { toast(e.message); }
     },
     'src-pick': async el => {
       const s = ui.srcList[Number(el.dataset.i)];
       el.disabled = true; const img = await net(s.thumb, 'image'); el.disabled = false;
       if (!img.ok) { toast(img.error); return; }
-      ui.src = { ...s, img: img.data }; render();
+      ui.src = { ...s, img: img.data }; ui.srcAns = ui.srcOut = ''; render();
     },
     'src-mark': async el => {
       const s = ui.src, ans = $('#src-ans').value, enq = $('#src-enq').value;
@@ -325,7 +342,9 @@
       try {
         const r = await askAI([{ role: 'system', content: 'You mark GCSE History "how useful is this source" answers out of 8: credit content, provenance (nature, origin, purpose) and own contextual knowledge. Short plain sentences. Reply as JSON: {"score": number, "good": string, "improve": string}' },
           { role: 'user', content: `Source: ${s.title}. Made by: ${s.artist || 'unknown'}. Date: ${s.date || 'unknown'}. Description: ${s.desc.slice(0, 800)}\nEnquiry: ${enq}\n\nAnswer:\n${ans.slice(0, 6000)}` }], { btn: el });
-        $('#src-out').innerHTML = `<div class="card"><h3 style="margin-top:0">${Number(r.score) || 0}/8</h3><p>✅ ${esc(String(r.good || ''))}</p><p>➡️ ${esc(String(r.improve || ''))}</p></div>`;
+        if (ui.src !== s) return;
+        ui.srcOut = `<div class="card"><h3 style="margin-top:0">${score(r.score, 8)}/8</h3><p>✅ ${esc(String(r.good || ''))}</p><p>➡️ ${esc(String(r.improve || ''))}</p></div>`;
+        put('#src-out', ui.srcOut);
       } catch (e) { toast(e.message); }
     },
     'pl-pick': el => { const [name, lat, lon, kind] = PLACES[Number(el.dataset.i)]; ui.place = { name, lat, lon, kind }; ui.placeOut = ''; render(); },
@@ -342,25 +361,27 @@
         m = t.map((v, i) => [+(v / (n[i] || 1)).toFixed(1), +(rain[i] / 10).toFixed(0)]);
         (S.dataCache ||= {})[key] = { t: Date.now(), m }; save();
       }
+      if (ui.place !== p) return; // another place was opened meanwhile
       const MO = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '), maxR = Math.max(...m.map(x => x[1]), 10), lo = Math.min(0, ...m.map(x => x[0]));
       const bars = m.map(([, r], i) => `<div title="${MO[i]}: ${r} mm" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center"><div style="width:70%;height:${(r / maxR) * 120}px;background:#5b9bd5"></div><small>${MO[i]}</small></div>`).join('');
       ui.placeOut = `<h3>Climate of ${esc(p.name)} (average 2014–2023)</h3>${graphBox({ title: 'Average temperature', x_label: 'Month', y_label: '°C', x: [1, 12], y: [Math.floor(lo), Math.ceil(Math.max(...m.map(x => x[0])) + 2)], numbers: true, lines: [{ label: '°C', points: m.map((x, i) => [i + 1, x[0]]), curve: true }] })}
         <p><b>Rainfall (mm a month)</b></p><div style="display:flex;gap:2px;align-items:flex-end;height:140px;max-width:520px">${bars}</div>
         <p>Warmest month: ${MO[m.findIndex(x => x[0] === Math.max(...m.map(y => y[0])))]} (${Math.max(...m.map(x => x[0]))} °C) · coldest: ${Math.min(...m.map(x => x[0]))} °C · range ${(Math.max(...m.map(x => x[0])) - Math.min(...m.map(x => x[0]))).toFixed(1)} °C · total rain ${m.reduce((a, x) => a + x[1], 0)} mm a year.</p>
         <p class="muted">Weather data: Open-Meteo (ERA5), free, CC BY 4.0.</p>`;
-      $('#pl-out').innerHTML = ui.placeOut;
+      put('#pl-out', ui.placeOut);
     },
     'pl-facts': async el => {
       const p = ui.place;
       try {
         const r = await askAI([{ role: 'system', content: 'You help UK GCSE Geography students learn case studies. Only give facts you are confident about; say "check your textbook" for any number you are unsure of. Reply as JSON: {"summary": string, "sections": [{"heading": string, "points": [string]}]}' },
           { role: 'user', content: `Case study: ${p.name} (${p.kind}). Give the usual exam headings (e.g. causes, effects, responses; or opportunities and challenges) with 3-5 short facts each.` }], { btn: el, cache: true });
+        if (ui.place !== p) return;
         ui.placeOut = `<div class="card"><p>${esc(String(r.summary || ''))}</p>${(r.sections || []).map(s => `<h4>${esc(String(s.heading))}</h4><ul>${(s.points || []).map(x => `<li>${esc(String(x))}</li>`).join('')}</ul>`).join('')}<p class="muted">From the AI: check the numbers against your textbook or teacher's notes.</p></div>`;
-        $('#pl-out').innerHTML = ui.placeOut;
+        put('#pl-out', ui.placeOut);
       } catch (e) { toast(e.message); }
     },
     'def-del': el => { S.defs = S.defs.filter(d => d.id !== el.dataset.id); save(); render(); },
-    'def-quiz': () => { const l = S.defs.filter(d => !ui.defSub || d.subject === ui.defSub); ui.quiz = { kind: 'def', d: l[Math.floor(Math.random() * l.length)] }; render(); $('#def-quiz input')?.focus(); },
+    'def-quiz': () => { const l = S.defs.filter(d => !ui.defSub || d.subject === ui.defSub); ui.quiz = l.length ? { kind: 'def', d: l[Math.floor(Math.random() * l.length)] } : null; render(); $('#def-quiz input')?.focus(); },
     'def-cards': () => { const l = S.defs.filter(d => !ui.defSub || d.subject === ui.defSub); toCards(`Definitions${ui.defSub ? `: ${ui.defSub}` : ''}`, l.map(d => [`Define: ${d.term}`, d.def])); },
   });
   changeActions.en = el => { ui[el.name] = el.value; ui.quiz = null; render(); };

@@ -48,7 +48,7 @@ window.BANK = [
   { s: 'Chemistry', l: 'gcse', t: 'Quantitative chemistry', m: 3, ty: 'calc', q: 'Calculate the relative formula mass (Mr) of calcium carbonate, CaCO₃. (Ar: Ca = 40, C = 12, O = 16)',
     ms: ['40 + 12 + (3 × 16) (M1)', '= 40 + 12 + 48 (M1)', '= 100 (A1)'] },
   { s: 'Chemistry', l: 'gcse', t: 'Quantitative chemistry', m: 4, ty: 'calc', q: 'Calculate the mass of carbon dioxide produced when 50 g of calcium carbonate is heated. CaCO₃ → CaO + CO₂ (Mr CaCO₃ = 100, Mr CO₂ = 44)',
-    ms: ['moles CaCO₃ = 50 ÷ 100 = 0.5 (M1)', 'mole ratio 1:1 so 0.5 mol CO₂ (M1)', 'mass = 0.5 × 44 (M1)', '= 22 g (A1)', 'Correct answer with no working = 4 marks only if clearly 22 g'] },
+    ms: ['moles CaCO₃ = 50 ÷ 100 = 0.5 (M1)', 'mole ratio 1:1 so 0.5 mol CO₂ (M1)', 'mass = 0.5 × 44 (M1)', '= 22 g (A1)', 'A correct answer of 22 g with no working gets all 4 marks'] },
   { s: 'Chemistry', l: 'gcse', t: 'Rates of reaction', m: 4, ty: 'points', q: 'Use collision theory to explain why increasing the temperature increases the rate of reaction.',
     ms: ['Particles have more (kinetic) energy / move faster (1)', 'collide more often / more frequent collisions (1)', 'more particles have energy greater than or equal to the activation energy (1)', 'so more successful collisions per second (1)'] },
   { s: 'Chemistry', l: 'gcse', t: 'Rates of reaction', m: 2, ty: 'points', q: 'Explain how a catalyst increases the rate of a reaction.',
@@ -148,12 +148,12 @@ window.BANK = [
     ms: ['Electrophilic addition (1)', 'curly arrow from C=C double bond to H of HBr, and from H–Br bond to Br (1)', 'carbocation intermediate drawn correctly (1)', 'curly arrow from lone pair on Br⁻ to the positive carbon; product bromoethane (1)'] },
 
   // ---------- A-level Economics ----------
-  { s: 'Economics', l: 'alevel', t: 'Elasticity', m: 4, ty: 'calc', q: 'The price of a good rises from £10 to £12. Quantity demanded falls from 500 to 450 units. Calculate the price elasticity of demand and state whether demand is elastic or inelastic.',
+  { s: 'Economics', l: 'alevel', t: 'Price elasticity of demand', m: 4, ty: 'calc', q: 'The price of a good rises from £10 to £12. Quantity demanded falls from 500 to 450 units. Calculate the price elasticity of demand and state whether demand is elastic or inelastic.',
     ms: ['% change in quantity = −50/500 × 100 = −10% (M1)', '% change in price = 2/10 × 100 = 20% (M1)', 'PED = −10 ÷ 20 = −0.5 (A1)', 'inelastic (since |PED| < 1) (1)'] },
   { s: 'Economics', l: 'alevel', t: 'Market failure', m: 9, ty: 'levels', c: 'Sugary drinks are linked to obesity, which costs the NHS billions of pounds each year. The UK introduced a tax on soft drinks with high sugar content.',
     q: 'With the help of a diagram, explain why the consumption of sugary drinks may lead to market failure.',
     ms: ['Level 3 (7-9 marks): good knowledge and understanding, well applied; accurate diagram fully used; well-developed analysis.', 'Level 2 (4-6 marks): reasonable knowledge with some application and analysis; diagram may have errors or be underused.', 'Level 1 (1-3 marks): limited knowledge; little application; diagram absent or inaccurate.', 'Indicative content: negative consumption externality / demerit good; external costs (e.g. NHS treatment costs, lost productivity); marginal social benefit below marginal private benefit; diagram showing MPB, MSB, MC with Q (market) > Q* (social optimum) and welfare loss triangle; information failure — consumers underestimate long-term harm; over-consumption and misallocation of resources.'] },
-  { s: 'Economics', l: 'alevel', t: 'Macroeconomic policy', m: 5, ty: 'points', q: 'Explain how a cut in interest rates by the Bank of England could increase aggregate demand.',
+  { s: 'Economics', l: 'alevel', t: 'Monetary policy and the Bank of England', m: 5, ty: 'points', q: 'Explain how a cut in interest rates by the Bank of England could increase aggregate demand.',
     ms: ['Borrowing becomes cheaper (1)', 'consumption rises, e.g. more spending on credit / mortgage payments fall so disposable income rises (1)', 'investment rises as the cost of borrowing for firms falls (1)', 'saving becomes less attractive (1)', 'pound may depreciate, making exports cheaper so net exports rise (1)'] },
 
   // A-level Economics: 9-mark "with the use of a diagram, explain" questions (fictional case studies).
@@ -188,17 +188,17 @@ window.BANK = [
   { s: 'Economics', l: 'alevel', t: 'Supply and demand', m: 9, ty: 'levels',
     c: 'A popular football club reached a European final. Searches for match tickets rose by 300% in the week after the semi-final. The final is played in a stadium with a fixed capacity of 60,000 seats, and no extra matches can be added.',
     q: 'With the use of a diagram, explain how the increase in demand could affect the equilibrium price and quantity of tickets for the final.',
-    ms: ['Level 3 (7-9 marks): accurate diagram with a perfectly inelastic (vertical) supply curve at 60,000 and demand shifting right; price rises, quantity unchanged; clearly explained with data; may mention excess demand if the price is held below equilibrium (queues, resale).', 'Level 2 (4-6 marks): some correct analysis; demand shift shown; may not show supply as vertical or fully explain why.', 'Level 1 (1-3 marks): limited knowledge; diagram absent or inaccurate.', 'Indicative content: demand rises (300% more searches) because of the importance of the event / tastes; supply is perfectly price inelastic because stadium capacity is fixed at 60,000; demand curve shifts right; at the old price there is excess demand; equilibrium price rises by the full amount of the demand change and quantity stays at 60,000; if the official price is set below equilibrium, excess demand leads to ballots, queues and a secondary resale market at higher prices.'] },
+    ms: ['Level 3 (7-9 marks): accurate diagram with a perfectly inelastic (vertical) supply curve at 60,000 and demand shifting right; price rises, quantity unchanged; clearly explained with data; may mention excess demand if the price is held below equilibrium (queues, resale).', 'Level 2 (4-6 marks): some correct analysis; demand shift shown; may not show supply as vertical or fully explain why.', 'Level 1 (1-3 marks): limited knowledge; diagram absent or inaccurate.', 'Indicative content: demand rises (300% more searches) because of the importance of the event / tastes; supply is perfectly price inelastic because stadium capacity is fixed at 60,000; demand curve shifts right; at the old price there is excess demand; all of the extra demand goes into a higher price, and quantity stays at 60,000; if the official price is set below equilibrium, excess demand leads to ballots, queues and a secondary resale market at higher prices.'] },
   { s: 'Economics', l: 'alevel', t: 'Production possibility frontiers', m: 4, ty: 'calc',
     q: 'An economy can produce either 500 tractors and 0 tonnes of wheat, or 0 tractors and 2,000 tonnes of wheat, along a straight-line PPF. Calculate the opportunity cost of producing one tractor, and explain what a straight-line PPF shows.',
     ms: ['Opportunity cost of 1 tractor = 2,000 ÷ 500 (M1)', '= 4 tonnes of wheat (A1)', 'A straight-line PPF shows a constant opportunity cost (1)', 'because resources are equally suited to producing both goods (1)'] },
 
   // ---------- A-level Psychology ----------
-  { s: 'Psychology', l: 'alevel', t: 'Memory', m: 4, ty: 'points', q: 'Outline the multi-store model of memory.',
+  { s: 'Psychology', l: 'alevel', t: 'Multi-store model of memory', m: 4, ty: 'points', q: 'Outline the multi-store model of memory.',
     ms: ['Sensory register: modality-specific, very brief duration, large capacity (1)', 'attention transfers information to short-term memory (1)', 'STM: limited capacity (about 7 ± 2 items), duration about 18-30 s, mainly acoustic coding (1)', 'rehearsal transfers information to long-term memory: unlimited capacity and duration, mainly semantic coding (1)'] },
   { s: 'Psychology', l: 'alevel', t: 'Research methods', m: 2, ty: 'points', q: 'Explain the difference between a directional and a non-directional hypothesis.',
     ms: ['A directional hypothesis states the direction of the difference or relationship (e.g. "more", "less") (1)', 'a non-directional hypothesis states there will be a difference/relationship without saying which direction (1)'] },
-  { s: 'Psychology', l: 'alevel', t: 'Social influence', m: 4, ty: 'points', q: 'Explain two situational variables that affected obedience in Milgram\'s variation studies.',
+  { s: 'Psychology', l: 'alevel', t: 'Obedience (Milgram)', m: 4, ty: 'points', q: 'Explain two situational variables that affected obedience in Milgram\'s variation studies.',
     ms: ['Proximity: obedience fell when the teacher and learner were in the same room (40%) (1); explained, e.g. harder to ignore the consequences (1)', 'Location: obedience fell in a run-down office (47.5%) (1); explained, e.g. less legitimate authority (1)', 'Uniform: obedience fell when the experimenter was an "ordinary member of the public" (20%) (1); explained (1)', 'Any two variables, 2 marks each'] },
 
   // ---------- GCSE English Language ----------
@@ -279,8 +279,8 @@ window.BANK = [
     ms: ['Adds the equations: 4x = 12 (M1)', 'x = 3 (A1)', 'y = 2 (A1)'] },
   { s: 'Maths', l: 'gcse', t: 'Probability', m: 2, ty: 'calc', q: 'A bag has 4 red and 6 blue counters. Two counters are taken out without replacement. Work out the probability that both are red.',
     ms: ['4/10 × 3/9 (M1)', '= 12/90 = 2/15 (A1)'] },
-  { s: 'Geography', l: 'gcse', t: 'Plate tectonics', m: 4, ty: 'points', q: 'Explain how earthquakes happen at a destructive plate margin.',
-    ms: ['Two plates move towards each other (1)', 'the denser oceanic plate is forced down (subducted) under the continental plate (1)', 'friction makes the plates stick and pressure builds up (1)', 'the pressure is suddenly released, sending out seismic waves (1)'] },
+  { s: 'Geography', l: 'gcse', t: 'Plate tectonics', m: 4, ty: 'points', q: 'Explain two reasons why people continue to live near active volcanoes.',
+    ms: ['Reason, e.g. fertile soil (1); explained, e.g. weathered ash and lava give good crop yields, so farmers earn more (1)', 'Reason, e.g. tourism (1); explained, e.g. visitors create jobs in hotels and as guides (1)', 'Reason, e.g. geothermal energy (1); explained, e.g. hot rocks give cheap electricity and heating (1)', 'Reason, e.g. family, friends and jobs are there, or eruptions are rare and monitored (1); explained, e.g. so people judge the risk to be low (1)', 'Max 4: two reasons, 2 marks each'] },
   { s: 'Business', l: 'gcse', t: 'Profit margins', m: 2, ty: 'calc', q: 'A business has revenue of £80 000 and cost of sales of £50 000. Calculate its gross profit margin.',
     ms: ['Gross profit = 80 000 − 50 000 = £30 000 (M1)', '30 000 ÷ 80 000 × 100 = 37.5% (A1)'] },
   { s: 'Business', l: 'gcse', t: 'Sole traders', m: 2, ty: 'points', q: 'Explain one advantage of being a sole trader.',
@@ -295,19 +295,19 @@ window.BANK = [
     ms: ['ρ = RA / L = 0.12 × 2.0 × 10^-7 ÷ 1.5 (M1)', '= 1.6 × 10^-8 Ω m (A1)'] },
 
   // ---------- A-level Maths ----------
-  { s: 'Maths', l: 'alevel', t: 'Differentiation', m: 3, ty: 'calc', q: 'Given y = 3x^4 − 5x^2 + 2x − 7, find dy/dx.',
+  { s: 'Maths', l: 'alevel', t: 'Differentiation', ch: 'Pure Year 1 Ch 12: Differentiation', m: 3, ty: 'calc', q: 'Given y = 3x^4 − 5x^2 + 2x − 7, find dy/dx.',
     ms: ['12x^3 (A1)', '− 10x (A1)', '+ 2 (A1)'] },
-  { s: 'Maths', l: 'alevel', t: 'Integration', m: 4, ty: 'calc', q: 'Find the exact value of the integral of (6x^2 + 4x) with respect to x, from x = 1 to x = 2.',
+  { s: 'Maths', l: 'alevel', t: 'Integration', ch: 'Pure Year 1 Ch 13: Integration', m: 4, ty: 'calc', q: 'Find the exact value of the integral of (6x^2 + 4x) with respect to x, from x = 1 to x = 2.',
     ms: ['Integrates: 2x^3 + 2x^2 (M1)', 'substitutes the limits: (16 + 8) − (2 + 2) (M1)', 'correct values for both limits (A1)', '= 20 (A1)'] },
-  { s: 'Maths', l: 'alevel', t: 'Exponentials and logarithms', m: 2, ty: 'calc', q: 'Solve 2^x = 50, giving your answer to 3 significant figures.',
+  { s: 'Maths', l: 'alevel', t: 'Exponentials and logarithms', ch: 'Pure Year 1 Ch 14: Exponentials and logarithms', m: 2, ty: 'calc', q: 'Solve 2^x = 50, giving your answer to 3 significant figures.',
     ms: ['x = ln 50 ÷ ln 2, or x = log₂ 50 (M1)', 'x = 5.64 (A1)'] },
 
   // ---------- A-level Business ----------
   { s: 'Business', l: 'alevel', t: 'Investment appraisal', m: 4, ty: 'calc', q: 'A machine costs £200 000. It is expected to bring in total net returns of £350 000 over 5 years. Calculate the average rate of return (ARR).',
     ms: ['Total profit = 350 000 − 200 000 = £150 000 (M1)', 'average annual profit = 150 000 ÷ 5 = £30 000 (M1)', 'ARR = 30 000 ÷ 200 000 × 100 (M1)', '= 15% (A1)'] },
-  { s: 'Business', l: 'alevel', t: 'Organisational structure', m: 4, ty: 'points', q: 'Explain two benefits to a business of having a flat organisational structure.',
+  { s: 'Business', l: 'alevel', t: 'Organisational design', m: 4, ty: 'points', q: 'Explain two benefits to a business of having a flat organisational structure.',
     ms: ['Benefit, e.g. faster communication (1); explained, e.g. messages pass through fewer layers, so decisions are made quickly (1)', 'Benefit, e.g. lower costs (1); explained, e.g. fewer managers to pay (1)', 'Benefit, e.g. more motivated staff (1); explained, e.g. wider spans of control mean more delegation and responsibility (1)', 'Max 4: two benefits, 2 marks each'] },
-  { s: 'Business', l: 'alevel', t: 'Pricing strategies', m: 6, ty: 'levels', q: 'Analyse one advantage for a technology firm of using price skimming when it launches a new product.',
+  { s: 'Business', l: 'alevel', t: 'The marketing mix (7Ps)', m: 6, ty: 'levels', q: 'Analyse one advantage for a technology firm of using price skimming when it launches a new product.',
     ms: ['Level 3 (5-6 marks): good knowledge; well applied to a technology firm; a developed chain of reasoning showing the effect on the business.', 'Level 2 (3-4 marks): reasonable knowledge with some application; some analysis, but the chain of reasoning is limited.', 'Level 1 (1-2 marks): limited knowledge; little or no application or analysis.', 'Indicative content: price skimming = a high price at launch, lowered over time; early adopters will pay more for the newest technology, so profit margins are high; helps recover high research and development costs quickly; creates a premium, high-quality image; the price can be cut later to reach more customers, but it is hard to raise a price once set.'] },
 
   // ---------- A-level Sociology ----------

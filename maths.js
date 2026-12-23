@@ -9,10 +9,18 @@
   S.diagrams ||= [];
   const L3 = window.Logic3;
   const math = async (op, args) => { const r = await M(op, args); if (!r.ok) throw new Error(r.error || 'The maths checker failed.'); return r.data; };
-  const shuffle = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
-  const ui = { tab: 'practice', kind: 'quadratic', q: null, result: '', fn: 'x^2', a: 1, b: 1, c: 0, d: 0, gg: false, der: 0, order: [], pool: [], derDone: '' };
-  const newQ = () => { ui.q = L3.makeQuestion(ui.kind, (Math.random() * 2 ** 31) >>> 0); ui.result = ''; };
+
+  const ui = { tab: 'practice', kind: 'quadratic', lvl: S.settings.level === 'alevel' ? 'alevel' : 'all', q: null, result: '', fn: 'x^2', a: 1, b: 1, c: 0, d: 0, gg: false, der: 0, order: [], pool: [], derDone: '' };
+  // Topics by level; A-level ones are tagged with their Edexcel Pure chapter (Logic2.PURE has the titles).
+  const LV = { all: () => true, gcse: g => !g.ch && g.level === 'gcse', y1: g => g.ch?.[0] === 1, y2: g => g.ch?.[0] === 2, alevel: g => g.level === 'alevel' };
+  const kindsIn = lvl => Object.entries(L3.GEN).filter(([, g]) => LV[lvl](g)).sort(([, a], [, b]) => (a.ch ? a.ch[0] * 100 + a.ch[1] : 0) - (b.ch ? b.ch[0] * 100 + b.ch[1] : 0));
+  const inLevel = k => LV[ui.lvl](L3.GEN[k]);
+  const chapter = ch => (window.Logic2?.PURE || []).find(([y, c]) => y === ch[0] && c === ch[1])?.[2] || '';
+  const newQ = () => {
+    const pool = kindsIn(ui.lvl).map(([k]) => k), kind = ui.kind === 'mix' ? pool[Math.floor(Math.random() * pool.length)] : ui.kind;
+    ui.q = L3.makeQuestion(kind, (Math.random() * 2 ** 31) >>> 0); ui.result = '';
+  };
 
   // ---------- Graph transformations ----------
   const BASE = [['x^2', 'y = x²'], ['x^3', 'y = x³'], ['sin(x)', 'y = sin x'], ['cos(x)', 'y = cos x'], ['sqrt(x)', 'y = √x'], ['abs(x)', 'y = |x|'], ['exp(x)', 'y = eˣ'], ['1/x', 'y = 1/x']];
@@ -22,8 +30,10 @@
     const inner = `(${num(b)}*(x+(${num(c)})))`;
     const g = `${num(a)}*(${fn.replace(/(?<![a-z])x(?![a-z])/g, inner)})+(${num(d)})`;
     const words = [];
-    if (a !== 1) words.push(a < 0 ? `Reflect in the x-axis${Math.abs(a) !== 1 ? ` and stretch vertically by scale factor ${num(Math.abs(a))}` : ''} (y = <b>a</b>f(x) multiplies every y by ${num(a)}).` : `Stretch vertically by scale factor ${num(a)} (every y is multiplied by ${num(a)}).`);
-    if (b !== 1) words.push(b < 0 ? `Reflect in the y-axis${Math.abs(b) !== 1 ? ` and stretch horizontally by scale factor ${num(1 / Math.abs(b))}` : ''} (f(<b>b</b>x) does the opposite of what you expect to x).` : `Stretch horizontally by scale factor 1/${num(b)} = ${num(1 / b)} (f(<b>b</b>x) divides every x by ${num(b)}).`);
+    if (a === 0) words.push('With <b>a</b> = 0 every y becomes 0, so the graph is squashed flat into a straight line.');
+    else if (b === 0) words.push('With <b>b</b> = 0 the x no longer matters, so the graph is a flat line (or nothing at all).');
+    if (a !== 1 && a) words.push(a < 0 ? `Reflect in the x-axis${Math.abs(a) !== 1 ? ` and stretch vertically by scale factor ${num(Math.abs(a))}` : ''} (y = <b>a</b>f(x) multiplies every y by ${num(a)}).` : `Stretch vertically by scale factor ${num(a)} (every y is multiplied by ${num(a)}).`);
+    if (b !== 1 && b && a) words.push(b < 0 ? `Reflect in the y-axis${Math.abs(b) !== 1 ? ` and stretch horizontally by scale factor ${num(1 / Math.abs(b))}` : ''} (f(<b>b</b>x) does the opposite of what you expect to x).` : `Stretch horizontally by scale factor 1/${num(b)} = ${num(1 / b)} (f(<b>b</b>x) divides every x by ${num(b)}).`);
     if (c || d) words.push(`Translate by the vector (${num(-c)}, ${num(d)}): f(x <b>${c >= 0 ? '+' : '−'} ${num(Math.abs(c))}</b>) moves it ${c > 0 ? 'left' : c < 0 ? 'right' : 'nowhere sideways'}${c ? ` by ${num(Math.abs(c))}` : ''}, and + ${num(d)} outside moves it ${d > 0 ? 'up' : d < 0 ? 'down' : 'nowhere up or down'}${d ? ` by ${num(Math.abs(d))}` : ''}.`);
     if (!words.length) words.push('Move the sliders to transform the graph.');
     return { g: { title: 'Transformations', x_label: 'x', y_label: 'y', x: [-6, 6], y: [-6, 6], numbers: true, lines: [{ label: 'y = f(x)', fn, dashed: true }, { label: 'new', fn: g }] }, words };
@@ -38,11 +48,17 @@
       <div class="row">${t}</div>${{ practice: practiceView, check: checkView, graphs: graphsView, derive: deriveView }[ui.tab]()}`;
   };
   function practiceView() {
-    if (!ui.q || ui.q.type !== ui.kind) newQ();
-    const kinds = Object.entries(L3.GEN).map(([k, g]) => [k, `${g.name} (${g.level === 'alevel' ? 'A-level' : 'GCSE'})`]);
-    const st = S.mathStats;
-    return `<div class="card stack"><div class="row"><label>Topic <select data-act-change="ml" name="kind" style="width:auto">${opts(kinds, ui.kind)}</select></label>
+    if (!ui.q || (ui.kind !== 'mix' && ui.q.type !== ui.kind) || (ui.kind === 'mix' && !inLevel(ui.q.type))) newQ();
+    const st = S.mathStats, list = kindsIn(ui.lvl);
+    // Grouped like the Edexcel books: GCSE, then Pure Year 1 and Year 2 by chapter.
+    const groups = [['gcse', 'GCSE'], [1, 'A-level Year 1 (Edexcel Pure 1)'], [2, 'A-level Year 2 (Edexcel Pure 2)']]
+      .map(([y, label]) => [label, list.filter(([, g]) => (y === 'gcse' ? !g.ch : g.ch?.[0] === y))]).filter(([, l]) => l.length);
+    const label = g => (g.ch ? `Ch ${g.ch[1]} ${chapter(g.ch)}: ${g.name}` : g.name);
+    const sel = `<option value="mix" ${ui.kind === 'mix' ? 'selected' : ''}>🔀 Mixed: any topic below</option>` + groups.map(([gl, l]) => `<optgroup label="${esc(gl)}">${opts(l.map(([k, g]) => [k, label(g)]), ui.kind)}</optgroup>`).join('');
+    return `<div class="card stack"><div class="row"><label>Level <select data-act-change="ml" name="lvl" style="width:auto">${opts([['all', 'Everything'], ['gcse', 'GCSE'], ['y1', 'A-level Year 1'], ['y2', 'A-level Year 2'], ['alevel', 'A-level (both years)']], ui.lvl)}</select></label>
+        <label style="min-width:0">Topic <select data-act-change="ml" name="kind" style="width:auto;max-width:100%">${sel}</select></label>
         <button class="btn ghost small" data-act="ml-new">New question</button><span class="muted grow" style="text-align:right">${st.right}/${st.tried} right so far</span></div>
+      ${ui.q.ch ? `<p class="muted" style="margin:0">📘 Edexcel Pure Year ${ui.q.ch[0]}, Chapter ${ui.q.ch[1]}: ${esc(chapter(ui.q.ch))}${ui.kind === 'mix' ? ` · ${esc(ui.q.name)}` : ''}</p>` : ui.kind === 'mix' ? `<p class="muted" style="margin:0">${esc(ui.q.name)} (GCSE)</p>` : ''}
       <p style="font-size:1.25em">${ui.q.q}</p>
       ${M ? `<form id="ml-form" class="row"><div class="grow"><input name="ans" autocomplete="off" placeholder="Your answer, e.g. 3x^2 - 2x + 1   or   x = 2 or x = -5" aria-label="Your answer"></div><button class="btn" type="submit">Check</button></form>
         <p class="muted" style="margin:0">Type powers with ^ (x^2), fractions with / and brackets. Any correct form counts: 2(x+1) and 2x+2 are both right.</p>`
@@ -73,7 +89,7 @@
   }
   function deriveView() {
     const D = window.DERIVATIONS, d = D[ui.der];
-    if (!ui.pool.length && !ui.order.length) ui.pool = shuffle(d[2].map((_, i) => i));
+    if (!ui.pool.length && !ui.order.length) ui.pool = Logic.shuffle(d[2].map((_, i) => i));
     const step = i => `<span class="math-step">${d[2][i]}</span>`;
     return `<div class="card stack"><div class="row"><label>Derivation <select data-act-change="ml" name="der" style="width:auto">${opts(D.map((x, i) => [i, `${x[0]}: ${x[1]}`]), ui.der)}</select></label>
         <button class="btn ghost small" data-act="ml-der-reset">Start again</button></div>
@@ -83,8 +99,7 @@
       <div>${ui.derDone}</div></div>`;
   }
 
-  async function checkAnswer(ans) {
-    const q = ui.q;
+  async function checkAnswer(q, ans) {
     let ok = L3.quickCheck(q, ans);
     if (ok === null) {
       const a = L3.toSympy(ans);
@@ -98,13 +113,18 @@
     e.preventDefault(); e.stopImmediatePropagation();
     const ans = new FormData(e.target).get('ans').trim(), out = $('#ml-result'), btn = e.target.querySelector('button');
     if (!ans) return;
+    const q = ui.q;
     btn.disabled = true; out.innerHTML = '<span class="spinner"></span>Checking… (the first check takes a few seconds)';
     try {
-      const { ok, note } = await checkAnswer(ans);
-      S.mathStats.tried++; if (ok) S.mathStats.right++; save();
+      const { ok, note } = await checkAnswer(q, ans);
+      if (ui.q !== q) return; // a new question was opened meanwhile
+      // Each question counts once, and not after the answer was shown.
+      if (!q.tried) { q.tried = true; S.mathStats.tried++; }
+      if (ok && !q.right && !q.seen) { q.right = true; S.mathStats.right++; }
+      save();
       ui.result = ok ? `<div class="good-box">✅ Correct! ${note || ''} <button class="btn small" data-act="ml-new">Next question</button></div>`
         : `<div class="warn-box">❌ Not quite. Try again, or <button class="link" data-act="ml-reveal">show the answer</button>.</div>`;
-    } catch (err) { ui.result = `<div class="warn-box">Couldn't read that answer (${esc(err.message)}). Check the brackets and use ^ for powers.</div>`; }
+    } catch (err) { if (ui.q !== q) return; ui.result = `<div class="warn-box">Couldn't read that answer (${esc(err.message)}). Check the brackets and use ^ for powers.</div>`; }
     btn.disabled = false; out.innerHTML = ui.result; renderMath(out);
     if (ui.result.includes('ml-new')) out.querySelector('[data-act=ml-new]')?.focus();
   }, true);
@@ -112,7 +132,7 @@
   Object.assign(actions, {
     'ml-tab': el => { ui.tab = el.dataset.k; render(); },
     'ml-new': () => { newQ(); render(); $('#ml-form input')?.focus(); },
-    'ml-reveal': () => { ui.result = `<div class="card">Answer: ${ui.q.show}</div>`; render(); },
+    'ml-reveal': () => { ui.q.seen = true; ui.result = `<div class="card">Answer: ${ui.q.show}</div>`; render(); },
     'ml-reset': () => { Object.assign(ui, { a: 1, b: 1, c: 0, d: 0 }); render(); },
     'ml-gg': () => { ui.gg = true; render(); },
     'ml-steps': async el => {
@@ -121,9 +141,9 @@
       el.disabled = true; out.innerHTML = '<span class="spinner"></span>Checking…';
       try {
         const r = await math('steps', { lines: lines.map(L3.toSympy) });
-        const bad = r.findIndex(x => x.ok === false);
+        const bad = r.findIndex(x => x.ok === false), unread = r.filter(x => x.ok === null).length;
         out.innerHTML = `<ol>${r.map((x, i) => `<li>${x.ok === null ? '❓' : x.ok ? '✅' : '❌'} ${esc(lines[i])}${x.ok === false ? ' <b>: this line doesn\'t follow from the line before.</b>' : x.ok === null ? ` <span class="muted">(${esc(x.error)})</span>` : ''}</li>`).join('')}</ol>
-          <p>${bad < 0 ? 'Every line follows from the one before. 🎉' : `The first mistake is on line ${bad + 1}. Look at what you did between line ${bad} and line ${bad + 1}.`}</p>`;
+          <p>${bad < 0 && unread ? `No mistake found, but ${unread} line${unread === 1 ? '' : 's'} (❓) could not be checked. Write ${unread === 1 ? 'it' : 'them'} a simpler way and check again.` : bad < 0 ? 'Every line follows from the one before. 🎉' : `The first mistake is on line ${bad + 1}. Look at what you did between line ${bad} and line ${bad + 1}.`}</p>`;
       } catch (err) { out.textContent = err.message; }
       el.disabled = false;
     },
@@ -147,7 +167,9 @@
   changeActions.ml = el => {
     const v = el.type === 'range' ? Number(el.value) : el.value;
     if (el.name === 'der') { ui.der = Number(v); ui.order = []; ui.pool = []; ui.derDone = ''; } else ui[el.name] = v;
-    if (el.name === 'kind') newQ();
+    // New level: keep the topic if it is in that level, else switch to mixed questions from it.
+    if (el.name === 'lvl' && ui.kind !== 'mix' && !inLevel(ui.kind)) ui.kind = 'mix';
+    if (el.name === 'kind' || el.name === 'lvl') newQ();
     render();
   };
   // Warm the checker in the background the first time the lab opens.
@@ -222,15 +244,6 @@
 
   // ---------- Diagram label cards (image occlusion) ----------
   const dg = { open: null, mode: 'edit', shown: new Set(), ask: null };
-  const shrink = file => new Promise((ok, bad) => {
-    const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => {
-      const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.82));
-    };
-    img.onerror = () => bad(new Error('Could not open that picture.')); img.src = url;
-  });
   function diagramView(d) {
     const dots = d.labels.map((l, i) => {
       const show = dg.mode === 'edit' || dg.shown.has(i), asked = dg.ask === i;
@@ -238,9 +251,9 @@
     }).join('');
     return `<div class="card stack"><div class="row"><b class="grow">🖼️ ${esc(d.name)}</b>
         <button class="btn ${dg.mode === 'edit' ? '' : 'ghost'} small" data-act="dg-mode" data-m="edit">Edit labels</button><button class="btn ${dg.mode === 'study' ? '' : 'ghost'} small" data-act="dg-mode" data-m="study">Test me</button>
-        <button class="btn ghost small" data-act="dg-close">Close</button></div>
+        ${dg.mode === 'edit' ? '<button class="btn ghost small" data-act="dg-del">Delete diagram</button>' : ''}<button class="btn ghost small" data-act="dg-close">Close</button></div>
       <p class="muted" style="margin:0">${dg.mode === 'edit' ? 'Click the picture where a label goes, then type its name. Click a label to delete it.' : dg.ask != null ? `What is <b>?</b> Type it below.` : 'Click a number to reveal it, or press Quiz me.'}</p>
-      <div class="dg-wrap" data-act="dg-add"><img src="${d.img}" alt="${esc(d.name)}" draggable="false">${dots}</div>
+      <div class="dg-wrap" data-act="dg-add"><img src="${esc(d.img)}" alt="${esc(d.name)}" draggable="false">${dots}</div>
       ${dg.mode === 'study' ? `<form id="dg-form" class="row"><div class="grow"><input name="a" autocomplete="off" placeholder="Name of the highlighted part" ${dg.ask == null ? 'disabled' : ''}></div><button class="btn" type="submit" ${dg.ask == null ? 'disabled' : ''}>Check</button><button class="btn ghost" type="button" data-act="dg-quiz">Quiz me</button></form>` : ''}</div>`;
   }
   slots.cards = [...(slots.cards || []), () => {
@@ -255,7 +268,7 @@
     e.preventDefault(); e.stopImmediatePropagation();
     const d = S.diagrams.find(x => x.id === dg.open), a = new FormData(e.target).get('a').trim().toLowerCase(), want = d.labels[dg.ask]?.text.toLowerCase();
     if (want == null) return;
-    const right = a && (a === want || (a.length > 3 && want.includes(a)));
+    const right = a && (a === want || L3.answerScore(a, want) >= 80); // "ventricle" alone is not "left ventricle"
     toast(right ? '✅ Right!' : `It was: ${d.labels[dg.ask].text}`);
     dg.shown.add(dg.ask); dg.ask = null; render(); $('#dg-form [data-act=dg-quiz]')?.focus();
   }, true);
@@ -265,7 +278,7 @@
       inp.onchange = async () => {
         const f = inp.files[0]; if (!f) return;
         try {
-          const img = await shrink(f), name = (prompt('Name this diagram (e.g. The heart):', f.name.replace(/\.\w+$/, '')) || 'Diagram').slice(0, 60);
+          const url = URL.createObjectURL(f), img = await shrink(url, 900).finally(() => URL.revokeObjectURL(url)), name = (await askText('Name this diagram (e.g. The heart):', f.name.replace(/\.\w+$/, '')) || 'Diagram').slice(0, 60);
           const d = { id: uid(), name, img, labels: [] }; S.diagrams.push(d); save(); dg.open = d.id; dg.mode = 'edit'; render();
         } catch (e) { toast(e.message); }
       };
@@ -273,18 +286,18 @@
     },
     'dg-open': el => { dg.open = el.dataset.id; dg.mode = 'study'; dg.shown = new Set(); dg.ask = null; render(); },
     'dg-close': () => { dg.open = null; render(); },
+    'dg-del': () => { if (confirm('Delete this diagram and all its labels?')) { S.diagrams = S.diagrams.filter(x => x.id !== dg.open); dg.open = null; save(); render(); } },
     'dg-mode': el => { dg.mode = el.dataset.m; dg.shown = new Set(); dg.ask = null; render(); },
-    'dg-add': (el, e) => {
+    'dg-add': async (el, e) => {
       if (dg.mode !== 'edit' || e?.target.closest('.dg-dot')) return;
       const r = el.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * 100, y = ((e.clientY - r.top) / r.height) * 100;
-      const text = prompt('What is here?'); if (!text?.trim()) return;
+      const text = await askText('What is here?'); if (!text?.trim()) return;
       S.diagrams.find(d => d.id === dg.open).labels.push({ x: +x.toFixed(1), y: +y.toFixed(1), text: text.trim().slice(0, 60) }); save(); render();
     },
     'dg-dot': el => {
       const d = S.diagrams.find(x => x.id === dg.open), i = Number(el.dataset.i);
       if (dg.mode === 'edit') {
         if (confirm(`Delete the label "${d.labels[i].text}"?`)) { d.labels.splice(i, 1); save(); render(); }
-        else if (confirm('Delete the whole diagram instead?')) { S.diagrams = S.diagrams.filter(x => x !== d); dg.open = null; save(); render(); }
         return;
       }
       dg.shown.has(i) ? dg.shown.delete(i) : dg.shown.add(i); render();

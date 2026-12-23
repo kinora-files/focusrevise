@@ -1,5 +1,5 @@
 /* global state, save, render, toast, esc, opts, actions, changeActions, views, slots, hooks, current, go, Logic, Logic2, askAI, aiError, speak:writable,
-   explainUI, markerUI, allBank, todayStr, uid, record, logActivity, ctxFields, readForm, $, view, str, renderMath, searchUI, LEVELS, SUBJECTS */
+   explainUI, markerUI, Logic3, allBank, todayStr, uid, record, logActivity, ctxFields, readForm, $, view, str, renderMath, searchUI, LEVELS, SUBJECTS */
 'use strict';
 // v1.5 AI features: voice tutor, natural offline voices, offline speech-to-text, answers checked with web sources, Ask my notes,
 // search by meaning, cut out a question from the screen, step-by-step method marks, YouTube notes, audio lessons,
@@ -29,7 +29,7 @@
   window.speechToText = async blob => {
     const useLocal = S.settings.stt === 'local' || !navigator.onLine;
     if (!useLocal) {
-      const r = await window.api.transcribe(await blob.arrayBuffer(), 'audio/webm');
+      const r = await window.api.transcribe(await blob.arrayBuffer(), (blob.type || 'audio/webm').split(';')[0]);
       if (r.ok || !L) return r;
     }
     if (!L) return { ok: false, error: 'Voice typing needs the internet. Offline, press Windows + H.' };
@@ -115,8 +115,8 @@
       <div><label>Topic</label><input name="topic" required placeholder="e.g. Price elasticity of demand" value="${esc(tutor.topic)}"></div>
       <button class="btn" type="submit">🎙️ Start talking</button>
       <p class="muted">Uses your microphone. Your voice is turned into text (online with Groq, or on this PC if you chose that in Settings), then the free AI replies out loud.</p></form>`}
-    ${tutor.msgs.length ? `<div class="card stack" aria-live="polite">${tutor.log.map(m => `<p class="${m.who === 'you' ? 'tutor-you' : 'tutor-ai'}"><b>${m.who === 'you' ? 'You' : 'Tutor'}:</b> ${esc(m.text)}</p>`).join('')}
-      <div class="row"><button class="btn big" data-act="tutor-talk" ${['thinking', 'speaking'].includes(tutor.state) ? 'disabled' : ''}>${tutor.state === 'listening' ? '⏹ I\'ve finished' : tutor.state === 'thinking' ? 'Thinking…' : tutor.state === 'speaking' ? '🔊 Speaking…' : '🎙️ Talk (or press Space)'}</button>
+    ${tutor.msgs.length ? `<div class="card stack" aria-live="polite">${tutor.log.map(m => `<p class="${m.who === 'you' ? 'tutor-you' : 'tutor-ai'}"><b>${m.who === 'you' ? 'You' : 'Tutor'}:</b> ${esc(m.text)}</p>`).join('')}${tutor.state === 'thinking' ? '<p class="tutor-ai" id="tutor-live" aria-live="off"></p>' : ''}
+      <div class="row"><button class="btn big" data-act="tutor-talk" ${tutor.state === 'thinking' ? 'disabled' : ''}>${tutor.state === 'listening' ? '⏹ I\'ve finished' : tutor.state === 'thinking' ? 'Thinking…' : tutor.state === 'speaking' ? '🎙️ Skip and talk' : '🎙️ Talk (or press Space)'}</button>
       <button class="btn ghost" data-act="tutor-type">⌨️ Type instead</button><button class="btn ghost" data-act="tutor-end">End and save</button></div>
       <p class="muted" style="margin:0">It stops listening by itself when you go quiet.</p></div>` : ''}`;
   async function tutorSay(text) {
@@ -125,17 +125,23 @@
     if (tutor.state === 'speaking') { tutor.state = 'idle'; if (current === 'tutor') render(); }
   }
   async function tutorReply(said) {
+    const msgs = tutor.msgs; if (!msgs.length) return;
     tutor.log.push({ who: 'you', text: said }); tutor.msgs.push({ role: 'user', content: said }); tutor.state = 'thinking'; render();
     try {
-      const reply = String(await askAI(tutor.msgs, { json: false })).replace(/\\\(|\\\)/g, '').trim();
+      const reply = String(await askAI(tutor.msgs, { json: false, effort: 'low', live: t => { const el = $('#tutor-live'); if (el) el.textContent = t; } })).replace(/\\\(|\\\)/g, '').trim();
+      if (tutor.msgs !== msgs) return; // the chat was ended meanwhile
       tutor.msgs.push({ role: 'assistant', content: reply }); logActivity();
       await tutorSay(reply);
-    } catch (e) { tutor.state = 'idle'; render(); toast(e.message); }
+    } catch (e) { if (tutor.msgs !== msgs) return; tutor.state = 'idle'; render(); toast(e.message); }
   }
   async function tutorListen() {
     if (tutor.rec) { tutor.rec.stop(); return; }
-    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked. Use "Type instead".'); return; }
-    const chunks = [], rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+    if (tutor.opening || tutor.state === 'thinking') return; // pressed twice while the microphone starts
+    if (tutor.state === 'speaking') { tutor.state = 'idle'; speechSynthesis.cancel(); }
+    let stream; tutor.opening = true;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('No microphone found, or it was blocked. Use "Type instead".'); return; } finally { tutor.opening = false; }
+    if (!tutor.msgs.length || current !== 'tutor') { stream.getTracks().forEach(t => t.stop()); return; }
+    const chunks = [], rec = recorder(stream); if (!rec) return;
     Object.assign(tutor, { rec, stream, state: 'listening' }); render();
     // Stop by itself after 1.8 s of quiet (once you have started talking).
     const ac = new AudioContext(), an = ac.createAnalyser(); ac.createMediaStreamSource(stream).connect(an);
@@ -149,7 +155,8 @@
     rec.ondataavailable = e => chunks.push(e.data);
     rec.onstop = async () => {
       clearInterval(watch); ac.close(); stream.getTracks().forEach(t => t.stop()); tutor.rec = null;
-      const blob = new Blob(chunks, { type: 'audio/webm' });
+      if (rec.drop) { tutor.state = 'idle'; return; }
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
       if (!spoke || blob.size < 1500) { tutor.state = 'idle'; render(); toast("I didn't hear anything. Press Talk and try again."); return; }
       tutor.state = 'thinking'; render();
       const r = await window.speechToText(blob);
@@ -158,11 +165,14 @@
     };
     rec.start();
   }
+  // Leaving the page or ending the chat switches the microphone off and throws the recording away.
+  const tutorDrop = () => { if (tutor.rec) { tutor.rec.drop = true; tutor.rec.stop(); } };
+  hooks.render.push(() => { if (current !== 'tutor') tutorDrop(); });
   Object.assign(actions, {
     'tutor-talk': tutorListen,
-    'tutor-type': () => { const t = prompt('Type your answer to the tutor:'); if (t?.trim()) tutorReply(t.trim()); },
+    'tutor-type': async () => { const t = await askText('Type your answer to the tutor:'); if (t?.trim()) tutorReply(t.trim()); },
     'tutor-end': () => {
-      speechSynthesis.cancel();
+      speechSynthesis.cancel(); tutorDrop();
       if (tutor.log.length > 2) {
         S.notes.unshift({ id: uid(), name: `Tutor chat: ${tutor.topic} (${todayStr()})`, pages: [tutor.log.map(m => `${m.who === 'you' ? 'Me' : 'Tutor'}: ${m.text}`).join('\n')], chunks: Logic2.chunkPages([tutor.log.map(m => m.text).join(' ')]) });
         save(); toast('Saved in My notes.');
@@ -171,67 +181,156 @@
     },
   });
   hooks.key.push(e => {
-    if (current === 'tutor' && e.code === 'Space' && tutor.msgs.length && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && ['idle', 'listening'].includes(tutor.state)) { e.preventDefault(); tutorListen(); return true; }
+    if (current === 'tutor' && e.code === 'Space' && tutor.msgs.length && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && !document.querySelector('.overlay, #calm') && tutor.state !== 'thinking') { e.preventDefault(); tutorListen(); return true; }
     return false;
   });
 
-  // ---------- Brain dump ----------
-  const dump = { topic: '', end: 0, text: '', result: null, ctx: null };
-  views.dump = () => `<h1>🧠 Brain dump</h1>
-    <p class="lead">Write (or say) everything you know about a topic in 5 minutes, without looking. Then see what you remembered and what you missed. Remembering is what makes it stick.</p>
-    ${dump.end ? `<div class="card stack"><div class="row"><h2 class="grow" style="margin:0">${esc(dump.topic)}</h2><b id="dump-left"></b></div>
+  // ---------- Notes and brain dump (one page) ----------
+  // Notes are typed here (or on the phone app, kept in step by Sync) or added from PDF/text files.
+  // A brain dump is checked against the notes you pick, not the AI's own knowledge.
+  S.noteTomb ||= [];
+  const dump = { topic: '', end: 0, text: '', result: null, ctx: null, notes: '', names: [] };
+  const notesUI = { q: '', answer: null, hits: [], sel: new Set(), edit: null, filter: '' };
+  const noteText = n => (n.typed ? n.text : n.pages.join('\n\n')) || '';
+  const touch = n => { n.updated = Date.now(); n.pages = [n.text]; n.chunks = Logic2.chunkPages(n.pages); };
+  views.dump = () => views.notes();
+
+  // Typed notes are rich text: pasted tables and pictures stay. Anything pasted or synced in is cleaned first:
+  // only plain formatting tags survive, no attributes except a picture's data: address and table cell spans.
+  const KEEP = new Set('P BR B STRONG I EM U S SUB SUP UL OL LI TABLE THEAD TBODY TFOOT TR TD TH CAPTION H1 H2 H3 H4 DIV SPAN IMG BLOCKQUOTE PRE CODE HR'.split(' '));
+  const DROP = new Set('SCRIPT STYLE IFRAME OBJECT EMBED META LINK TEMPLATE SVG MATH NOSCRIPT TITLE FORM INPUT BUTTON SELECT TEXTAREA VIDEO AUDIO'.split(' '));
+  // A <template> is inert: nothing in it loads or runs while it is cleaned.
+  const parse = html => { const t = document.createElement('template'); t.innerHTML = `<div>${html}</div>`; return t.content.firstChild; };
+  function cleanHtml(html) {
+    const root = parse(html);
+    const walk = el => {
+      for (const c of [...el.children]) {
+        if (DROP.has(c.tagName)) { c.remove(); continue; }
+        walk(c);
+        if (!KEEP.has(c.tagName)) { c.replaceWith(...c.childNodes); continue; }
+        for (const a of [...c.attributes]) {
+          const ok = (c.tagName === 'IMG' && a.name === 'src' && /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(a.value)) || (/^T[DH]$/.test(c.tagName) && /^(colspan|rowspan)$/.test(a.name) && /^\d{1,2}$/.test(a.value));
+          if (!ok) c.removeAttribute(a.name);
+        }
+        if (c.tagName === 'IMG' && !c.hasAttribute('src')) c.remove();
+      }
+    };
+    walk(root);
+    return root.innerHTML;
+  }
+  // Plain text of a rich note (for brain dumps, Ask your notes and search): table rows become "a | b | c" lines.
+  function htmlText(html) {
+    const d = parse(html);
+    d.querySelectorAll('img').forEach(i => i.remove());
+    d.querySelectorAll('tr').forEach(tr => tr.replaceWith(`${[...tr.children].map(td => td.textContent.trim()).join(' | ')}\n`));
+    d.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+    d.querySelectorAll('li').forEach(li => li.prepend('• '));
+    d.querySelectorAll('p,div,li,h1,h2,h3,h4,table,blockquote,pre').forEach(b => b.append('\n'));
+    return d.textContent.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  const textHtml = t => esc(t || '').replace(/\n/g, '<br>');
+  // Pictures are shrunk before they go in, so notes stay small enough to save and sync.
+  async function shrink(file, max = 1100) {
+    const img = await createImageBitmap(file), k = Math.min(1, max / Math.max(img.width, img.height));
+    const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) }), g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    // WebP is about a third smaller than JPEG at the same quality; browsers without it get JPEG.
+    const webp = c.toDataURL('image/webp', 0.75);
+    return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', 0.75);
+  }
+  const editor = n => `<form id="note-edit" class="card stack" data-id="${esc(n.id)}"><div class="row">
+      <div class="grow"><label>Title</label><input name="name" required value="${esc(n.name)}" placeholder="e.g. Elasticity"></div>
+      <div><label>Subject</label><select name="subject">${opts(SUBJECTS.map(x => [x, x]), n.subject || S.settings.subject)}</select></div></div>
+    <div class="row note-tools" role="toolbar" aria-label="Formatting">
+      <button class="btn ghost small" type="button" data-act="nfmt" data-c="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button class="btn ghost small" type="button" data-act="nfmt" data-c="insertUnorderedList" title="Bullet list">• List</button>
+      <button class="btn ghost small" type="button" data-act="nfmt" data-c="formatBlock" data-v="h3" title="Heading">H</button>
+      <button class="btn ghost small" type="button" data-act="ntable" title="Add a table">▦ Table</button>
+      <button class="btn ghost small" type="button" data-act="nrow" title="Add a row to the table">+ Row</button>
+      <button class="btn ghost small" type="button" data-act="ncol" title="Add a column to the table">+ Column</button>
+      <label class="btn ghost small" title="Add a picture">🖼️ Picture<input type="file" accept="image/*" id="note-pic" hidden></label>
+      <span class="muted">Paste pictures and tables straight in (Ctrl+V).</span></div>
+    <div id="note-body" class="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Notes" data-ph="Type your notes. Paste screenshots, pictures and tables here too.">${cleanHtml(n.html || textHtml(n.text))}</div>
+    <div class="row"><button class="btn" type="submit">💾 Save</button><button class="btn ghost small" type="button" data-act="dictate" data-target="#note-body">🎤 Say it</button>
+      <div class="grow"></div><button class="btn ghost small" type="button" data-act="note-cancel">Close</button></div><p class="muted" style="margin:0"><span id="note-saved">Saves by itself as you type.</span></p></form>`;
+  const putHtml = h => { $('#note-body')?.focus(); document.execCommand('insertHTML', false, h); };
+  view.addEventListener('paste', async e => {
+    if (!e.target.closest?.('#note-body')) return;
+    const cd = e.clipboardData, files = [...cd.files].filter(f => f.type.startsWith('image/'));
+    const html = cd.getData('text/html') ? cleanHtml(cd.getData('text/html')) : '', plain = cd.getData('text/plain');
+    e.preventDefault();
+    // A screenshot (no text with it) goes in as a picture; a table or formatted text keeps its layout.
+    if (files.length && !parse(html).textContent.trim()) { for (const f of files) putHtml(`<img src="${await shrink(f)}"><br>`); }
+    else if (html) putHtml(html);
+    else document.execCommand('insertText', false, plain);
+  });
+  view.addEventListener('change', async e => {
+    if (e.target.id !== 'note-pic' || !e.target.files[0]) return;
+    putHtml(`<img src="${await shrink(e.target.files[0])}"><br>`); e.target.value = '';
+  });
+  actions.nfmt = el => { $('#note-body')?.focus(); document.execCommand(el.dataset.c, false, el.dataset.v ? `<${el.dataset.v}>` : null); };
+  // Tables: start with 3 x 3; "+ Row" / "+ Column" grow the table the cursor is in.
+  actions.ntable = () => putHtml(`<table>${'<tr><td><br></td><td><br></td><td><br></td></tr>'.repeat(3)}</table><br>`);
+  const cell = () => { const n = getSelection().anchorNode; return (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.('#note-body td, #note-body th'); };
+  actions.nrow = () => { const c = cell(); if (!c) { toast('Click inside a table first.'); return; } const tr = c.parentElement, n = tr.cloneNode(true); n.querySelectorAll('td,th').forEach(x => { x.innerHTML = '<br>'; }); tr.after(n); bodyEdited(); };
+  actions.ncol = () => { const c = cell(); if (!c) { toast('Click inside a table first.'); return; } const i = [...c.parentElement.children].indexOf(c); c.closest('table').querySelectorAll('tr').forEach(tr => { const td = document.createElement('td'); td.innerHTML = '<br>'; (tr.children[i] || tr.lastElementChild)?.after(td); }); bodyEdited(); };
+  const bodyEdited = () => $('#note-body')?.dispatchEvent(new Event('input', { bubbles: true }));
+  const dumpCard = () => dump.end ? `<div class="card stack" id="dump-card"><div class="row"><h2 class="grow" style="margin:0">🧠 ${esc(dump.topic)}</h2><b id="dump-left"></b></div>
+      <p class="muted">Checked against: ${esc(dump.names.join(', '))}. Don't look at them now!</p>
       <textarea id="dump-text" rows="12" placeholder="Everything you remember: key words, facts, examples, diagrams in words…">${esc(dump.text)}</textarea>
-      <div class="row"><button class="btn" data-act="dump-check">✔ Check what I remembered</button><button class="btn ghost small" data-act="dictate" data-target="#dump-text">🎤 Say it</button></div></div>`
-    : `<form id="dump-form" class="card stack">${ctxFields()}<div><label>Topic</label><input name="topic" required value="${esc(dump.topic)}" placeholder="e.g. The heart"></div>
-      <button class="btn" type="submit">⏱ Start 5 minutes</button></form>`}
-    <div id="dump-out">${dump.result ? dumpResult() : ''}</div>`;
+      <div class="row"><button class="btn" data-act="dump-check">✔ Check against my notes</button><button class="btn ghost small" data-act="dictate" data-target="#dump-text">🎤 Say it</button>
+        <div class="grow"></div><button class="btn ghost small" data-act="dump-stop">Stop</button></div></div>`
+    : `<form id="dump-form" class="card stack"><h3 style="margin:0">🧠 Brain dump from my notes</h3>
+      <p class="muted" style="margin:0">${notesUI.sel.size ? `Using the ${notesUI.sel.size} note${notesUI.sel.size === 1 ? '' : 's'} you ticked.` : 'Tick notes above, or leave them all unticked to use the parts of your notes about this topic.'} You get 5 minutes to write everything you remember, then it shows what you missed from your notes.</p>
+      ${ctxFields()}<div><label>Topic</label><input name="topic" value="${esc(dump.topic)}" placeholder="e.g. Price elasticity of demand (optional if you ticked notes)"></div>
+      <button class="btn" type="submit">⏱ Start 5 minutes</button></form>`;
   const dumpResult = () => {
-    const r = dump.result;
-    return `<div class="card"><h2 style="margin-top:0">You remembered ${r.score ?? '?'}% of the key points ${Number.isFinite(r.score) ? '' : ''}</h2>
-      <h3>✅ You remembered</h3><ul>${(r.covered || []).map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>
-      <h3>❌ You missed</h3><ul>${(r.missed || []).map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>
-      ${(r.wrong || []).length ? `<h3>⚠️ Check these (they look wrong)</h3><ul>${r.wrong.map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>` : ''}
+    const r = dump.result, icon = g => (g === 'yes' ? '✅' : g === 'partly' ? '🟡' : '❌');
+    const tally = r.sections ? r.sections.flatMap(s => s.points) : [];
+    return `<div class="card"><h2 style="margin-top:0">You remembered ${r.score ?? '?'}% of the key points in your notes</h2>${r.offline ? '<p class="muted">Checked on this device by matching key words (AI was not available).</p>' : ''}
+      ${r.sections ? `<p class="muted">${tally.filter(p => p.got === 'yes').length} ✅ remembered · ${tally.filter(p => p.got === 'partly').length} 🟡 partly · ${tally.filter(p => p.got === 'no').length} ❌ missed, out of ${tally.length} key points from the whole of your notes.</p>
+        ${r.sections.map(s => `<h3>${esc(s.heading)}</h3><ul class="dump-list">${s.points.map(p => `<li>${icon(p.got)} ${esc(p.point)}</li>`).join('')}</ul>`).join('')}`
+      : `<h3>✅ You remembered</h3><ul>${(r.covered || []).map(x => `<li>${esc(str(x))}</li>`).join('') || '<li>Nothing yet: that\'s fine, try again.</li>'}</ul>
+      <h3>❌ You missed</h3><ul>${(r.missed || []).map(x => `<li>${esc(str(x))}</li>`).join('') || '<li>Nothing. Great work!</li>'}</ul>`}
+      ${(r.wrong || []).length ? `<h3>⚠️ Check these (they don't match your notes)</h3><ul>${r.wrong.map(x => `<li>${esc(str(x))}</li>`).join('')}</ul>` : ''}
       <div class="row"><button class="btn ghost" data-act="dump-cards">🃏 Make flashcards for what I missed</button><button class="btn ghost" data-act="dump-again">Try again</button></div></div>`;
+  };
+  const markWords = (text, q) => {
+    const want = new Set(Logic3.keyWords(q));
+    return String(text).split(/(\s+)/).map(w => (want.has(Logic3.keyWords(w)[0]) ? `<mark>${esc(w)}</mark>` : esc(w))).join('');
+  };
+  views.notes = () => {
+    if (notesUI.edit) return `<h1>📒 ${notesUI.edit.name ? 'Edit note' : 'New note'}</h1>${editor(notesUI.edit)}`;
+    const shown = S.notes.filter(n => !notesUI.filter || `${n.name} ${n.subject || ''}`.toLowerCase().includes(notesUI.filter.toLowerCase()));
+    return `<h1>📒 Notes and brain dump</h1>
+    <p class="lead">Write notes here or on your phone. Tick some notes, then do a brain dump: it is checked against your own notes.</p>
+    <div class="card row"><button class="btn" data-act="note-new">✏️ New note</button><button class="btn ghost" data-act="notes-add">➕ Add a PDF or text file</button>
+      ${window.api?.syncInfo || window.FR_MOBILE ? '<button class="btn ghost" data-act="go" data-view="settings" title="Phone app sync">📱 Phone sync</button>' : ''}
+      <div class="grow"></div>${S.notes.length > 6 ? `<input data-act-change="note-filter" value="${esc(notesUI.filter)}" placeholder="Find a note…" style="width:180px" aria-label="Find a note">` : ''}</div>
+    ${S.notes.length ? `<div class="card">${shown.map(n => `<div class="task"><label class="grow"><input type="checkbox" data-act-change="note-sel" data-id="${esc(n.id)}" ${notesUI.sel.has(n.id) ? 'checked' : ''}>
+        ${n.typed ? '✏️' : '📄'} ${esc(n.name)} <span class="muted">· ${esc(n.subject || '')}${n.typed ? ` · ${noteText(n).split(/\s+/).filter(Boolean).length} words` : ` · ${n.pages.length} page${n.pages.length === 1 ? '' : 's'}`}</span></label>
+        ${n.typed ? `<button class="btn ghost small" data-act="note-open" data-id="${esc(n.id)}">Edit</button>` : ''}
+        <button class="btn ghost small" data-act="notes-del" data-id="${esc(n.id)}" aria-label="Delete ${esc(n.name)}">✕</button></div>`).join('')}
+        ${notesUI.sel.size ? `<p class="muted">${notesUI.sel.size} ticked · <button class="link" data-act="note-unsel">Untick all</button></p>` : ''}</div>`
+      : '<div class="card"><p>No notes yet. Press <b>New note</b> to write one.</p></div>'}
+    ${S.notes.length ? dumpCard() : ''}
+    <div id="dump-out">${dump.result ? dumpResult() : ''}</div>
+    ${S.notes.length ? `<form id="notes-form" class="card stack"><label>Ask your notes</label><div class="row"><div class="grow"><input name="q" required value="${esc(notesUI.q)}" placeholder="e.g. What are the stages of mitosis?"></div>
+        <button class="btn" type="submit">Ask</button></div>
+        <label><input type="checkbox" name="offline"> Just show the matching parts (no AI)</label></form>` : ''}
+    <div id="notes-out">${notesUI.answer ? `<div class="card"><div class="row"><h3 class="grow" style="margin:0">Answer</h3><button class="btn ghost small" data-act="speak">🔊 Read aloud</button></div><p style="white-space:pre-wrap">${esc(notesUI.answer)}</p></div>` : ''}
+      ${notesUI.hits.length ? `<h3>From your notes</h3>${notesUI.hits.map((h, i) => {
+        // Just the sentences that answer the question, key words highlighted; the whole passage is one click away.
+        const best = Logic3.bestSentences(h.text, notesUI.q, 3);
+        return `<div class="card ask-hit"><b>[${i + 1}] ${esc(h.name)}, page ${h.page}</b>${best.length ? `<ul style="margin:6px 0">${best.map(s => `<li>${markWords(s, notesUI.q)}</li>`).join('')}</ul>` : ''}
+          <details ${best.length ? '' : 'open'}><summary class="muted">Show the whole part</summary><p>${markWords(h.text, notesUI.q)}</p></details></div>`;
+      }).join('')}` : ''}</div>`;
   };
   setInterval(() => {
     if (!dump.end) return;
     const left = Math.round((dump.end - Date.now()) / 1000), el = $('#dump-left');
     if (el) el.textContent = left > 0 ? `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : "⏱ Time's up: check it when ready";
   }, 1000);
-  Object.assign(actions, {
-    'dump-check': async el => {
-      dump.text = $('#dump-text').value.trim();
-      if (dump.text.length < 10) { toast('Write a little more first.'); return; }
-      const c = dump.ctx;
-      try {
-        dump.result = await askAI([{ role: 'system', content: `You are a strict but kind UK examiner. ${STYLE}` },
-          { role: 'user', content: `Topic: ${dump.topic} (${c.subject}, ${lvl(c.level)}, ${c.board}). List the 8-12 most important points a student must know for the exam on this topic, then compare with what the student remembered (below). Reply as JSON: {"covered": [points they got], "missed": [important points they missed, each a short fact], "wrong": [anything they wrote that is wrong, with the correct version], "score": percent of the key points covered}.\n\nStudent's brain dump:\n"""${dump.text.slice(0, 6000)}"""` }], { btn: el });
-        record(c.subject, dump.topic, Number(dump.result.score) || 0, 'dump');
-        dump.end = 0; render();
-      } catch (e) { $('#dump-out').innerHTML = aiError(e); }
-    },
-    'dump-cards': () => {
-      const missed = (dump.result?.missed || []).map(str).filter(Boolean);
-      const deck = { id: uid(), name: `Brain dump: ${dump.topic}`.slice(0, 60), subject: dump.ctx.subject, cards: missed.map(m => ({ id: uid(), front: `${dump.topic}: what's the key point about "${m.split(/\s+/).slice(0, 4).join(' ')}…"?`, back: m, box: 1 })) };
-      S.decks.push(deck); save(); toast(`${deck.cards.length} cards added to "${deck.name}".`);
-    },
-    'dump-again': () => { Object.assign(dump, { result: null, text: '', end: Date.now() + 300000 }); render(); },
-  });
-  view.addEventListener('input', e => { if (e.target.id === 'dump-text') dump.text = e.target.value; });
-
-  // ---------- My notes: import PDFs, ask questions, answers point to the page ----------
-  const notesUI = { q: '', answer: null, hits: [] };
-  views.notes = () => `<h1>📒 My notes</h1>
-    <p class="lead">Add your class notes or revision guides (PDF or text). Then ask questions: answers come from your notes, with the page to look at.</p>
-    <div class="card row"><button class="btn" data-act="notes-add">➕ Add notes (PDF or text)</button>
-      <span class="muted grow">Read on this PC. Scanned PDFs (photos of pages) have no text to read: use "Mark my answer → Read my handwriting" for those.</span></div>
-    ${S.notes.length ? `<div class="card">${S.notes.map(n => `<div class="task"><span class="grow">📄 ${esc(n.name)} <span class="muted">· ${n.pages.length} page${n.pages.length === 1 ? '' : 's'}</span></span>
-        <button class="btn ghost small" data-act="notes-del" data-id="${n.id}" aria-label="Remove">✕</button></div>`).join('')}</div>
-      <form id="notes-form" class="card stack"><label>Ask your notes</label><div class="row"><div class="grow"><input name="q" required value="${esc(notesUI.q)}" placeholder="e.g. What are the stages of mitosis?"></div>
-        <button class="btn" type="submit">Ask</button></div>
-        <label><input type="checkbox" name="offline"> Just show the matching parts (no AI)</label></form>` : ''}
-    <div id="notes-out">${notesUI.answer ? `<div class="card"><div class="row"><h3 class="grow" style="margin:0">Answer</h3><button class="btn ghost small" data-act="speak">🔊 Read aloud</button></div><p style="white-space:pre-wrap">${esc(notesUI.answer)}</p></div>` : ''}
-      ${notesUI.hits.length ? `<h3>From your notes</h3>${notesUI.hits.map((h, i) => `<details class="card" ${i ? '' : 'open'}><summary>[${i + 1}] ${esc(h.name)}, page ${h.page}</summary><p>${esc(h.text)}</p></details>`).join('')}` : ''}</div>`;
   const allChunks = () => S.notes.flatMap(n => (n.chunks || []).map(c => ({ ...c, name: n.name })));
   async function findChunks(q, top = 5) {
     const chunks = allChunks();
@@ -244,7 +343,78 @@
     }
     return hits.slice(0, top);
   }
+  async function startDump(d) {
+    const picked = S.notes.filter(n => notesUI.sel.has(n.id));
+    let text, names;
+    if (picked.length) { text = picked.map(n => `## ${n.name}\n${noteText(n)}`).join('\n\n'); names = picked.map(n => n.name); }
+    else {
+      if (!d.topic.trim()) { toast('Tick some notes, or type a topic.'); return; }
+      const hits = await findChunks(d.topic, 8);
+      if (!hits.length) { toast("Your notes don't seem to cover that topic. Tick the notes to use instead."); return; }
+      text = hits.map(h => h.text).join('\n'); names = [...new Set(hits.map(h => h.name))];
+    }
+    if (text.length > NOTES_MAX) toast('Those notes are very long: only the first part is checked. Tick fewer notes for a full check.');
+    Object.assign(dump, { topic: d.topic.trim() || names.join(', ').slice(0, 80), ctx: d, end: Date.now() + 300000, text: '', result: null, notes: text.slice(0, NOTES_MAX), names });
+    // The checklist of key points is made while the student writes (and kept, so every try is marked on the same list).
+    dump.points = keyPoints(dump.notes).catch(() => null);
+    render(); $('#dump-text')?.focus();
+  }
+  const NOTES_MAX = 30000;
+  // Every key point in the notes, section by section, from start to end (not a summary of the main ideas).
+  const keyPoints = async notes => {
+    const r = await askAI([{ role: 'system', content: 'You turn a student\'s revision notes into a checklist of key points. Use ONLY what the notes say.' },
+      { role: 'user', content: `Go through the WHOLE of the notes below, from the first line to the last, section by section. For each section list every key point a student must remember to know it: definitions, facts, each step of a process, causes and effects, examples, numbers, names, and what tables or diagrams show. Do not merge points into a summary and do not skip the end. Each point short (under 20 words), in the notes' own words. Use the notes' headings for sections (or make short ones). About one point per 40 words of notes, between 6 and 45 points.
+Reply as JSON: {"sections":[{"heading":"...","points":["...", "..."]}]}
+
+NOTES:
+"""${notes}"""` }], { cache: true });
+    const sections = (r.sections || []).map(s => ({ heading: str(s.heading) || 'Notes', points: (s.points || []).map(str).filter(Boolean).slice(0, 25) })).filter(s => s.points.length);
+    if (!sections.length) throw new Error('no points');
+    return sections;
+  };
   Object.assign(actions, {
+    'dump-check': async el => {
+      dump.text = $('#dump-text').value.trim();
+      if (dump.text.length < 10) { toast('Write a little more first.'); return; }
+      const c = dump.ctx;
+      try {
+        const old = el.innerHTML; el.disabled = true; el.innerHTML = '<span class="spinner"></span>Checking every key point…';
+        let sections;
+        try { sections = (await dump.points) || await keyPoints(dump.notes); } finally { el.disabled = false; el.innerHTML = old; }
+        dump.points = Promise.resolve(sections);
+        const flat = sections.flatMap(s => s.points);
+        const r = await askAI([{ role: 'system', content: `You are a fair UK examiner checking a ${lvl(c.level)} ${c.subject} student's brain dump against a checklist made from their own notes. Judge meaning, not wording: the same idea in other words counts. Ignore spelling.` },
+          { role: 'user', content: `For EACH numbered key point, say whether the brain dump shows the student remembered it: "yes" (the idea is there), "partly" (mentioned but vague or incomplete) or "no". Also list anything in the brain dump that contradicts the key points, with what the notes say.
+Reply as JSON: {"marks":[{"n":1,"got":"yes|partly|no"}, ...one for every point...],"wrong":["..."]}
+
+KEY POINTS:
+${flat.map((p, i) => `${i + 1}. ${p}`).join('\n')}
+
+BRAIN DUMP:
+"""${dump.text.slice(0, 8000)}"""` }], { btn: el });
+        const got = new Map((r.marks || []).map(m => [Number(m.n), ['yes', 'partly', 'no'].includes(m.got) ? m.got : 'no']));
+        let i = 0;
+        const marked = sections.map(s => ({ heading: s.heading, points: s.points.map(p => ({ point: p, got: got.get(++i) || 'no' })) }));
+        const all = marked.flatMap(s => s.points);
+        dump.result = { sections: marked, wrong: (r.wrong || []).map(str).filter(Boolean), missed: all.filter(p => p.got !== 'yes').map(p => p.point),
+          score: Math.round((all.reduce((n, p) => n + (p.got === 'yes' ? 1 : p.got === 'partly' ? 0.5 : 0), 0) / all.length) * 100) };
+      } catch (e) {
+        dump.result = { ...Logic3.dumpCheck(dump.notes, dump.text), offline: true };
+      }
+      record(c.subject, dump.topic, Number(dump.result.score) || 0, 'dump');
+      dump.end = 0; render();
+    },
+    'dump-stop': () => { dump.end = 0; render(); },
+    'dump-cards': () => {
+      const missed = (dump.result?.missed || []).map(str).filter(Boolean);
+      if (!missed.length) { toast('Nothing missed. Well done!'); return; }
+      addCards(`Brain dump: ${dump.topic}`.slice(0, 60), dump.ctx.subject, missed.map(m => ({ front: `${dump.topic}: what's the key point about "${m.split(/\s+/).slice(0, 4).join(' ')}…"?`, back: m })));
+    },
+    'dump-again': () => { Object.assign(dump, { result: null, text: '', end: Date.now() + 300000 }); render(); },
+    'note-new': () => { notesUI.edit = { id: uid(), name: '', text: '', subject: S.settings.subject, typed: true, isNew: true }; render(); $('#note-edit input')?.focus(); },
+    'note-open': el => { const n = S.notes.find(x => x.id === el.dataset.id); if (n) { notesUI.edit = { ...n }; render(); } },
+    'note-cancel': () => { if (storeNote(false)) { notesUI.edit = null; render(); } },
+    'note-unsel': () => { notesUI.sel.clear(); render(); },
     'notes-add': async () => {
       const r = await window.api.notesPick();
       if (!r.ok) { toast(r.error); return; }
@@ -252,12 +422,80 @@
         if (f.error) { toast(`${f.name}: ${f.error}`); continue; }
         const pages = f.pages.map(p => String(p).replace(/\s+/g, ' ').trim());
         if (!pages.join('').trim()) { toast(`${f.name} has no text (it may be scanned).`); continue; }
-        S.notes.push({ id: uid(), name: f.name, pages: pages.map(p => p.slice(0, 20000)), chunks: Logic2.chunkPages(pages) });
+        S.notes.push({ id: uid(), name: f.name, subject: S.settings.subject, pages: pages.map(p => p.slice(0, 20000)), chunks: Logic2.chunkPages(pages) });
       }
       save(); render();
     },
-    'notes-del': el => { S.notes = S.notes.filter(n => n.id !== el.dataset.id); save(); render(); },
+    'notes-del': el => {
+      const n = S.notes.find(x => x.id === el.dataset.id);
+      if (!n || !confirm(`Delete "${n.name}"?`)) return;
+      S.notes = S.notes.filter(x => x.id !== n.id); notesUI.sel.delete(n.id);
+      if (n.typed) S.noteTomb = [...S.noteTomb.filter(t => t.id !== n.id), { id: n.id, deleted: true, updated: Date.now() }].slice(-500);
+      save(); render(); window.noteSync?.();
+    },
   });
+  Object.assign(changeActions, {
+    'note-sel': el => { if (el.checked) notesUI.sel.add(el.dataset.id); else notesUI.sel.delete(el.dataset.id); render(); },
+    'note-filter': el => { notesUI.filter = el.value; render(); },
+  });
+  view.addEventListener('input', e => {
+    if (e.target.id === 'dump-text') dump.text = e.target.value;
+    // Keep what is being typed in the note editor, so a re-render (timer, sync) doesn't lose it.
+    if (notesUI.edit && e.target.id === 'note-body') { notesUI.edit.html = e.target.innerHTML; edited(); }
+    if (notesUI.edit && e.target.closest?.('#note-edit') && ['name', 'subject'].includes(e.target.name)) { notesUI.edit[e.target.name] = e.target.value; edited(); }
+  });
+  // Auto-save: the note is stored 1 second after you stop typing, and straight away if the app closes.
+  let autoT = 0;
+  const edited = () => { notesUI.dirty = true; clearTimeout(autoT); autoT = setTimeout(() => storeNote(false), 1000); };
+  function storeNote(close) {
+    clearTimeout(autoT);
+    const e = notesUI.edit; if (!e) return true;
+    const live = $('#note-body'), html = cleanHtml(live ? live.innerHTML : e.html || textHtml(e.text));
+    const name = String(e.name || '').trim().slice(0, 120);
+    if (!close && !notesUI.dirty) return true;
+    if (!name && !htmlText(html) && !/<img/.test(html)) { notesUI.dirty = false; return true; } // empty new note: nothing to keep
+    if (html.length > 4e6) { toast('This note is too big (too many pictures). Split it into two notes.'); return false; }
+    const n = { ...e, name: name || 'Untitled note', subject: e.subject || S.settings.subject, html, text: htmlText(html).slice(0, 100000), typed: true };
+    delete n.isNew; touch(n);
+    const before = S.notes;
+    S.notes = S.notes.some(x => x.id === n.id) ? S.notes.map(x => (x.id === n.id ? n : x)) : [n, ...S.notes];
+    if (save() === false) { S.notes = before; return false; } // phone storage full: keep the editor open, nothing lost yet
+    notesUI.dirty = false; notesUI.edit = { ...e, html };
+    const tag = $('#note-saved'); if (tag) tag.textContent = `✓ Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    window.noteSync?.();
+    return true;
+  }
+  // Closing the app or the phone app going to the background: save what is being typed now.
+  window.addEventListener('beforeunload', () => { if (notesUI.dirty && storeNote(false)) window.flushSave?.(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && notesUI.dirty) storeNote(false); });
+  view.addEventListener('submit', e => {
+    if (e.target.id !== 'note-edit') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const d = Object.fromEntries(new FormData(e.target));
+    Object.assign(notesUI.edit, { name: d.name, subject: d.subject }); notesUI.dirty = true;
+    if (!storeNote(true)) return;
+    notesUI.edit = null; render(); toast('Note saved.');
+  }, true);
+  // The typed notes as they travel between phone and PC (rich text in html, plain text for older app versions).
+  window.noteList = () => S.notes.filter(n => n.typed).map(n => ({ id: n.id, name: n.name, subject: n.subject, text: n.text, html: n.html, updated: n.updated || 0 }));
+  // Notes typed on the phone arrive here (see sync in desk.js / the phone app).
+  window.noteMerge = incoming => {
+    const typed = window.noteList();
+    const merged = Logic3.mergeNotes([...typed, ...S.noteTomb], incoming);
+    const live = merged.filter(n => !n.deleted), dead = merged.filter(n => n.deleted);
+    const files = S.notes.filter(n => !n.typed && !dead.some(t => t.id === n.id));
+    const byId = new Map(S.notes.map(n => [n.id, n]));
+    S.notes = [...live.map(n => {
+      const o = byId.get(n.id); if (o && o.updated === n.updated) return o;
+      // From the other device: clean its formatting again here, never trust it.
+      const x = { ...n, typed: true }; if (x.html) { x.html = cleanHtml(x.html); x.text = htmlText(x.html); } else delete x.html;
+      x.pages = [x.text]; x.chunks = Logic2.chunkPages(x.pages); return x;
+    }), ...files];
+    S.noteTomb = dead.slice(-500);
+    save(); if (current === 'notes' && !notesUI.edit) render();
+    return merged;
+  };
+
   view.addEventListener('submit', async e => {
     const f = e.target;
     if (!['notes-form', 'tutor-form', 'dump-form', 'yt-form'].includes(f.id)) return;
@@ -269,8 +507,8 @@
       if (!notesUI.hits.length) { notesUI.answer = "I couldn't find that in your notes. Try other words, or use Explain a topic."; render(); return; }
       if (!d.offline) {
         try {
-          notesUI.answer = String(await askAI([{ role: 'system', content: `Answer ONLY from the student's notes below. ${STYLE} After each fact put the source number like [1]. If the notes don't say, write "Your notes don't cover this."` },
-            { role: 'user', content: `Question: ${notesUI.q}\n\nNotes:\n${notesUI.hits.map((h, i) => `[${i + 1}] (${h.name}, page ${h.page}) ${h.text}`).join('\n\n')}` }], { json: false, btn, cache: true })).replace(/\\\(|\\\)/g, '');
+          notesUI.answer = String(await askAI([{ role: 'system', content: `Answer ONLY from the student's notes below. Skim them and pick out only the facts that answer the question; leave out everything else. Answer in short bullet points, in a logical order (e.g. the steps of a process in sequence). ${STYLE} After each fact put the source number like [1]. If the notes don't say, write "Your notes don't cover this."` },
+            { role: 'user', content: `Question: ${notesUI.q}\n\nNotes:\n${notesUI.hits.map((h, i) => `[${i + 1}] (${h.name}, page ${h.page}) ${h.text}`).join('\n\n')}` }], { json: false, btn, cache: true, live: t => { const o = $('#notes-out'); if (o) o.innerHTML = `<div class="card"><p style="white-space:pre-wrap">${esc(t)}</p></div>`; } })).replace(/\\\(|\\\)/g, '');
         } catch (err) { notesUI.answer = null; render(); $('#notes-out').insertAdjacentHTML('afterbegin', aiError(err)); return; }
       }
       render();
@@ -279,14 +517,15 @@
       tutor.msgs = [{ role: 'system', content: `You are a warm, patient UK tutor talking OUT LOUD with a ${lvl(d.level)} ${d.subject} student (${d.board}) about "${tutor.topic}". ${STYLE}
 Rules: reply in 1-3 short spoken sentences (no lists, no markdown, no LaTeX: say maths in words). Ask ONE question at a time. Start with an easy question about what they already know.
 Use the Socratic method: don't lecture; give a hint if they're stuck; praise what's right, gently fix what's wrong with the correct fact. Every few turns, ask an exam-style question.` }];
-      tutor.log = []; tutor.state = 'thinking'; render();
+      tutor.log = []; tutor.state = 'thinking'; render(); const msgs = tutor.msgs;
       try {
         const first = String(await askAI([...tutor.msgs, { role: 'user', content: 'Start the session.' }], { json: false })).replace(/\\\(|\\\)/g, '');
+        if (tutor.msgs !== msgs) return; // ended before the tutor answered
         tutor.msgs.push({ role: 'user', content: 'Start the session.' }, { role: 'assistant', content: first });
         await tutorSay(first);
-      } catch (err) { tutor.msgs = []; tutor.state = 'idle'; render(); toast(err.message); }
+      } catch (err) { if (tutor.msgs !== msgs) return; tutor.msgs = []; tutor.state = 'idle'; render(); toast(err.message); }
     } else if (f.id === 'dump-form') {
-      const d = readForm(f); Object.assign(dump, { topic: d.topic.trim(), ctx: d, end: Date.now() + 300000, text: '', result: null }); render(); $('#dump-text')?.focus();
+      await startDump(readForm(f));
     } else if (f.id === 'yt-form') {
       await ytLearn(new FormData(f).get('url'), btn);
     }
@@ -353,7 +592,7 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
     const how = el.value; if (!how) return; el.value = '';
     out().innerHTML = '<div class="card"><span class="spinner"></span>Rewriting…</div>';
     try {
-      const t = await askAI([{ role: 'system', content: STYLE }, { role: 'user', content: `Rewrite this explanation to be ${how}. Keep it accurate for ${lvl(ctx().level)} ${ctx().subject}. Plain text, short paragraphs.\n\n${exText()}` }], { json: false, cache: true, light: true });
+      const t = await askAI([{ role: 'system', content: STYLE }, { role: 'user', content: `Rewrite this explanation to be ${how}. Keep it accurate for ${lvl(ctx().level)} ${ctx().subject}. Plain text, short paragraphs.\n\n${exText()}` }], { json: false, cache: true, light: true, live: x => { out().innerHTML = `<div class="card"><p style="white-space:pre-wrap">${esc(x)}</p></div>`; } });
       out().innerHTML = `<div class="card"><div class="row"><h3 class="grow" style="margin:0">${esc(how[0].toUpperCase() + how.slice(1))}</h3><button class="btn ghost small" data-act="speak">🔊 Read aloud</button></div><p style="white-space:pre-wrap">${esc(t)}</p></div>`;
     } catch (e) { out().innerHTML = aiError(e); }
   };
@@ -385,18 +624,18 @@ Use the Socratic method: don't lecture; give a hint if they're stuck; praise wha
   const ytView = () => `<h3>${esc(yt.data.title || 'Video notes')}</h3><h4>Key points</h4><ul>${(yt.data.points || []).map(p => `<li>${esc(str(p))}</li>`).join('')}</ul>
     ${(yt.data.cards || []).length ? `<button class="btn ghost small" data-act="yt-cards">🃏 Add ${yt.data.cards.length} flashcards</button>` : ''}`;
   async function ytLearn(url, btn) {
-    url = String(url).trim();
-    if (!/^https:\/\/(www\.)?(youtube\.com\/(watch\?v=|shorts\/)|youtu\.be\/)[\w-]{6,}/.test(url)) { toast('Paste a YouTube link like https://www.youtube.com/watch?v=…'); return; }
+    url = Logic.youtubeLink(url);
+    if (!url) { toast('Paste a YouTube link like https://www.youtube.com/watch?v=…'); return; }
     yt.url = url; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Watching…';
     const res = await window.api.gemini([{ text: `Make revision notes from this video for a ${lvl(S.settings.level)} ${S.settings.subject} student. ${STYLE} Reply ONLY as JSON: {"title": string, "points": [8-12 short key points], "cards": [{"front": question, "back": short answer}] (6-10 cards)}` }, { file_data: { file_uri: url } }]);
     btn.disabled = false; btn.textContent = 'Make notes';
-    if (!res.ok) { $('#yt-out').innerHTML = aiError({ message: res.error + ' (Only public videos work.)', limit: res.limit }); return; }
-    try { const t = res.data.text; yt.data = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch { yt.data = { title: 'Video notes', points: res.data.text.split('\n').filter(Boolean), cards: [] }; }
-    $('#yt-out').innerHTML = ytView();
+    const out = $('#yt-out'); // gone if the student left the page
+    if (!res.ok) { if (out) out.innerHTML = aiError({ message: res.error + ' (Only public videos work.)', limit: res.limit }); else toast(res.error); return; }
+    try { yt.data = Logic.extractJson(res.data.text); } catch { yt.data = { title: 'Video notes', points: res.data.text.split('\n').filter(Boolean), cards: [] }; }
+    if (out) out.innerHTML = ytView();
   }
   actions['yt-cards'] = () => {
-    const cards = (yt.data.cards || []).filter(c => c.front && c.back).map(c => ({ id: uid(), front: String(c.front), back: String(c.back), box: 1 }));
-    S.decks.push({ id: uid(), name: `Video: ${yt.data.title || 'notes'}`.slice(0, 60), subject: S.settings.subject, cards }); save(); toast(`${cards.length} cards added.`);
+    addCards(`Video: ${yt.data.title || 'notes'}`.slice(0, 60), S.settings.subject, newCards(yt.data));
   };
 
   // ---------- Method marks: mark maths/science working step by step ----------
@@ -413,10 +652,13 @@ Mark the working step by step like a UK examiner: method marks (M) for correct m
 JSON: {"steps": [{"line": what the student wrote (LaTeX ok), "ok": true/false, "mark": "M1"/"A1"/"B1"/"" , "comment": short}], "awarded": number, "max": number, "fix": the first mistake and how to fix it, "model": a short correct full working}` }, ...markerUI.answer.map(url => ({ type: 'image_url', image_url: { url } }))];
     try {
       const r = await askAI([{ role: 'user', content }], { btn: el });
-      $('#steps-out').innerHTML = `<div class="card"><h3 style="margin-top:0">Your working: ${esc(r.awarded)} / ${esc(r.max)}</h3>
+      // The marks typed in the form win over the AI's idea of the total.
+      const max = Math.max(1, Math.round(Number(d.marks || markerUI.marks) || Number(r.max) || 1)), got = Math.max(0, Math.min(max, Math.round(Number(r.awarded) || 0)));
+      const out = $('#steps-out'); if (!out) return;
+      out.innerHTML = `<div class="card"><h3 style="margin-top:0">Your working: ${got} / ${max}</h3>
         ${(r.steps || []).map(s => `<div class="task"><span>${s.ok ? '✅' : '❌'}</span><span class="grow">${esc(s.line)} <span class="muted">${esc(s.comment || '')}</span></span>${s.mark ? `<span class="tag">${esc(s.mark)}</span>` : ''}</div>`).join('')}
         ${r.fix ? `<p><b>Fix:</b> ${esc(r.fix)}</p>` : ''}${r.model ? `<details><summary>Model working</summary><p style="white-space:pre-wrap">${esc(r.model)}</p></details>` : ''}</div>`;
-    } catch (e) { $('#steps-out').innerHTML = aiError(e); }
+    } catch (e) { const out = $('#steps-out'); if (out) out.innerHTML = aiError(e); else toast(e.message); }
   };
 
   // ---------- Cut out a question from the screen ----------
