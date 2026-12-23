@@ -138,6 +138,8 @@
   const subjectBook = () => (typeof module !== 'undefined' && module.exports ? require('./subjectbook.js') : root.SubjectBook);
   // What examiner reports say students get wrong in this topic.
   const lostMarks = t => mathsBook()?.lost(t) || subjectBook()?.lost(t) || '';
+  // What an explanation, a set of flashcards or a mind map of this topic must cover.
+  const coverRule = topic => { const n = mathsBook()?.note(topic) || subjectBook()?.note(topic); return n ? `\nExam questions on this topic use: ${n} Cover all of it.` : ''; };
   const chapterNotes = list => list.slice(0, 6).map(t => { const n = mathsBook()?.note(t) || subjectBook()?.note(t), l = lostMarks(t); return `${n ? `\nIn "${t}" exam questions use: ${n}` : ''}${l ? `\nReal students lose marks on "${t}" like this: ${l} Let some questions test for these, and never warn about them in the question.` : ''}`; }).join('');
   const topicRule = topic => {
     const t = topicList(topic);
@@ -223,6 +225,8 @@
     end(); return out;
   }
   // Essay subjects: a plain number wrapped in maths, "\\(50000\\)", is shown as normal text with commas.
+  // Maths the AI sent with no \\( \\) round it would show as code. Only a line that is all maths is wrapped.
+  const wrapTex = s => { const t = String(s ?? ''); return /\\[a-zA-Z]{2,}|\^\{?[\w(-]/.test(t) && !/\\\(|\\\[|\$/.test(t) && !/[a-z]{3,}/i.test(t.replace(/\\[a-zA-Z]+/g, ' ')) ? `\\(${t.trim()}\\)` : t; };
   const plainNumbers = t => String(t || '').replace(/\\\(\s*([£$€]?)(-?\d+)(\.\d+)?\s*(?:\\?(%))?\s*\\\)/g, (m, c, n, d = '', p = '') => c + (Math.abs(n) >= 10000 ? n.replace(/\B(?=(\d{3})+$)/g, ',') : n) + d + p)
     .split(/(\\\([\s\S]*?\\\))/).map((x, i) => (i % 2 ? x : x.replace(/\\([%£$])/g, '$1'))).join('');
   const fixBreaks = t => {
@@ -337,7 +341,7 @@ Solve every part yourself and check the numbers work before you reply. Before yo
   const PROMPTS = {
     explain: (topic, subject, level, board) => [
       { role: 'system', content: `You are an expert, patient UK ${LEVEL_NAMES[level] || level} ${subject} teacher.\n${STYLE}` },
-      { role: 'user', content: `Explain this topic for ${board} ${LEVEL_NAMES[level] || level} ${subject}: "${topic}".
+      { role: 'user', content: `Explain this topic for ${board} ${LEVEL_NAMES[level] || level} ${subject}: "${topic}".${coverRule(topic)}
 Reply with ONLY a JSON object with these keys:
 {"title": string, "big_idea": "the whole topic in one or two short sentences",
  "steps": [{"heading": string, "text": "2-4 short sentences"}] (4-8 steps, building up from basics),
@@ -407,14 +411,14 @@ Reply with ONLY JSON: {"questions": [{"stars": number, "chapters": [string], "to
     flashcards: (topic, subject, level, count, cloze = false) => [
       { role: 'system', content: `You make accurate revision flashcards for UK ${LEVEL_NAMES[level] || level} ${subject}.\n${STYLE}` },
       { role: 'user', content: cloze
-        ? `Make ${count} fill-the-gap flashcards on "${topic}". Front: one short, exact sentence (max 25 words) with the ONE key word or number to remember inside double curly brackets, e.g. "Photosynthesis happens in the {{chloroplasts}}." Back: "".
+        ? `Make ${count} fill-the-gap flashcards on "${topic}".${coverRule(topic)} Front: one short, exact sentence (max 25 words) with the ONE key word or number to remember inside double curly brackets, e.g. "Photosynthesis happens in the {{chloroplasts}}." Back: "".
 Reply with ONLY JSON: {"cards": [{"front": string, "back": ""}]}`
-        : `Make ${count} flashcards on "${topic}". Front: a short question. Back: a short, exact answer (max 25 words).
+        : `Make ${count} flashcards on "${topic}".${coverRule(topic)} Front: a short question. Back: a short, exact answer (max 25 words).
 Reply with ONLY JSON: {"cards": [{"front": string, "back": string}]}` },
     ],
     mindmap: (topic, subject, level, board) => [
       { role: 'system', content: `You are an expert UK ${LEVEL_NAMES[level] || level} ${subject} teacher who makes clear revision mind maps.\n${STYLE}` },
-      { role: 'user', content: `Make a revision mind map of "${topic}" for ${board} ${LEVEL_NAMES[level] || level} ${subject}.
+      { role: 'user', content: `Make a revision mind map of "${topic}" for ${board} ${LEVEL_NAMES[level] || level} ${subject}.${coverRule(topic)}
 4-6 main branches (the big parts of the topic), each with 2-4 short children (key facts, terms, examples). Every label at most 5 words. No LaTeX.
 Reply with ONLY JSON: {"centre": string, "branches": [{"label": string, "children": [string]}]}` },
     ],
@@ -428,7 +432,7 @@ Reply with ONLY JSON: {"topics": [string]}` },
       { role: 'system', content: `You are a senior ${board} ${LEVEL_NAMES[level] || level} ${subject} examiner helping a student PLAN (not write) a long answer.\n${STYLE}` },
       { role: 'user', content: `Question (${marks} marks): ${question}
 ${caseStudy ? `Case study:\n"""${caseStudy}"""\n` : ''}Make a PEEL plan the student can write from. Give ideas in short notes, not a finished essay.
-Number of paragraphs: what this mark tariff needs (usually 2 for 6-9 marks, 3 for 10-16, 4 for 20+).
+Number of paragraphs: what this mark tariff needs (usually 2 for 6-9 marks, 3 for 10-16, 4 for 20+).${skillRule(subject, level, board, marks)}
 Where the command word needs judgement (evaluate, assess, discuss, to what extent), each paragraph gets an "evaluate" note (it depends on..., short vs long run, how big, how likely) and the conclusion makes a supported judgement.
 Reply with ONLY JSON: {"command": "what the command word wants, one sentence", "intro": "one sentence: define key terms and say the line of argument",
  "paragraphs": [{"point": string, "evidence": "a fact, example or case-study detail to use", "explain": "the chain of reasoning in 2-3 short steps", "link": "how it answers the question", "evaluate": "string or empty"}],
@@ -454,7 +458,7 @@ Task: "${task}"
 Reply with ONLY JSON: {"steps": [string] (3-8 steps)}` },
     ],
     transcribe: () => [
-      { role: 'system', content: 'You transcribe handwritten exam answers exactly, word for word. Never correct spelling, grammar or science. Never add or improve anything. Keep line breaks. Write [?] for any word you cannot read. Never guess or invent words: if the photo is too blurry, dark or small to read most of it, set "readable" to false and leave "transcription" empty.' },
+      { role: 'system', content: 'You transcribe handwritten exam answers exactly, word for word. Never correct spelling, grammar or science. Never add or improve anything. Keep line breaks. In maths and science look twice at every term for a small raised or lowered number or letter, and write it as ^ or _ (x^2, d^2y/dx^2, 10^-3, u_1): a missed power changes the answer. Write [?] for any word you cannot read. Never guess or invent words: if the photo is too blurry, dark or small to read most of it, set "readable" to false and leave "transcription" empty.' },
       { role: 'user', content: 'Transcribe the student answer in the photo(s). Reply with ONLY JSON: {"readable": boolean, "transcription": string, "unclear": ["words or lines you could not read"]}' },
     ],
     // Bulk marking, step 1: only sort the set into separate questions. Each one is then marked with the same `mark` prompt as a single answer.
@@ -495,7 +499,7 @@ Reply with ONLY JSON: {"title": "paper name and year if shown, else empty", "que
 - TWO SCALES. The levels above are for knowledge, application and analysis only. Evaluation is marked on its own: ${ev.map((b, i) => `Evaluation level ${i + 1}: ${b[0]}-${b[1]} marks`).join('; ')}. Give it in "ev_level" (0 = no evaluation) and "ev_within". Evaluation = weighing up: it depends on, how big, how likely, short run against long run, other views, a judgement with reasons. Its top level needs developed evaluation in this context and a supported judgement.
 - Judge each scale alone. Strong analysis with no evaluation keeps its high level but gets ev_level 0. The same sentence can't count twice.` : ''}`
         : type === 'calc'
-          ? 'This is a CALCULATION question. Award method marks (M) for correct working shown and accuracy marks (A) for correct answers, as a real mark scheme would. Follow through (ft) errors only where the mark scheme allows. A correct final answer with no working gets only the marks the mark scheme allows for that. Rounding: a correct answer given to MORE figures than asked (24.82 for 24.8) keeps its mark; one rounded too much (7.2 for 7.24) loses one mark, once in the whole question, not once per part. Accept any equal form (0.5, \\(\\frac{1}{2}\\), 50%) unless a form was asked for. A step not written down still earns its method mark when the next correct line could only come from it.'
+          ? 'This is a CALCULATION question. Award method marks (M) for correct working shown and accuracy marks (A) for correct answers, as a real mark scheme would. Follow through (ft) errors only where the mark scheme allows. A correct later line earns the method marks of the steps it skips: "2x - 1 = 2.292" also shows log 40 ÷ log 5. In a hypothesis test, comparing P(X = k), not the tail P(X ≤ k) or P(X ≥ k), with the significance level is a wrong method: it loses that accuracy mark, the comparison mark and the conclusion mark. A correct final answer with no working gets only the marks the mark scheme allows for that. Rounding: a correct answer given to MORE figures than asked (24.82 for 24.8) keeps its mark; one rounded too much (7.2 for 7.24) loses one mark, once in the whole question, not once per part. Accept any equal form (0.5, \\(\\frac{1}{2}\\), 50%) unless a form was asked for. A step not written down still earns its method mark when the next correct line could only come from it.'
           : `This is a POINT-MARKED question. Each creditworthy point earns its marks (usually 1). Total available: ${marks}. List every point you award AND the key points that were missing, with the marks each is worth.${skillRule(subject, level, board, marks)}`;
       return [
         { role: 'system', content: `You are a strict, fair, senior ${board} ${L} ${subject} examiner. You mark exactly as a real ${board} examiner would, and you are harsh rather than generous.
@@ -689,8 +693,9 @@ Reply with ONLY JSON:
   const tariffRule = (subject, level, board, max) => {
     const p = paper({ subject, level, board }); if (!p) return '';
     const lv = Object.entries(p.bands).filter(([m]) => Number(m) <= max).map(([m, t]) => { const [a, e] = t.split(' + '); return `${m} marks: ${a}${e ? ` for knowledge, application and analysis, plus separate evaluation levels ${e} (written "Evaluation level 1 (${e.split(',')[0]} marks): ...")` : ''}`; });
+    const sk = Object.entries((level === 'alevel' && SKILLS[`${subject}|${board}`]) || {}).filter(([m]) => Number(m) <= max && !p.bands[m]).map(([m, t]) => `${m} marks: ${t}`);
     return `Real ${board} ${subject} papers only use these tariffs and command words, so use no others (and none above ${max} marks): ${p.tariffs}. A definition is worth 2 marks at most.
-${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
+${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.length ? `Marks for each skill, so the mark scheme must add up to exactly this: ${sk.join('; ')}.\n` : ''}`;
   };
   // Money and numbers in subjects that are not maths.
   const NUMBERS = 'Write money and plain numbers as normal text with the unit and commas (£12,000, 1,500 units, 12.5%, £50 billion and not £50,000,000,000), never inside \\( and \\) and never without the £ or unit. Do not repeat the case study inside the question. Every figure must be sensible for a real business, person or country: a rate of return, price or percentage a real exam would use. Work out every answer yourself first.';
@@ -807,6 +812,12 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
     const m = Number(max) || 0;
     let awarded;
     const points = Array.isArray(r.points) ? r.points.filter(p => p && typeof p === 'object').map(p => ({ ...p, awarded: yes(p.awarded) })) : r.points;
+    // An accuracy mark (A) can only be earned through its method marks (M): the ones just before it come with it.
+    if (r.type === 'calc' && Array.isArray(points)) {
+      const kind = p => (/^\s*([MAB])\d/i.exec(p.type) || /\b([MAB])\d\b/.exec(p.point) || [])[1]?.toUpperCase();
+      const part = p => (/\(([a-h])\)/i.exec(p.point) || [])[1];
+      points.forEach((p, i) => { if (p.awarded && kind(p) === 'A') for (let j = i - 1; j >= 0 && kind(points[j]) === 'M' && part(points[j]) === part(p); j--) if (!points[j].awarded) Object.assign(points[j], { awarded: true, marks: Math.max(1, Number(points[j].marks) || 0), lost: 'none' }); });
+    }
     if (r.type === 'levels' && bands && r.level != null) awarded = bandMark(bands, r.level, r.within, r.ev_level, r.ev_within);
     else if (Array.isArray(points) && points.length) awarded = points.reduce((n, p) => n + (p.awarded ? Math.max(0, Number(p.marks) || 0) : 0), 0);
     else awarded = Number(r.awarded) || 0;
@@ -966,6 +977,26 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
 
   // ---------- Maths in text ----------
   // Split text into plain parts and LaTeX parts: \( \), \[ \], $ $, and $ $ only when it holds maths (so "$5 and $10" stays money).
+  // Maths left bare inside a sentence ("the change is \\frac{1}{2} \\times 100 = 50\\%"): the run of maths round each command.
+  const TEX_WORD = String.raw`\\(?:[dt]?frac|sqrt|times|div|pm|mp|cdot|leq?|geq?|neq?|approx|equiv|propto|theta|alpha|beta|gamma|delta|Delta|pi|mu|sigma|Sigma|lambda|omega|phi|rho|epsilon|sinh?|cosh?|tanh?|sec|cot|csc|cosec|arcsin|arccos|arctan|ln|log|exp|int|sum|infty|degree|circ|cup|cap|bar|hat|vec|mathbf|mathrm|text|left|right|quad|to|rightarrow|Rightarrow|therefore)(?![a-zA-Z])`;
+  const BARE = new RegExp(String.raw`(?:${TEX_WORD}|\\[%,;]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|[\d.,]*\d|[-+=<>^_()/*|×÷−]|(?<![a-zA-Z])[a-zA-Z](?![a-zA-Z])|\s)+`, 'g');
+  const HAS_TEX = new RegExp(TEX_WORD);
+  const bareMath = s => {
+    if (!HAS_TEX.test(s)) return [{ text: s }];
+    const out = []; let last = 0;
+    for (const m of s.matchAll(BARE)) {
+      if (!/\\[a-zA-Z]/.test(m[0])) continue;
+      // "a" and "I" at the ends are words, and so is an opening bracket with no partner.
+      const lead = m[0].match(/^(?:\s|[aAI](?=\s+[\\\d(a-zA-Z]))*/)[0].length, tex = m[0].slice(lead).trimEnd();
+      const depth = c => [...tex].reduce((n, x) => n + (x === c[0]) - (x === c[1]), 0);
+      if (!tex || depth('{}') || depth('()')) continue;
+      const at = m.index + lead;
+      if (at > last) out.push({ text: s.slice(last, at) });
+      out.push({ tex, display: false }); last = at + tex.length;
+    }
+    if (last < s.length) out.push({ text: s.slice(last) });
+    return out;
+  };
   function mathSegments(text) {
     // \frac or \beta saved with a broken escape (form feed / backspace character): put the backslash back.
     text = String(text).replace(/\f/g, '\\f').replace(/\x08/g, '\\b');
@@ -980,8 +1011,10 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
       last = re.lastIndex;
     }
     if (last < text.length) out.push({ text: text.slice(last) });
+    // Markers inside markers ("\\(\\(4\\) m from \\(A\\)\\)") leave one over: it was meant as a plain bracket.
+    const plain = s => s.replace(/\\([()])/g, '$1');
     // Leftover $ signs from the AI (e.g. "\(x^2$\)" or an unpaired $): drop them; "$5" (money) stays.
-    return out.map(s => (s.tex !== undefined ? { ...s, tex: s.tex.replace(/(?<!\\)\$/g, '') } : { text: s.text.replace(/\$(?!\d)/g, '') }));
+    return out.map(s => (s.tex !== undefined ? { ...s, tex: plain(s.tex).replace(/(?<!\\)\$/g, '') } : { text: plain(s.text).replace(/\$(?!\d)/g, '') })).flatMap(s => (s.tex !== undefined ? [s] : bareMath(s.text)));
   }
   // LaTeX -> words for read-aloud.
   function speakTex(tex) {
@@ -1151,7 +1184,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}`;
     });
   }
 
-  const api = { placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
+  const api = { wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, BADGES, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, INTERVALS, TRICKY, streak, COMMAND_WORDS, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays, DEFAULT_TIMING };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

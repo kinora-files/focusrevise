@@ -80,7 +80,7 @@ input[type=range] { padding: 0; }
 .flash { min-height: 230px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 1.3em; cursor: pointer; padding: 30px; }
 .flash .back { color: var(--good); }
 
-.task { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.task { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
 .task.done span { text-decoration: line-through; color: var(--muted); }
 .task span { flex: 1; }
 .task > .tag { flex: none; }
@@ -366,7 +366,7 @@ body.tint-dark, body.tint-night { --on-strong: #111827; }
 
 /* Flashcards deck list, Anki-style: one row per folder or deck, New (blue) and Due (green) counts. */
 .deck-list { padding: 8px 10px; }
-.dl-row { display: grid; grid-template-columns: 32px 1fr 52px 52px; align-items: center; padding: 2px 0 2px calc(var(--depth, 0) * 20px); border-radius: 8px; }
+.dl-row { display: grid; grid-template-columns: 32px 1fr 52px 52px 40px; align-items: center; padding: 2px 0 2px calc(var(--depth, 0) * 20px); border-radius: 8px; }
 .dl-row:not(.dl-headrow):hover { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
 .dl-row.drop-over { outline: 3px dashed var(--accent); }
 .dl-headrow { font-size: .8em; font-weight: bold; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 6px; }
@@ -378,11 +378,13 @@ button.dl-name:hover { color: var(--accent); text-decoration: underline; }
 .dl-new { color: color-mix(in srgb, #2f6fd6 70%, var(--text)); font-weight: bold; }
 .dl-due { color: var(--good); font-weight: bold; }
 .dl-n.zero { color: var(--muted); font-weight: normal; opacity: .6; }
+.dl-del { background: none; border: 0; color: var(--muted); min-width: 40px; min-height: 40px; padding: 0; cursor: pointer; border-radius: 8px; }
+.dl-del:hover, .dl-del:focus-visible { color: var(--bad); }
 .dl-bar { gap: 8px; margin: 12px 0; }
 .deck-over { text-align: center; }
 .over-counts { display: flex; justify-content: center; gap: 28px; font-size: 1.15em; margin-bottom: 14px; }
 .btn.big { font-size: 1.15em; padding: 10px 36px; min-height: 52px; }
-@media (max-width: 760px) { .dl-row { grid-template-columns: 30px 1fr 40px 40px; padding-left: calc(var(--depth, 0) * 14px); } .dl-bar .btn { flex: 1 1 45%; } }
+@media (max-width: 760px) { .dl-row { grid-template-columns: 30px 1fr 36px 36px 40px; padding-left: calc(var(--depth, 0) * 14px); } .dl-name { white-space: normal; overflow-wrap: break-word; } .dl-bar .btn { flex: 1 1 45%; } }
 
 /* Flashcards tabs (Decks / Daily cards) and the daily list. */
 .card-tabs { gap: 8px; margin-bottom: 12px; flex-wrap: nowrap; }

@@ -85,4 +85,27 @@ assert.strictEqual(region(40, 0.15, 10, '\\neq', '\\(X \\le 2\\) and \\(X \\ge 1
 assert.strictEqual(region(20, 0.2, 5, '>', '\\(X \\ge 8\\)'), null);
 assert.strictEqual(region(20, 0.2, 5, '>', '\\(X > 7\\)'), null);
 assert.ok(region(20, 0.2, 5, '>', '\\(X \\ge 7\\)') && region(20, 0.2, 5, '>', '\\(X \\ge 9\\)'));
+// Built-in diagrams: every point on its crossing; the closest name wins; other topics get none.
+for (const d of S.DRAW) { const g = d.make(); assert.ok(Graph.pointsFit(g) && Graph.svg(g), `diagram: ${d.name}`); assert.ok(![...g.points, ...g.lines].some(x => /[*]/.test(x.label)), d.name); }
+assert.ok(/^Natural/.test(S.diagram('Natural monopoly').title) && /^Monopoly/.test(S.diagram('monopoly power').title) && S.diagram('PPF') && !S.diagram('Price elasticity of demand') && !S.diagram(''));
+// Maths sent without its markers is wrapped; words, and maths that has them, are left alone.
+assert.strictEqual(L.wrapTex('\\frac{1}{\\cos x}'), '\\(\\frac{1}{\\cos x}\\)');
+for (const s of ['Divide \\(a^2\\) by b', 'The area under a curve', 'Use \\sin for the opposite side', '£5', 'a = b']) assert.strictEqual(L.wrapTex(s), s);
+assert.ok(L.PROMPTS.essay({ subject: 'Business', level: 'alevel', board: 'Edexcel', question: 'q', marks: 20, caseStudy: '' })[1].content.includes('4 for knowledge'));
+assert.ok(L.PROMPTS.explain('Monopoly', 'Economics', 'alevel', 'Edexcel')[1].content.includes(S.note('Monopoly')));
+// An A mark brings the M marks just before it in the same part, and nothing else.
+const pt = (type, part, awarded) => ({ type, point: `(${part}) x`, marks: awarded ? 1 : 0, awarded });
+const got = (...p) => L.cleanMark({ type: 'calc', points: p }, 8).awarded;
+assert.strictEqual(got(pt('M1', 'a', false), pt('M1', 'a', false), pt('A1', 'a', true)), 3);
+assert.strictEqual(got(pt('M1', 'a', false), pt('A1', 'a', false), pt('A1', 'b', true)), 1);
+assert.strictEqual(got(pt('M1', 'a', false), pt('A1', 'b', true)), 1);
+assert.strictEqual(got(pt('M1', 'a', true), pt('A1', 'a', false)), 1);
+// Maths left bare inside a sentence is drawn; ordinary words, money and file paths are not touched.
+const segs = s => L.mathSegments(s).map(x => (x.tex !== undefined ? `<${x.tex}>` : x.text)).join('');
+assert.strictEqual(segs('Change in demand: \\frac{350 - 500}{500} \\times 100 = -30\\% (1)'), 'Change in demand: <\\frac{350 - 500}{500} \\times 100 = -30\\% (1)>'.replace(' (1)>', ' (1)>'));
+assert.strictEqual(segs('Give a \\sqrt{2} here'), 'Give a <\\sqrt{2}> here');
+for (const s of ['It costs £5 (a lot) and I left', 'C:\\temp\\pictures', 'x = 2 so y = 3']) assert.strictEqual(segs(s), s);
+assert.strictEqual(segs('Use \\(x^2\\) then \\frac{1}{2}.'), 'Use <x^2> then <\\frac{1}{2}>.');
+assert.strictEqual(L.mathSegments('at B \\(\\(4\\) m from \\(A\\)\\), so').map(x => x.tex ?? x.text).join(''), 'at B (4 m from A), so');
+assert.ok(/8 marks: [^;]*2 /.test(L.PROMPTS.practice('Fiscal policy', 'Economics', 'alevel', 'Edexcel', 2, 8)[1].content));
 console.log('subject tests passed');

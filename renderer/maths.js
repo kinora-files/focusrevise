@@ -56,7 +56,7 @@
     const label = g => (g.ch ? `Ch ${g.ch[1]} ${chapter(g.ch)}: ${g.name}` : g.name);
     const sel = `<option value="mix" ${ui.kind === 'mix' ? 'selected' : ''}>🔀 Mixed: any topic below</option>` + groups.map(([gl, l]) => `<optgroup label="${esc(gl)}">${opts(l.map(([k, g]) => [k, label(g)]), ui.kind)}</optgroup>`).join('');
     return `<div class="card stack"><div class="row"><label>Level <select data-act-change="ml" name="lvl" style="width:auto">${opts([['all', 'Everything'], ['gcse', 'GCSE'], ['y1', 'A-level Year 1'], ['y2', 'A-level Year 2'], ['alevel', 'A-level (both years)']], ui.lvl)}</select></label>
-        <label>Topic <select data-act-change="ml" name="kind" style="width:auto;max-width:100%">${sel}</select></label>
+        <label style="min-width:0">Topic <select data-act-change="ml" name="kind" style="width:auto;max-width:100%">${sel}</select></label>
         <button class="btn ghost small" data-act="ml-new">New question</button><span class="muted grow" style="text-align:right">${st.right}/${st.tried} right so far</span></div>
       ${ui.q.ch ? `<p class="muted" style="margin:0">📘 Edexcel Pure Year ${ui.q.ch[0]}, Chapter ${ui.q.ch[1]}: ${esc(chapter(ui.q.ch))}${ui.kind === 'mix' ? ` · ${esc(ui.q.name)}` : ''}</p>` : ui.kind === 'mix' ? `<p class="muted" style="margin:0">${esc(ui.q.name)} (GCSE)</p>` : ''}
       <p style="font-size:1.25em">${ui.q.q}</p>

@@ -92,6 +92,13 @@ function plainPowers(t) {
   out.push(t.slice(last));
   return out;
 }
+// A pasted link or other word too long for a phone may break anywhere. Marked one by one: as a rule for all text it squashes short words too.
+function breakLong(root) {
+  if (!root?.isConnected) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
+  while (walker.nextNode()) if (/\S{28,}/.test(walker.currentNode.data)) found.push(walker.currentNode.parentElement);
+  for (const el of found) if (!el.closest(MATH_SKIP)) el.classList.add('long-word');
+}
 // Turn LaTeX in the page into real maths (KaTeX, bundled so it works offline).
 const MATH_SKIP = 'script, style, textarea, input, select, option, code, pre, .katex, svg, [contenteditable]';
 // big: for print. Full-size fractions, and a fraction used as a power is one size up, so x^(3/2) can be read on paper.
@@ -119,7 +126,7 @@ function renderMath(root, big) {
   }
 }
 new MutationObserver(ms => {
-  for (const m of ms) for (const n of m.addedNodes) renderMath(n.nodeType === 1 ? n : n.parentElement);
+  for (const m of ms) for (const n of m.addedNodes) { const el = n.nodeType === 1 ? n : n.parentElement; renderMath(el); breakLong(el); }
 }).observe(document.body, { childList: true, subtree: true });
 
 const DEVICE = window.api?.phone ? 'phone' : window.api?.web ? 'browser' : 'PC';
@@ -620,7 +627,7 @@ const views = {
         <button class="btn ghost" data-act="anki-import">⬆ Import file</button>
         <button class="btn ghost" data-act="anki-import" data-folder="1">📁 Import a folder</button>
         <button class="btn ghost" data-act="go" data-view="cardbrowse" ${state.decks.length ? '' : 'disabled'}>🔎 Browse</button></div>
-      <p class="muted">Click a deck to study it. ▸ opens a folder. Drag decks and folders onto a folder to move them.
+      <p class="muted">Click a deck to study it. ▸ opens a folder. ✕ deletes one. Drag decks and folders onto a folder to move them.
         Import takes Anki packages (.apkg) and text files (front, tab, back on each line). It puts the cards in the right folders by itself: it copies Anki's folders, or the folders the file is in on your PC.</p>${slot('cards')}`;
   },
 
@@ -1721,7 +1728,18 @@ const actions = {
     localStorage.setItem(FOLDED, JSON.stringify([...c])); render();
   },
   'study-exit': () => { Object.assign(cardsUI, { studying: null, ai: null }); save(); render(); },
-  'deck-del': el => { if (confirm('Delete this deck and all its cards?')) { state.decks = state.decks.filter(d => d.id !== el.dataset.id); cardsUI.open = null; save(); render(); } },
+  'deck-del': el => {
+    const d = state.decks.find(x => x.id === el.dataset.id); if (!d || !confirm(`Delete the deck "${d.name}" and its ${many(d.cards.length, 'card')}?`)) return;
+    state.decks = state.decks.filter(x => x !== d); if (cardsUI.open === d.id) cardsUI.open = null; save(); render();
+  },
+  // The folder and everything in it (after an import that may be dozens of decks). Undo brings it all back.
+  'folder-wipe': el => {
+    const p = el.dataset.path, decks = state.decks.filter(d => inFolder(d, p)), n = decks.reduce((t, d) => t + d.cards.length, 0);
+    if (!confirm(decks.length ? `Delete the folder "${p.split('::').pop()}", its ${many(decks.length, 'deck')} and ${many(n, 'card')}?` : `Delete the empty folder "${p.split('::').pop()}"?`)) return;
+    const left = folderPaths().filter(x => x !== p && !x.startsWith(p + '::'));
+    state.decks = state.decks.filter(d => !inFolder(d, p)); state.folders = left;
+    if (cardsUI.open === 'folder:' + p) cardsUI.open = parentOf(p) ? 'folder:' + parentOf(p) : null; save(); render();
+  },
   'card-del': el => { const d = deckFor(el.dataset.deck); if (!d) return; d.cards = d.cards.filter(c => c.id !== el.dataset.id); save(); render(); },
 
   // explain
@@ -2068,7 +2086,8 @@ view.addEventListener('input', e => {
 // Anki-style counts: New = never studied, Due = studied before and due today.
 const cardCounts = cards => ({ nw: cards.filter(c => !c.susp && !c.due).length, due: cards.filter(c => c.due && Logic.isDue(c)).length });
 const countCells = cards => { const { nw, due } = cardCounts(cards); return `<span class="dl-n dl-new${nw ? '' : ' zero'}">${nw}</span><span class="dl-n dl-due${due ? '' : ' zero'}">${due}</span>`; };
-const DL_HEAD = '<div class="dl-row dl-headrow" aria-hidden="true"><span class="dl-tog"></span><span class="dl-name">Deck</span><span class="dl-n">New</span><span class="dl-n">Due</span></div>';
+const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const DL_HEAD = '<div class="dl-row dl-headrow" aria-hidden="true"><span class="dl-tog"></span><span class="dl-name">Deck</span><span class="dl-n">New</span><span class="dl-n">Due</span><span></span></div>';
 const panel = (name, title, body) => `<details class="card" data-panel="${name}" ${cardsUI.panels[name] ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
 // ---------- Daily cards: each folder's 10 cards you're most likely to get wrong (Logic.dailyPlan) ----------
 // shortcut: the daily sets stay on this device (cloud sync only merges lists with ids); sync them if students revise on two devices.
@@ -2147,8 +2166,8 @@ function deckPage(d) {
         <label>"Didn't know" after <input type="number" min="0" max="50" data-act-change="timing-n" name="againAfter" value="${state.timing.againAfter ?? 3}" style="width:64px"> cards</label>
         <label>"Hard" after <input type="number" min="0" max="50" data-act-change="timing-n" name="hardAfter" value="${state.timing.hardAfter ?? 0}" style="width:64px"> cards <span class="muted">(0 = not this session)</span></label></div>
       <p class="muted">Days before cards come back: <button class="link" data-act="go" data-view="settings">Settings → Flashcard timings</button></p>
-      <div class="row"><button class="btn ghost small" data-act="deck-export" data-id="${d.id}">⬇ Export for Anki (.txt)</button>
-        <button class="btn ghost small" data-act="deck-del" data-id="${d.id}">Delete deck</button></div>`)}`;
+      <div class="row"><button class="btn ghost small" data-act="deck-export" data-id="${d.id}">⬇ Export for Anki (.txt)</button></div>`)}
+    <div class="row" style="margin-top:12px"><button class="btn ghost small" data-act="deck-del" data-id="${d.id}">✕ Delete deck</button></div>`;
 }
 // A folder's page (Anki's overview of a parent deck): Study now covers every deck inside it.
 function folderPage(p) {
@@ -2161,7 +2180,8 @@ function folderPage(p) {
     <div class="row dl-bar"><button class="btn" data-act="deck-new" data-path="${esc(p)}">＋ Create deck here</button>
       <button class="btn ghost" data-act="folder-new" data-path="${esc(p)}">📁 Folder inside</button>
       <button class="btn ghost" data-act="folder-rename" data-path="${esc(p)}">✎ Rename</button>
-      <button class="btn ghost" data-act="folder-del" data-path="${esc(p)}">✕ Delete folder</button></div>`;
+      <button class="btn ghost" data-act="folder-wipe" data-path="${esc(p)}">✕ Delete folder${decks.length ? ` and ${many(decks.length, 'deck')}` : ''}</button>
+      ${decks.length ? `<button class="btn ghost" data-act="folder-del" data-path="${esc(p)}">Delete folder, keep decks</button>` : ''}</div>`;
 }
 // ---------- Drag and drop: reorder decks and cards, move cards between decks, put decks in groups ----------
 // Card tags (Anki-style): words, no spaces; # and commas dropped.
@@ -2184,12 +2204,12 @@ function deckTree(root = '') {
   const paths = folderPaths(), closed = closedFolders();
   const kids = p => paths.filter(x => parentOf(x) === p).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
   const deckRow = (d, depth) => `<div class="dl-row drag-handle" style="--depth:${depth}" draggable="true" tabindex="0" data-drag-deck="${d.id}" data-deck-drop="${d.id}" title="Drag to move this deck" aria-label="Deck ${esc(d.name)}. Enter to study, Alt and arrow keys to move">
-      <span class="dl-tog"></span><button class="dl-name" data-act="deck-open" data-id="${d.id}">${esc(d.name)}</button>${countCells(d.cards)}</div>`;
+      <span class="dl-tog"></span><button class="dl-name" data-act="deck-open" data-id="${d.id}">${esc(d.name)}</button>${countCells(d.cards)}<button class="dl-del" data-act="deck-del" data-id="${d.id}" title="Delete this deck" aria-label="Delete deck ${esc(d.name)}">✕</button></div>`;
   const node = (p, depth) => {
     const open = !closed.has(p), name = p.split('::').pop();
     return `<div class="dl-row dl-folder" style="--depth:${depth}" data-group-drop="${esc(p)}" draggable="true" data-drag-folder="${esc(p)}" title="Drag to move this folder into another">
         <button class="dl-tog" data-act="folder-toggle" data-path="${esc(p)}" aria-expanded="${open}" aria-label="${open ? 'Close' : 'Open'} folder ${esc(name)}">${open ? '▾' : '▸'}</button>
-        <button class="dl-name" data-act="deck-open" data-id="folder:${esc(p)}">${esc(name)}</button>${countCells(state.decks.filter(d => inFolder(d, p)).flatMap(d => d.cards))}</div>
+        <button class="dl-name" data-act="deck-open" data-id="folder:${esc(p)}">${esc(name)}</button>${countCells(state.decks.filter(d => inFolder(d, p)).flatMap(d => d.cards))}<button class="dl-del" data-act="folder-wipe" data-path="${esc(p)}" title="Delete this folder and its decks" aria-label="Delete folder ${esc(name)} and its decks">✕</button></div>
       ${open ? level(p, depth + 1) : ''}`;
   };
   const level = (p, depth) => kids(p).map(x => node(x, depth)).join('') + state.decks.filter(d => (d.group || '') === p).map(d => deckRow(d, depth)).join('');
@@ -2203,7 +2223,7 @@ function moveFolder(from, to) {
   localStorage.setItem(FOLDED, JSON.stringify([...closedFolders()].map(re)));
 }
 // Cards from an AI reply, and adding them to a deck. The deck is looked up again: it may have changed while the AI was writing.
-const newCards = (r, cloze) => (Array.isArray(r?.cards) ? r.cards : []).map(c => ({ front: str(c?.front).trim(), back: cloze ? '' : str(c?.back).trim() })).filter(c => c.front && (cloze ? Logic.isCloze(c.front) : c.back));
+const newCards = (r, cloze) => (Array.isArray(r?.cards) ? r.cards : []).map(c => ({ front: Logic.wrapTex(str(c?.front).trim()), back: cloze ? '' : Logic.wrapTex(str(c?.back).trim()) })).filter(c => c.front && (cloze ? Logic.isCloze(c.front) : c.back));
 function putCards(deckId, cards) {
   const deck = state.decks.find(d => d.id === deckId); if (!deck) throw new Error('That deck was deleted, so the cards were not added.');
   deck.cards.push(...cards.map(c => ({ id: uid(), ...c, box: 1 }))); save();
@@ -2341,6 +2361,8 @@ view.addEventListener('submit', async e => {
     $('#explain-out').innerHTML = '<div class="card"><span class="spinner"></span>Breaking it down…</div>';
     try {
       explainUI.data = await askAI(Logic.PROMPTS.explain(d.topic, d.subject, d.level, d.board), { btn, cache: true });
+      // The standard Economics diagrams are built in: the AI's own often puts a point beside the crossing.
+      if (d.subject === 'Economics') explainUI.data.diagram = SubjectBook.diagram(d.topic) || (Graph.pointsFit(explainUI.data.diagram) ? explainUI.data.diagram : null);
       explainUI.html = renderExplain(explainUI.data);
     } catch (err) { explainUI.html = aiError(err); }
     if (current === 'explain') $('#explain-out').innerHTML = explainUI.html;

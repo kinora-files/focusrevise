@@ -186,6 +186,14 @@
       '📐 Maths questions follow the real Edexcel paper design, and hypothesis test questions with a wrong critical region are thrown away.',
       '🎯 Edexcel Economics 8-mark questions are marked by points, like the real paper. A curve with the wrong label no longer gets its marks.',
     ],
+    '1.29.0': [
+      '📈 34 standard Economics diagrams are built in, so an explanation shows the right one with every point in the right place.',
+      '📚 Explanations, flashcards and mind maps now cover what the exam asks for in each topic. Essay plans follow the marks for each skill.',
+      '🧮 Fairer maths marking: working you skipped still counts when the next line proves it. Small powers in photos are read more carefully.',
+      '📐 Maths no longer shows as code inside a sentence or on a flashcard.',
+      '📱 A long web link no longer pushes a page off the screen, and My progress fits on tablets.',
+      '🗑️ Delete decks fast: press the ✕ next to a deck or a whole folder in the deck list. Undo brings it back.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

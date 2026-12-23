@@ -155,6 +155,37 @@
   ok('an essay can score more than its marks', document.querySelector('#ao-out h3')?.innerText === '20/30');
   }
 
+  // A pasted link with no spaces does not push a page off the screen, and short words are left whole.
+  {
+    const link = 'https://example.com/' + 'verylongpath'.repeat(8);
+    state.tasks.push({ id: 'lw', text: link, subject: 'Maths', day: todayStr() }); state.exams.push({ id: 'lw', subject: 'Maths', paper: link, date: new Date(Date.now() + 3 * 864e5).toLocaleDateString('en-CA') });
+    state.decks.push({ id: 'lw', name: link, subject: 'Maths', cards: [{ id: 'lw1', front: link, back: 'Change: \\frac{1}{2} \\times 100 = 50', box: 1 }] });
+    for (const v of ['home', 'planner', 'cards', 'cardbrowse']) { go(v); await new Promise(r => setTimeout(r, 60)); ok(`a long link makes ${v} wider than the screen`, view.scrollWidth <= view.clientWidth + 2); }
+    ok('a short word is broken up', ![...document.querySelectorAll('.long-word')].some(e => !/\S{28,}/.test(e.textContent)));
+  }
+  // An Economics explanation shows the built-in diagram, not the AI's wrong one.
+  {
+    window.api.chat = async () => ({ ok: true, data: { title: 'Monopoly', big_idea: 'One seller.', steps: [], key_terms: [], exam_tips: [], common_mistakes: [], check_questions: [], diagram: { title: 'WRONG', x: [0, 10], y: [0, 10], lines: [{ label: 'MR', points: [[0, 9], [9, 0]] }], points: [{ x: 1, y: 1, label: 'MR = MC' }] } } });
+    go('explain'); const f = document.querySelector('#explain-form');
+    for (const [k, v] of [['subject', 'Economics'], ['level', 'alevel'], ['topic', 'Monopoly']]) if (f.elements[k]) { f.elements[k].value = v; }
+    f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await new Promise(r => setTimeout(r, 400));
+    ok('the built-in monopoly diagram is not used: ' + view.innerText.slice(0, 120), /MC = MR, price from AR/.test(view.textContent) && !/WRONG/.test(view.textContent));
+  }
+
+  // Imported decks can be deleted from the list: one, or a whole folder. Undo brings a folder back whole.
+  {
+    const mk = (id, group) => ({ id, name: 'Deck ' + id, subject: 'Maths', group, cards: [{ id: id + 'c', front: 'q', back: 'a', box: 1 }] });
+    state.decks = [mk('w1', 'Imp'), mk('w2', 'Imp::Unit 1'), mk('w3', 'Imp::Unit 1'), mk('w4', 'Other'), mk('w5', '')]; state.folders = ['Imp', 'Imp::Empty'];
+    Object.assign(cardsUI, { open: null, studying: null, tab: '' }); go('cards'); await new Promise(r => setTimeout(r, 60));
+    const ids = () => state.decks.map(d => d.id).join(), del = s => document.querySelector(s)?.click();
+    ok('the deck list with ✕ is wider than the screen', view.scrollWidth <= view.clientWidth + 2);
+    del('.dl-del[data-id=w5]'); ok('✕ does not delete one deck: ' + ids(), ids() === 'w1,w2,w3,w4');
+    del('.dl-folder .dl-del[data-path="Imp"]'); ok('✕ does not delete a folder and its decks: ' + ids(), ids() === 'w4' && !folderPaths().some(p => p.startsWith('Imp')));
+    del('#toast [data-undo]'); ok('undo does not bring the folder back: ' + ids(), state.decks.length === 4 && folderPaths().includes('Imp::Unit 1') && state.decks.every(d => d.cards.length === 1));
+    cardsUI.open = 'folder:Imp'; go('cards'); render(); del('[data-act=folder-del]'); ok('"keep decks" loses decks', state.decks.length === 4 && !folderPaths().includes('Imp'));
+    const no = window.confirm; window.confirm = () => false; cardsUI.open = null; render(); del('.dl-del'); window.confirm = no; ok('a deck goes even when the student says no', state.decks.length === 4);
+  }
+
   // Put everything back for the checks that follow.
   window.api.chat = real; const back0 = JSON.parse(keepState); Object.keys(state).forEach(k => delete state[k]); Object.assign(state, back0); applySettings(); save(); go('home');
   return out;
