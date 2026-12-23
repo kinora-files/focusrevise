@@ -99,6 +99,12 @@ assert.deepStrictEqual(extractJson('```json\n[{"question":"a"}]\n```'), { questi
 { const b = L.cleanSplit({ questions: [{ n: 'Q1a', marks: '4', question: ' Why? ', scheme: 'x (1)', answer: 'y', drawn: 'no' }, { marks: 99, answer: null }, null, 'junk'] });
   assert.deepStrictEqual(b, [{ n: '1a', question: 'Why?', marks: 4, caseStudy: '', scheme: 'x (1)', answer: 'y', drawn: false }, { n: '2', question: '', marks: 40, caseStudy: '', scheme: '', answer: '', drawn: false }]);
   assert.deepStrictEqual(L.cleanSplit({}), []); }
+// A method mark given back because the answer that needs it is right: the comment no longer talks of a lost mark.
+{
+  const pts = [{ point: 'M1 for dy/dx', awarded: false, marks: 1 }, { point: 'A1 for 2x', awarded: true, marks: 1 }], c = L.cleanMark({ type: 'calc', points: pts, missing: ['the method'], examiner_comment: 'The method mark is lost.' }, 2);
+  assert.ok(c.awarded === 2 && !c.missing.length && /full marks/.test(c.examiner_comment));
+  assert.strictEqual(L.cleanMark({ type: 'calc', points: pts, missing: ['x'], examiner_comment: 'Kept.' }, 3).examiner_comment, 'Kept.');
+}
 assert.strictEqual(L.cleanMark({ points: [{ awarded: true, marks: 5 }, { awarded: true, marks: 4 }] }, 6).awarded, 6);
 assert.strictEqual(L.cleanMark({ points: [{ awarded: true, marks: 1 }, { awarded: false, marks: 1 }, { awarded: true, marks: '1' }] }, 3).awarded, 2);
 assert.strictEqual(L.cleanMark({ awarded: -2 }, 6).awarded, 0);
@@ -157,6 +163,8 @@ for (const q of bank) {
 assert.ok(L.bankMatch(bank, { subject: 'Biology', level: 'gcse', topic: 'osmosis', maxMarks: 9 }).every(q => /osmosis/i.test(q.topic + q.question)));
 assert.strictEqual(L.bankMatch(bank, { subject: 'Biology', level: 'gcse', topic: 'osmosis', maxMarks: 3 }).length, 1);
 assert.deepStrictEqual(L.schemePoints(['a (1)', 'b (1)', 'c (1)', 'Max 2', 'Allow x']), { points: [{ text: 'a (1)', marks: 1 }, { text: 'b (1)', marks: 1 }, { text: 'c (1)', marks: 1 }], cap: 2 });
+assert.deepStrictEqual(L.schemePoints(['M1 for \\(f(3) = 0\\) (1)', '(a) A1 for \\(k = 2\\) (1)', 'gives (2, 3) (2)']).points.map(p => p.marks), [1, 1, 2]); // was 2 marks for each M1 line
+for (const q of require('../renderer/mathsbook.js').questions()) assert.strictEqual(L.schemePoints(q.mark_scheme).points.reduce((n, p) => n + p.marks, 0), q.marks, q.id);
 assert.strictEqual(L.schemePoints(['moles (M1)', 'answer (A1)']).points.length, 2);
 assert.deepStrictEqual(L.schemeBands(['Level 2 (3-4 marks): x', 'Level 1 (1-2 marks): y', 'Level 3 (5-6 marks): z'], 6), [[1, 2], [3, 4], [5, 6]]);
 

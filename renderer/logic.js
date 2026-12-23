@@ -649,7 +649,8 @@ Reply with ONLY JSON:
       const max = t.match(/^\s*max(?:imum)?\s*(\d+)/i);
       if (max) { cap = Number(max[1]); continue; }
       if (/^\s*((evaluation )?level \d|indicative content|do not|allow\b|accept\b)/i.test(t)) continue;
-      const m = [...t.matchAll(/\((?:[MAB])?(\d+)(?: marks?)?\)|\b[MAB](\d)\b/gi)].reduce((n, x) => n + Number(x[1] || x[2]), 0) || Number(t.match(/^\s*(\d) marks? for\b/i)?.[1] || 0);
+      const say = t.replace(/\\\(.*?\\\)/g, ' '), end = /\b[MAB]\d\b/.test(say) && say.match(/\((\d+)(?: marks?)?\)\W*$/i); // "M1 for f(1) = 0 (1)" is one mark: not the code AND the number, and not the maths
+      const m = end ? Number(end[1]) : [...say.matchAll(/\((?:[MAB])?(\d+)(?: marks?)?\)|\b[MAB](\d)\b/gi)].reduce((n, x) => n + Number(x[1] || x[2]), 0) || Number(t.match(/^\s*(\d) marks? for\b/i)?.[1] || 0);
       if (m) points.push({ text: t, marks: m });
     }
     return { points, cap };
@@ -835,18 +836,20 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
   const yes = v => v === true || /^(true|yes|1)$/i.test(String(v).trim());
   function cleanMark(r, max, bands) {
     const m = Number(max) || 0;
-    let awarded;
+    let awarded, given = false;
     const points = Array.isArray(r.points) ? r.points.filter(p => p && typeof p === 'object').map(p => ({ ...p, awarded: yes(p.awarded) })) : r.points;
     // An accuracy mark (A) can only be earned through its method marks (M): the ones just before it come with it.
     if (r.type === 'calc' && Array.isArray(points)) {
       const kind = p => (/^\s*([MAB])\d/i.exec(p.type) || /\b([MAB])\d\b/.exec(p.point) || [])[1]?.toUpperCase();
       const part = p => (/\(([a-h])\)/i.exec(p.point) || [])[1];
-      points.forEach((p, i) => { if (p.awarded && kind(p) === 'A') for (let j = i - 1; j >= 0 && kind(points[j]) === 'M' && part(points[j]) === part(p); j--) if (!points[j].awarded) Object.assign(points[j], { awarded: true, marks: Math.max(1, Number(points[j].marks) || 0), lost: 'none' }); });
+      points.forEach((p, i) => { if (p.awarded && kind(p) === 'A') for (let j = i - 1; j >= 0 && kind(points[j]) === 'M' && part(points[j]) === part(p); j--) if (!points[j].awarded) given = !!Object.assign(points[j], { awarded: true, marks: Math.max(1, Number(points[j].marks) || 0), lost: 'none' }); });
     }
     if (r.type === 'levels' && bands && r.level != null) awarded = bandMark(bands, r.level, r.within, r.ev_level, r.ev_within);
     else if (Array.isArray(points) && points.length) awarded = points.reduce((n, p) => n + (p.awarded ? Math.max(0, Number(p.marks) || 0) : 0), 0);
     else awarded = Number(r.awarded) || 0;
-    return { ...r, ...(points ? { points } : {}), awarded: Math.round(Math.max(0, Math.min(awarded, m || Infinity))), max: m };
+    // The AI's words were about a mark that it has now been given back.
+    const full = given && m > 0 && awarded >= m ? { missing: [], examiner_comment: 'Every answer is right, so this gets full marks. In the exam, still write each step: if a final answer is wrong, the steps can earn marks.' } : {};
+    return { ...r, ...full, ...(points ? { points } : {}), awarded: Math.round(Math.max(0, Math.min(awarded, m || Infinity))), max: m };
   }
 
   // The 7 dates (YYYY-MM-DD, local time) of the Monday-to-Sunday week containing `date`, shifted by `offset` weeks.

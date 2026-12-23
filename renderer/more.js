@@ -219,6 +219,12 @@
       '🔎 The AI cannot mark right now? The app shows which mark scheme points it can see in your answer, and marks it later when the AI is back.',
       '🛠️ Fixes: My progress opens much faster when you have a lot of results, and a damaged save blocks fewer pages.',
     ],
+    '1.34.0': [
+      '🔁 Questions with new numbers: 103 kinds for A-level, covering every Maths chapter, plus Economics, Business and Psychology calculations. They work offline, with a mark scheme and a worked answer.',
+      '✏️ New button: "Same question, new numbers", so you can practise the same method again.',
+      '📝 Maths mock exams use these questions when the built-in ones run out.',
+      '🛠️ Fixes: "Mark it myself" gave 2 marks for each tick on built-in Maths questions, and now gives 1. A full-mark Maths answer no longer gets a comment about a lost mark.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

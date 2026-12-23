@@ -48,6 +48,7 @@ async function mockStart(d, btn) {
   const inBank = Logic.unseenFirst(Logic.bankMatch(allBank(), { ...ctx, maxMarks }), state.seen), had = new Set(state.seen);
   const fresh = inBank.filter(q => !had.has(q.id));
   let written = pick(Logic.spread(fresh, ctx.topic, fresh.length), target - mcqs.length);
+  if (Logic.isMaths(ctx.subject)) { const left = target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0); if (left > target * 0.3) written = [...written, ...pick(Logic.spread(freshQs(ctx, maxMarks), ctx.topic, 99), left)]; }
   const gap = () => target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0), short = gap();
   if (short > target * 0.3 && (navigator.onLine || state.settings.provider === 'ollama')) {
     try {

@@ -321,7 +321,8 @@ label:has(> input[type=checkbox]) { cursor: pointer; font-weight: normal; }
 details { border-radius: 10px; }
 details > summary { padding: 8px 4px; list-style-position: inside; }
 details > summary:hover { color: var(--accent); }
-.tag { padding: 2px 10px; white-space: nowrap; }
+.tag { padding: 2px 10px; white-space: nowrap; max-width: 100%; }
+.tag-warn, .tag-bad, .tag-good { white-space: normal; overflow-wrap: anywhere; } /* these can hold a whole sentence */
 
 /* Message at the bottom: centred, readable, slides up. */
 #toast { left: 50%; right: auto; bottom: 28px; transform: translate(-50%, 12px); box-shadow: 0 8px 28px rgba(0,0,0,.22); border-radius: 12px; padding: 14px 22px; transition: opacity .25s, transform .25s; text-align: center; }
@@ -392,7 +393,9 @@ button.dl-name:hover { color: var(--accent); text-decoration: underline; }
 .daily-row .btn { white-space: nowrap; }
 .daily-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px calc(4px + var(--depth, 0) * 20px); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .daily-row:last-child { border-bottom: 0; }
-@media (max-width: 760px) { .daily-row { padding-left: calc(4px + var(--depth, 0) * 14px); } }
+@media (max-width: 760px) { .daily-row { padding-left: calc(4px + var(--depth, 0) * 14px); flex-wrap: wrap; } }
+.daily-row > .grow { min-width: 90px; overflow-wrap: anywhere; }
+.cb-page .link, .cb-page .task .grow, .cb-page .tag { overflow-wrap: anywhere; white-space: normal; } .cb-page select { max-width: 100%; }
 
 /* Phones: nothing may be wider than the screen */
 @media (max-width: 760px) {

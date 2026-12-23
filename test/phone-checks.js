@@ -193,6 +193,18 @@
     const out = $('#mark-out').textContent; ok('no word check when the AI is used up', /You seem to have theseLow sunk costs/.test(out) && /could not see these[^]*collude/.test(out) && /not a mark/.test(out) && state.markQueue.length === waiting + 1);
     state.markQueue = []; window.api.chat = chat;
   }
+  // Questions with new numbers: they come when the bank is used up, the button changes the numbers, and each tick is one mark.
+  {
+    const chat = window.api.chat, seen = state.seen; window.api.chat = async () => ({ ok: false, error: 'busy' });
+    const t = 'Pure Year 1 Ch 12: Differentiation', ask = async count => { go('practice'); const f = $('#practice-form'); Object.entries({ subject: 'Maths', level: 'alevel', topic: t, count, maxMarks: 25 }).forEach(([k, v]) => { f.elements[k].value = v; }); f.requestSubmit(); for (let i = 0; i < 80 && !(practiceUI.data || practiceUI.html); i++) await wait(50); await wait(50); return practiceUI.data?.questions || []; };
+    state.seen = MathsBook.questions().map(q => q.id); const got = await ask(4), fresh = got.filter(q => q.source === 'fresh');
+    ok('no questions with new numbers when the bank is used up: ' + got.map(q => q.id + ' ' + q.topic).join(', '), got.length === 4 && fresh.length === 2 && new Set(fresh.map(q => FreshBook.keyOf(q.id))).size === 2 && got.every(q => /Differentiation/.test(q.topic)));
+    const again = $('[data-act=q-again]'), card = again.closest('.q-card'), i = card.dataset.i, was = practiceUI.data.questions[i].question; again.click(); await wait(30);
+    const now = practiceUI.data.questions[i], box = document.querySelector(`.q-card[data-i="${i}"]`); ok('"new numbers" keeps the old numbers', now.question !== was && FreshBook.keyOf(now.id) && state.seen.includes(now.id));
+    box.querySelector('[data-act=q-self]').click(); box.querySelectorAll('[name=pt]')[0].click(); box.querySelector('[data-act=q-self-done]').click(); ok('one tick is not one mark: ' + box.querySelector('.self').textContent.slice(0, 20), box.querySelector('.self').textContent.trim().startsWith('1 / ' + now.marks));
+    ok('new-number questions are wider than the screen', view.scrollWidth <= view.clientWidth + 2 && !view.querySelector('.katex-error'));
+    practiceUI.data = null; state.seen = seen; window.api.chat = chat;
+  }
   // My progress stays quick with years of results.
   {
     const old = state.results; state.results = Array.from({ length: 4000 }, (_, i) => ({ date: '2026-01-' + String(1 + i % 28).padStart(2, '0'), subject: 'Economics', topic: 'Topic ' + i % 100, pct: i % 100, kind: 'mark' }));

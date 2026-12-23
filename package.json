@@ -1,12 +1,12 @@
 {
   "name": "focusrevise",
   "productName": "FocusRevise",
-  "version": "1.33.0",
+  "version": "1.34.0",
   "description": "GCSE & A-level revision app designed for students with ADHD and dyslexia",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/selftest.js && node test/sync-test.js && node test/anki-test.js && node test/import-place-test.js && node test/update-test.js && node test/daily-test.js && node test/logic3-test.js && node test/robust-test.js && node test/marking-test.js && node test/plan-test.js && node test/maths-text-test.js && node test/original-test.js && node test/subject-test.js && node test/cards-test.js && node test/longbook-test.js && node test/math-check-test.js && node test/look-test.js && node --no-warnings test/audit18-test.js && node --no-warnings test/relay-test.mjs && npm run test:phone",
+    "test": "node test/selftest.js && node test/sync-test.js && node test/anki-test.js && node test/import-place-test.js && node test/update-test.js && node test/daily-test.js && node test/logic3-test.js && node test/robust-test.js && node test/marking-test.js && node test/plan-test.js && node test/maths-text-test.js && node test/original-test.js && node test/subject-test.js && node test/cards-test.js && node test/longbook-test.js && node test/fresh-test.js && node test/math-check-test.js && node test/look-test.js && node --no-warnings test/audit18-test.js && node --no-warnings test/relay-test.mjs && npm run test:phone",
     "check-marking": "node scripts/check-marking.js",
     "test:phone": "node scripts/build-web.js && electron test/phone-test.js",
     "dist": "node scripts/pack-key.js && electron-builder --win && node scripts/check-size.js",
