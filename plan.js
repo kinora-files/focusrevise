@@ -52,12 +52,15 @@
   view.addEventListener('toggle', e => { if (e.target.classList?.contains('home-more') && !!S.settings.homeMore !== e.target.open) { S.settings.homeMore = e.target.open; save(); } }, true);
 
   // ---------- Ready for the exam? (My progress) ----------
+  // Worked out once for a page, not once for each topic on it.
+  let ready = null;
+  const readyNow = () => { if (!ready) { ready = Logic2.readiness(S.results, todayStr()); queueMicrotask(() => { ready = null; }); } return ready; };
   window.readyTag = r => {
-    const x = Logic2.readiness(S.results, todayStr())[`${r.subject}|${r.topic.toLowerCase()}`]; if (!x) return '';
+    const x = readyNow()[`${r.subject}|${r.topic.toLowerCase()}`]; if (!x) return '';
     return `<span class="tag ${{ ready: 'tag-good', weak: 'tag-bad' }[x.state] || 'tag-warn'}">${{ ready: '✅ ', retest: '🔁 ', weak: '📖 ' }[x.state] || ''}${x.text}</span>`;
   };
   slots.progress = [() => {
-    const all = Object.entries(Logic2.readiness(S.results, todayStr())); if (!all.length) return '';
+    const all = Object.entries(readyNow()); if (!all.length) return '';
     const by = {}; all.forEach(([k, v]) => { const s = k.split('|')[0]; (by[s] ||= [0, 0])[v.state === 'ready' ? 0 : 1]++; });
     return `<div class="card"><h2 style="margin-top:0">Ready for the exam?</h2>${Object.entries(by).map(([s, [a, b]]) => `<p style="margin:6px 0"><b>${esc(s)}</b>: ${a} of ${a + b} topics ready
       <span class="bar"><span style="width:${Math.round(a / (a + b) * 100)}%" class="good"></span></span></p>`).join('')}

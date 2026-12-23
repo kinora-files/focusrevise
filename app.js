@@ -1,4 +1,4 @@
-/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ, MathsBook, SubjectBook */
+/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ, MathsBook, SubjectBook, LongBook */
 'use strict';
 
 // ---------- State (saved in a file on this PC; older versions used localStorage) ----------
@@ -43,6 +43,8 @@ function fromSaved(s) {
   const o = { ...structuredClone(DEFAULTS), ...s, settings: { ...DEFAULTS.settings, ...s.settings } }, whole = v => (Array.isArray(v) ? v.filter(x => x !== null && x !== undefined) : []);
   for (const k of Object.keys(DEFAULTS)) { if (Array.isArray(DEFAULTS[k])) o[k] = whole(o[k]); else if (o[k] === null || typeof o[k] !== typeof DEFAULTS[k]) o[k] = structuredClone(DEFAULTS[k]); }
   o.decks.forEach(d => { d.cards = whole(d.cards); });
+  o.exams = o.exams.filter(e => e.date); // the planner can't place an exam with no date
+  for (const x of [...o.marked, ...whole(o.mistakes)]) x.question ??= '';
   if (o.notes) o.notes = whole(o.notes).map(n => (n.typed ? n : { ...n, pages: whole(n.pages), chunks: whole(n.chunks) }));
   return o;
 }
@@ -1152,7 +1154,7 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Questions (practice + bank) ----------
-const allBank = () => [...BANK.map(Logic.fromBank), ...MathsBook.questions(), ...SubjectBook.questions(state.settings.board), ...state.bank];
+const allBank = () => [...BANK.map(Logic.fromBank), ...MathsBook.questions(), ...SubjectBook.questions(state.settings.board), ...LongBook.questions(state.settings.board), ...state.bank];
 const qList = src => ({ practice: practiceUI.data?.questions, mock: mockUI.written, warm: warmUI.short }[src] ?? bankUI.list) || [];
 const SOURCE = { bank: 'Question bank', ai: 'AI-written (saved to your bank)', mine: 'Added by you' };
 function renderQuestions(qs, src) {
@@ -1167,7 +1169,7 @@ function renderQuestions(qs, src) {
       ${q.source === 'bank' ? '' : `<button class="link" data-act="bank-del" data-id="${esc(q.id)}">Remove from bank</button>`}</div>
     <div class="self"></div>
     <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
-    ${q.model_answer ? `<details><summary>Show model answer</summary><p>${esc(q.model_answer)}</p>${graphBox(q.answer_graph)}</details>` : ''}</div>`).join('');
+    ${q.model_answer ? `<details><summary>Show model answer</summary><p style="white-space:pre-line">${esc(q.model_answer)}</p>${graphBox(q.answer_graph)}</details>` : ''}</div>`).join('');
 }
 const scored = new WeakSet(); // questions already counted in My progress
 // Self-marking with the mark scheme: tick points, or pick the level. Works offline.
@@ -1963,7 +1965,8 @@ const actions = {
       state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: d.topic.trim(), question: d.question.trim().slice(0, 400), awarded: r.awarded, max: r.max, html, k }, ...state.marked.filter(m => m.html !== html)].slice(0, 30);
       if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
       if (!d.topic.trim()) markerUI.html += '<p class="muted">Tip: type the topic next time to track your weak spots in My progress.</p>';
-    } catch (e) { markerUI.html = aiError(e) + window.queueMark(e, { msgs, marks: d.marks, type, bands, answer: d.typed.trim(), ...about }); }
+    } catch (e) { markerUI.html = aiError(e) + window.queueMark(e, { msgs, marks: d.marks, type, bands, answer: d.typed.trim(), ...about })
+      + (type === 'calc' ? '' : window.offlineCheck(e, { answer: d.typed.trim(), scheme: d.scheme, model: markerUI.fromQ?.question === d.question.trim() ? markerUI.fromQ.model_answer : '' })); }
     if (current === 'marker' && !markerUI.bulk) $('#mark-out').innerHTML = markerUI.html;
     // A second, different AI marks it too (in the background); if the marks disagree, the student is told.
     if (marked && window.secondOpinion) window.secondOpinion(msgs, marked, d.marks, type, bands);

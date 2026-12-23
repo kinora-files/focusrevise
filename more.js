@@ -213,6 +213,12 @@
       '✅ Typed flashcard answers: "price falls" no longer counts as right when the answer is "price rises", even without the AI.',
       '🛠️ Fixes: a damaged save no longer stops the app from opening, long diagram titles are not cut off, and very big text fits the screen better.',
     ],
+    '1.33.0': [
+      '📝 104 new exam questions for A-level Economics, Business and Psychology, worth 8 to 12 marks, with mark schemes and model answers. Economics and Business questions change to suit AQA or Edexcel.',
+      '📊 10 new Economics diagrams, such as elasticity, the multiplier, the trade cycle and contestable markets.',
+      '🔎 The AI cannot mark right now? The app shows which mark scheme points it can see in your answer, and marks it later when the AI is back.',
+      '🛠️ Fixes: My progress opens much faster when you have a lot of results, and a damaged save blocks fewer pages.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

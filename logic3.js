@@ -479,6 +479,15 @@
     while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++edits > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
     return edits + (a.length - i) + (b.length - j) <= 1;
   }
+  // No AI: which mark scheme points an answer seems to make, from the key words in any three sentences next to each other.
+  // A guess for the student to check, never a mark.
+  function schemeCheck(answer, lines) {
+    const sents = String(answer || '').split(/(?<=[.!?])\s+|\n+/).filter(s => s.trim()), pairs = sents.map((_, i) => sents.slice(i, i + 3).join(' '));
+    const points = (lines || []).map(l => String(l)).filter(l => !/^\s*((evaluation )?level \d|max(imum)?\b|do not\b|allow\b|accept\b)/i.test(l))
+      .map(l => l.replace(/^\s*indicative content( \(evaluation\))?:\s*/i, '').replace(/\s*\((?:[MAB])?\d+(?: marks?)?\)/gi, '').trim()).filter(l => keyWords(l).length >= 2);
+    const seen = p => pairs.some(s => answerScore(s, p) >= 45 && !isOpposite(s, p));
+    return { found: points.filter(seen), missing: points.filter(p => !seen(p)) };
+  }
   // Percent of the answer's key words that the student's text contains (spelling slips allowed).
   function answerScore(typed, answer) {
     const want = [...new Set(keyWords(answer))], got = keyWords(typed);
@@ -528,7 +537,7 @@
 
   // Marks on offer when the card is an exam question with a mark scheme: "[4 marks]" in the question, else the "(1)"s in the answer.
   const schemeMarks = (q, a) => Number(String(q).match(/\[(\d{1,2})\s*marks?\]/i)?.[1]) || (String(a).match(/\(\d\)/g) || []).reduce((n, m) => n + Number(m[1]), 0);
-  const api = { answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
+  const api = { schemeCheck, answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);
