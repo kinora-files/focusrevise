@@ -5,8 +5,8 @@
 (() => {
   const S = state, DAYS = 30, MAX = 200;
   S.trash = (S.trash || []).filter(t => Date.now() - t.at < DAYS * 864e5);
-  const KINDS = { decks: 'deck', tasks: 'task', exams: 'exam date', bank: 'question', notes: 'note', diagrams: 'diagram', pastPapers: 'paper score', mistakes: 'mistake', paperRuns: 'past paper' };
-  const nameOf = o => String(o.name || o.title || o.text || o.front || o.question || o.subject || '').slice(0, 60);
+  const KINDS = { decks: 'deck', tasks: 'task', exams: 'exam date', bank: 'question', notes: 'note', diagrams: 'diagram', pastPapers: 'paper score', mistakes: 'mistake', paperRuns: 'past paper', quotes: 'quote', defs: 'definition' };
+  const nameOf = o => String(o.name || o.title || o.term || o.text || o.front || o.question || o.subject || '').slice(0, 60);
   const lists = () => Object.fromEntries(Object.keys(KINDS).map(k => [k, [...(S[k] || [])]]));
   const bar = $('#toast');
   bar?.addEventListener('click', e => { const b = e.target.closest('[data-undo]'); if (b) { bar.classList.remove('show'); restore(b.dataset.undo); } });
@@ -58,7 +58,7 @@
     ? `<p class="muted">Kept for ${DAYS} days.</p>${S.trash.slice(0, 40).map(t => `<div class="task"><span class="grow">${esc(t.what)} <span class="muted">· ${new Date(t.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span></span><button class="btn ghost small" data-act="trash-back" data-id="${esc(t.id)}">Bring back</button></div>`).join('')}
       <button class="link" data-act="trash-empty">Delete these for good</button>` : `<p class="muted">Nothing. Anything you delete can be brought back for ${DAYS} days.</p>`}</div>`];
 
-  for (const name of ['task-del', 'task-clear', 'exam-del', 'deck-del', 'folder-wipe', 'card-del', 'bank-del', 'cb-del', 'dg-del', 'notes-del', 'pp-del', 'mk-del', 'paper-del', 'results-clear']) {
+  for (const name of ['task-del', 'task-clear', 'exam-del', 'deck-del', 'folder-wipe', 'card-del', 'bank-del', 'cb-del', 'dg-del', 'notes-del', 'pp-del', 'mk-del', 'paper-del', 'results-clear', 'q-del', 'def-del']) {
     const run = actions[name]; if (!run) { console.error('safety.js: no action', name); continue; }
     actions[name] = (...a) => window.undoable(() => run(...a));
   }

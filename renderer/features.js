@@ -229,6 +229,16 @@ Object.assign(actions, {
   },
 });
 
+// The keys written on the warm-up's buttons.
+hooks.key.push(e => {
+  const step = warmUI.steps[warmUI.i];
+  if (current !== 'warmup' || step?.type !== 'card' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.overlay, #tour, #calm, #quick') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return false;
+  const g = warmUI.flipped && { 1: 'again', 2: 'hard', 3: 'good' }[e.key];
+  if (g) { actions['warm-grade']({ dataset: { g } }); return true; }
+  if (e.code !== 'Space' || view.contains(document.activeElement) && document.activeElement.closest('button')) return false;
+  e.preventDefault(); actions['warm-flip'](); return true;
+});
+
 // ---------- Topic checklist (red / amber / green) ----------
 const ckKey = (s = state.settings) => `${s.subject}|${s.level}|${s.board}`;
 const RAG = { r: 'Red: not confident', a: 'Amber: getting there', g: 'Green: confident' };

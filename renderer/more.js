@@ -241,6 +241,12 @@
       '🃏 Better Anki files: commas, maths signs and cards with an empty box are kept when you import.',
       '🛠️ About 70 fixes. For example: an answer from your phone counts once, decimals in the maths checker are exact, and missed tasks move on a new day even if the app stayed open.',
     ],
+    '1.37.0': [
+      '✅ Fairer maths checking: answers like (2, -3), fractions from the maths keyboard and x1 = 2, x2 = -3 are accepted, and a wrong inequality is no longer marked right.',
+      '📈 Check your working now reads two answers on one line, plus or minus signs and inequalities. Graphs draw more kinds of functions.',
+      '🛡️ Deleted quotes and definitions can be brought back, and moving a folder keeps the cards you finished today.',
+      '🛠️ Nearly 60 fixes. For example: 298 K equals 25 °C, equations with (g) and (l) balance, and a reminder set for a time already gone waits until tomorrow.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

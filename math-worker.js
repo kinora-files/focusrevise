@@ -11,6 +11,7 @@ from sympy import *
 import re
 from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application, convert_xor, rationalize
 from sympy.printing.str import StrPrinter
+from sympy.logic.boolalg import Boolean
 # Decimals are kept exact (0.1 is 1/10), or 0.1 + 0.2 would not be 0.3.
 T = standard_transformations + (rationalize, implicit_multiplication_application, convert_xor)
 x = Symbol('x')
@@ -25,7 +26,8 @@ SAFE = {'__builtins__': {}, 'Symbol': Symbol, 'Integer': Integer, 'Float': Float
 
 def P(s):
     s = s.replace('[', '(').replace(']', ')')
-    if len(s) > 1000 or '__' in s or not re.fullmatch(r"[\w\s.,+\-*/^()!<>]+", s) or re.search(r"\.\s*[^\W\d]", s):
+    # "or"/"and" would run as Python and keep only one side
+    if len(s) > 1000 or '__' in s or re.search(r"\b(or|and|not|in|is|if|else)\b", s) or not re.fullmatch(r"[\w\s.,+\-*/^()!<>]+", re.sub("[<>]=", "<", s)) or re.search(r"\.\s*[^\W\d]", s):
         raise ValueError('Could not read this')
     return parse_expr(s, local_dict=dict(NS), global_dict=dict(SAFE), transformations=T, evaluate=True)
 
@@ -36,10 +38,26 @@ def text(e): return Show().doprint(e)
 
 def side(s):
     # "y = 2x + 1" -> the expression on the right when the left is just y; "2x+3 = 7" -> Eq; "= 5" (carrying on) -> 5
-    s = s.strip()
+    s = re.sub(r'(?<=\d),(?=\d{3}(?!\d))', '', s.strip()) # 1,000
+    if '±' in s:
+        return side(s.replace('±', '+') + ' or ' + s.replace('±', '-'))
+    # "x = 2 or x = -3" (also "x = 2, -3") -> (x - 2)(x + 3) = 0, which has the same answers
+    m = re.fullmatch(r'([^<>]+)([<>]=?)([^<>]+)([<>]=?)([^<>]+)', s)
+    if m and not re.search(r'\bor\b|,', s): # 2 < x < 5
+        a, p, b, q, c = m.groups()
+        return And(side(a + p + b), side(b + q + c))
+    parts = re.split(r'\bor\b|,(?![^(]*\))', s)
+    if len(parts) > 1 and all(re.search('[<>]', p) for p in parts):
+        return Or(*[side(p) for p in parts])
+    if len(parts) > 1 and '=' in parts[0] and not re.search('[<>]', s):
+        left = parts[0].split('=')[0]
+        eqs = [side(p if '=' in p else left + '=' + p) for p in parts]
+        if len(set().union(*[e.free_symbols for e in eqs])) != 1:
+            raise ValueError('Could not read this')
+        return Eq(Mul(*[e.lhs - e.rhs for e in eqs]), 0, evaluate=False)
     if s.startswith('='):
         s = s[1:]
-    if s.count('=') == 1:
+    if s.count('=') == 1 and not re.search('[<>]=', s):
         l, r = s.split('=')
         return Eq(P(l), P(r), evaluate=False)
     return P(s)
@@ -50,6 +68,8 @@ def zero(d):
     return d.has(log) and simplify(expand_log(posify(d)[0], force=True)) == 0
 
 def same(u, v, step=False):
+    if isinstance(u, Boolean) and isinstance(v, Boolean) and not (isinstance(u, Equality) and isinstance(v, Equality)):
+        return u.as_set() == v.as_set() # inequalities: the same numbers work in both
     if isinstance(u, Equality) and isinstance(v, Equality):
         d1, d2 = u.lhs - u.rhs, v.lhs - v.rhs
         z1, z2 = zero(d1), zero(d2)

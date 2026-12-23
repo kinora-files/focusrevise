@@ -47,10 +47,10 @@
     for (const body of tries) {
       try {
         // Smaller models sometimes send the bare list of questions without the {"questions": ...} around it.
-        if (/^\s*\[\s*\{[\s\S]*"question"[\s\S]*\]\s*$/.test(body)) return { questions: JSON.parse(fixTexEscapes(body)) };
+        if (/^\s*\[\s*\{[\s\S]*"question"[\s\S]*\]\s*$/.test(body)) return { questions: readJson(body) };
         const start = body.indexOf('{'), end = body.lastIndexOf('}');
         if (start === -1 || end <= start) throw new Error('The AI did not return the expected format. Try again.');
-        return listsRight(JSON.parse(fixTexEscapes(body.slice(start, end + 1))));
+        return listsRight(readJson(body.slice(start, end + 1)));
       } catch (e) { last ||= e; }
     }
     throw last;
@@ -235,6 +235,7 @@
   }
   // Essay subjects: a plain number wrapped in maths, "\\(50000\\)", is shown as normal text with commas.
   // Maths the AI sent with no \\( \\) round it would show as code. Only a line that is all maths is wrapped.
+  const readJson = s => { const t = fixTexEscapes(s); try { return JSON.parse(t); } catch (e) { try { return JSON.parse(t.replace(/,(?=\s*[}\]])/g, '')); } catch { throw e; } } }; // small models leave a comma after the last item
   const wrapTex = s => { const t = String(s ?? ''); return /\\[a-zA-Z]{2,}|\^\{?[\w(-]/.test(t) && !/\\\(|\\\[|\$/.test(t) && !/[a-z]{3,}/i.test(t.replace(/\\[a-zA-Z]+/g, ' ')) ? `\\(${t.trim()}\\)` : t; };
   const plainNumbers = t => String(t || '').replace(/\\\(\s*([£$€]?)(-?\d+)(\.\d+)?\s*(?:\\?(%))?\s*\\\)/g, (m, c, n, d = '', p = '') => c + (Math.abs(n) >= 10000 ? n.replace(/\B(?=(\d{3})+$)/g, ',') : n) + d + p)
     .split(/(\\\([\s\S]*?\\\))/).map((x, i) => (i % 2 ? x : x.replace(/\\([%£$])/g, '$1'))).join('');
@@ -1054,9 +1055,11 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
   }
   // LaTeX -> words for read-aloud.
   function speakTex(tex) {
-    let t = String(tex);
-    for (let i = 0; i < 4; i++) t = t.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, ' $1 over $2 ').replace(/\\sqrt\{([^{}]*)\}/g, ' root of $1 ');
-    return t.replace(/\^\{?2\}?/g, ' squared ').replace(/\^\{?3\}?/g, ' cubed ').replace(/\^\{([^{}]*)\}|\^(-?\w)/g, ' to the power $1$2 ').replace(/_\{?([^{}\s]*)\}?/g, ' $1 ')
+    let t = String(tex).replace(/\^\{?\\circ\}?/g, ' degrees ').replace(/\\(int|sum)(?:\\limits)?_(\{[^{}]*\}|[^\s{}\\^])\^(\{[^{}]*\}|[^\s{}\\]|\\infty)/g, (m, k, a, b) => ` ${k === 'int' ? 'integral' : 'sum'} from ${a.replace(/[{}]/g, '')} to ${b.replace(/[{}]/g, '')} of `);
+    // From the inside out: the power in the top of a fraction first, then the fraction.
+    for (let i = 0; i < 6; i++) t = t.replace(/\^(?:2|\{2\})/g, ' squared ').replace(/\^(?:3|\{3\})/g, ' cubed ').replace(/\^\{([^{}]*)\}|\^(-?\w)/g, ' to the power $1$2 ').replace(/_\{([^{}]*)\}|_(\w)/g, ' $1$2 ')
+      .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, ' $1 over $2 ').replace(/\\sqrt\[3\]\{([^{}]*)\}/g, ' cube root of $1 ').replace(/\\sqrt\{([^{}]*)\}/g, ' root of $1 ');
+    return t.replace(/\\approx/g, ' is about ')
       .replace(/\\(times|cdot)/g, ' times ').replace(/\\div/g, ' divided by ').replace(/\\pm/g, ' plus or minus ').replace(/\\(leq?|le)\b/g, ' less than or equal to ')
       .replace(/\\(geq?|ge)\b/g, ' greater than or equal to ').replace(/\\neq?/g, ' not equal to ').replace(/\\int/g, ' integral of ').replace(/\\sum/g, ' sum of ')
       .replace(/\\infty/g, ' infinity ').replace(/\\(left|right|displaystyle|,|;|!|quad)/g, ' ').replace(/\\([a-zA-Z]+)/g, ' $1 ')

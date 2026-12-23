@@ -81,21 +81,20 @@
     } else S.freeze.earned = weeks; // a new, shorter streak earns again from its first week
   };
   const xpNow = () => Logic2.xp({ actions: Object.values(S.activity).reduce((a, b) => a + b, 0), blocks: Object.values(S.focusLog).reduce((a, b) => a + b, 0),
-    scores: S.results.length, badges: (S.badges || []).length }).total + S.bonusXp;
-  const level = () => { const total = xpNow(), lv = Math.floor(Math.sqrt(total / 60)) + 1, prev = (lv - 1) ** 2 * 60, next = lv ** 2 * 60; return { total, lv, pct: Math.round(((total - prev) / (next - prev)) * 100), next }; };
+    scores: S.results.length, badges: (S.badges || []).length, bonus: S.bonusXp });
   const BONUS = ['Brain bonus! +25 XP for showing up.', 'Lucky card! +25 XP.', 'Surprise! +25 XP for keeping going.', 'Mystery bonus: +25 XP. Nice one.'];
   // eslint-disable-next-line no-global-assign
   const baseLog = logActivity;
   logActivity = function () {
-    const before = level().lv;
+    const before = xpNow().level;
     baseLog();
     if (Math.random() < 0.06) { S.bonusXp += 25; save(); toast('✨ ' + BONUS[Math.floor(Math.random() * BONUS.length)]); }
-    if (level().lv > before) setTimeout(() => toast(`⭐ Level ${level().lv}! Keep it up.`), 600);
+    if (xpNow().level > before) setTimeout(() => toast(`⭐ Level ${xpNow().level}! Keep it up.`), 600);
     earnFreeze();
   };
   slots.home = [...(slots.home || []), () => {
-    const l = level();
-    return `<div class="card"><div class="big-num">⭐ Level ${l.lv}</div>${l.total} XP · ${l.next - l.total} to the next level
+    const l = xpNow();
+    return `<div class="card"><div class="big-num">⭐ Level ${l.level}</div>${l.total} XP · ${l.next - l.total} to the next level
       <span class="bar"><span style="width:${l.pct}%" class="good"></span></span>
       <p class="muted" style="margin:6px 0 0">🧊 Streak freezes: ${S.freeze.tokens} of 2 (earn one every 7 days in a row).</p></div>`;
   }];
