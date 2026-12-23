@@ -27,7 +27,7 @@
     const every = all(), ids = new Set(every.map(x => x.c.id)), list = shown(), tags = [...new Set(every.flatMap(x => x.c.tags || []))].sort();
     B.sel.forEach(id => { if (!ids.has(id)) B.sel.delete(id); });
     const n = B.sel.size, hidden = n - list.slice(0, B.limit).filter(x => B.sel.has(x.c.id)).length, allTicked = list.length && list.slice(0, B.limit).every(x => B.sel.has(x.c.id));
-    return `<h1>🔎 Browse and organise cards</h1>
+    return `<div class="cb-page"><h1>🔎 Browse and organise cards</h1>
       <p class="lead">Every card in every deck. Search, tick cards, then move, tag, suspend or delete them in one go.</p>
       <div class="row"><button class="btn ghost small" data-act="go" data-view="cards">← Back to decks</button></div>
       <div class="card stack"><div class="row"><div class="grow"><input id="cb-q" value="${esc(B.q)}" placeholder="Search, e.g. mitosis   tag:paper1   deck:biology   is:due" aria-label="Search cards" autocomplete="off"></div>
@@ -46,7 +46,7 @@
             <b>${esc(c.front)}</b> — ${esc(c.back)}<br><span class="muted">${esc(d.name)}${(c.tags || []).map(t => ` <span class="tag">#${esc(t)}</span>`).join('')}</span></label>
             <span class="tag">${when(c)}</span>${(c.lapses || 0) >= Logic.TRICKY ? '<span class="tag tag-bad">tricky</span>' : ''}
             <button class="btn ghost small" data-act="card-edit" data-deck="${esc(d.id)}" data-id="${esc(c.id)}" aria-label="Edit">✎</button></div>`).join('') || '<p class="muted">No cards match.</p>'}
-        ${list.length > B.limit ? `<button class="btn ghost" data-act="cb-more">Show more (${list.length - B.limit} hidden)</button>` : ''}</div>`;
+        ${list.length > B.limit ? `<button class="btn ghost" data-act="cb-more">Show more (${list.length - B.limit} hidden)</button>` : ''}</div></div>`;
   };
 
   const ticked = () => all().filter(x => B.sel.has(x.c.id));

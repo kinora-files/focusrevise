@@ -257,13 +257,14 @@
         const r = await net(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q + ' filetype:bitmap')}&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=600&format=json`);
         btn.disabled = false;
         if (!r.ok) { toast(r.error); return; }
-        const pages = Object.values(JSON.parse(r.data).query?.pages || {}).sort((a, b) => a.index - b.index);
+        let pages = {}; try { pages = JSON.parse(r.data).query?.pages || {}; } catch { /* an error page */ }
+        pages = Object.values(pages).sort((a, b) => a.index - b.index);
         ui.srcList = pages.map(p => { const i = p.imageinfo?.[0] || {}, m = i.extmetadata || {}; return { topic: q, title: strip(m.ObjectName?.value) || p.title.replace(/^File:|\.\w+$/g, ''), thumb: i.thumburl, artist: strip(m.Artist?.value), date: strip(m.DateTimeOriginal?.value), desc: strip(m.ImageDescription?.value), licence: strip(m.LicenseShortName?.value) }; }).filter(x => x.thumb);
         ui.src = null; render();
       } else if (id === 'pl-find') {
         const q = d.q.trim(); if (!q) return;
         const r = await net(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=en`);
-        const g = r.ok && JSON.parse(r.data).results?.[0];
+        let g; try { g = r.ok && JSON.parse(r.data).results?.[0]; } catch { /* an error page */ }
         if (!g) { toast(r.ok ? 'Place not found.' : r.error); return; }
         ui.place = { name: `${g.name}${g.country ? `, ${g.country}` : ''}`, lat: g.latitude, lon: g.longitude, kind: 'place' }; ui.placeOut = ''; render();
       } else if (id === 'def-get') {
@@ -356,7 +357,9 @@
         const r = await net(`https://archive-api.open-meteo.com/v1/archive?latitude=${p.lat}&longitude=${p.lon}&start_date=2014-01-01&end_date=2023-12-31&daily=temperature_2m_mean,precipitation_sum&timezone=auto`);
         el.disabled = false; el.textContent = '🌡️ Climate graph';
         if (!r.ok) { toast(r.error); return; }
-        const dd = JSON.parse(r.data).daily, t = Array(12).fill(0), rain = Array(12).fill(0), n = Array(12).fill(0);
+        let dd; try { dd = JSON.parse(r.data).daily; } catch { /* an error page */ }
+        if (!Array.isArray(dd?.time) || !dd.temperature_2m_mean || !dd.precipitation_sum) { toast('The weather site sent no data. Try again later.'); return; }
+        const t = Array(12).fill(0), rain = Array(12).fill(0), n = Array(12).fill(0);
         dd.time.forEach((day, i) => { const mo = Number(day.slice(5, 7)) - 1; if (dd.temperature_2m_mean[i] != null) { t[mo] += dd.temperature_2m_mean[i]; n[mo]++; } rain[mo] += dd.precipitation_sum[i] || 0; });
         m = t.map((v, i) => [+(v / (n[i] || 1)).toFixed(1), +(rain[i] / 10).toFixed(0)]);
         (S.dataCache ||= {})[key] = { t: Date.now(), m }; save();

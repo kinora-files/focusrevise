@@ -1,4 +1,4 @@
-/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ, MathsBook, SubjectBook, LongBook */
+/* global Logic, Logic3, BOARDS, FREE_SITES, SUBJECTS, LEVELS, BANK, MCQ, MathsBook, SubjectBook, LongBook, FreshBook */
 'use strict';
 
 // ---------- State (saved in a file on this PC; older versions used localStorage) ----------
@@ -1155,8 +1155,15 @@ setInterval(() => {
 
 // ---------- Questions (practice + bank) ----------
 const allBank = () => [...BANK.map(Logic.fromBank), ...MathsBook.questions(), ...SubjectBook.questions(state.settings.board), ...LongBook.questions(state.settings.board), ...state.bank];
+// Calculation questions with new numbers, made and worked out in the app. The kind done longest ago comes first.
+// They fill at most half of a maths set (one in the other subjects), so the AI's other kinds of question still come.
+function freshQs(ctx, maxMarks, difficulty) {
+  const last = {}; state.seen.forEach((id, i) => { const k = FreshBook.keyOf(id); if (k) last[k] = i + 1; });
+  return Logic.bankMatch(FreshBook.questions(), { ...ctx, maxMarks }).filter(q => !difficulty || Logic.suits(q, difficulty)).sort((a, b) => (last[FreshBook.keyOf(a.id)] || 0) - (last[FreshBook.keyOf(b.id)] || 0));
+}
+const freshShare = (subject, gap) => (Logic.isMaths(subject) ? Math.ceil(gap / 2) : Math.min(1, gap));
 const qList = src => ({ practice: practiceUI.data?.questions, mock: mockUI.written, warm: warmUI.short }[src] ?? bankUI.list) || [];
-const SOURCE = { bank: 'Question bank', ai: 'AI-written (saved to your bank)', mine: 'Added by you' };
+const SOURCE = { fresh: 'New numbers', bank: 'Question bank', ai: 'AI-written (saved to your bank)', mine: 'Added by you' };
 function renderQuestions(qs, src) {
   if (!qs.length) return '<p class="muted">No questions found. Try another topic, or allow longer questions.</p>';
   return qs.map((q, i) => `<div class="card q-card" data-src="${src}" data-i="${i}">
@@ -1166,7 +1173,7 @@ function renderQuestions(qs, src) {
     <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>${cmdTip(q.question)}
     <div class="row"><button class="btn small" data-act="q-mark">✍️ Answer &amp; get AI-marked</button>
       <button class="btn ghost small" data-act="q-self">✔ Mark it myself (no AI)</button>
-      ${q.source === 'bank' ? '' : `<button class="link" data-act="bank-del" data-id="${esc(q.id)}">Remove from bank</button>`}</div>
+      ${q.source === 'fresh' ? '<button class="btn ghost small" data-act="q-again">🔁 Same question, new numbers</button>' : q.source === 'bank' ? '' : `<button class="link" data-act="bank-del" data-id="${esc(q.id)}">Remove from bank</button>`}</div>
     <div class="self"></div>
     <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
     ${q.model_answer ? `<details><summary>Show model answer</summary><p style="white-space:pre-line">${esc(q.model_answer)}</p>${graphBox(q.answer_graph)}</details>` : ''}</div>`).join('');
@@ -1779,6 +1786,12 @@ const actions = {
       caseText: q.case_study || '', scheme: (q.mark_scheme || []).join('\n'), typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', fromQ: q });
     Object.assign(state.settings, { subject: q.subject, level: q.level }); save();
     go('marker');
+  },
+  'q-again': el => {
+    const box = el.closest('[data-src]'), i = Number(box.dataset.i), qs = qList(box.dataset.src), n = FreshBook.again(qs[i]);
+    if (!n) return;
+    qs[i] = n; state.seen = [...state.seen, n.id].slice(-2000); save(); render();
+    const now = view.querySelector(`[data-src="${box.dataset.src}"][data-i="${i}"]`); now?.scrollIntoView({ block: 'start' }); now?.querySelector('[data-act=q-again]')?.focus({ preventScroll: true });
   },
   'q-self': el => {
     const box = el.closest('[data-src]'), self = box.querySelector('.self');
@@ -2409,6 +2422,7 @@ view.addEventListener('submit', async e => {
     // Bank first: no AI, works offline. The AI only fills the gap, and its questions are saved for next time.
     const inBank = d.useBank ? Logic.unseenFirst(Logic.bankMatch(allBank(), { subject: d.subject, level: d.level, topic: d.topic, maxMarks: max }), state.seen) : [], had = new Set(state.seen);
     let qs = Logic.spread(inBank.filter(q => !had.has(q.id) && Logic.suits(q, d.difficulty)), d.topic, want);
+    if (d.useBank && qs.length < want) qs = [...qs, ...Logic.spread(freshQs(d, max, d.difficulty), d.topic, freshShare(d.subject, want - qs.length))];
     if (qs.length < want) {
       let failed = null;
       $('#practice-out').innerHTML = `<div class="card skeleton"><span class="spinner"></span>${qs.length ? `Found ${qs.length} in the bank. Writing ${want - qs.length} more…` : 'Writing questions…'}</div>`;
@@ -2418,9 +2432,10 @@ view.addEventListener('submit', async e => {
       } catch (err) { failed = err; }
       // Too few passed the checks, or no AI: old ones, or another difficulty, are better than none.
       const wrote = qs.length;
-      qs = [...qs, ...Logic.bestOf(inBank.filter(q => !qs.includes(q)), d.topic, want - qs.length, d.difficulty, qs)];
+      const kinds = new Set(qs.map(q => FreshBook.keyOf(q.id))), spare = failed ? freshQs(d, max).filter(q => !kinds.has(FreshBook.keyOf(q.id))) : []; // one of each kind in a set
+      qs = [...qs, ...Logic.bestOf([...spare, ...inBank.filter(q => !qs.includes(q))], d.topic, want - qs.length, d.difficulty, qs)];
       if (!qs.length) practiceUI.html = aiError(failed);
-      else if (failed) toast(`Showing ${qs.length} bank question(s). The AI could not write more: ${failed.message}`);
+      else if (failed) toast(`Showing ${qs.length} question${qs.length === 1 ? '' : 's'} from the app. The AI could not write more: ${failed.message}`);
       else if (wrote < want) toast(`Some questions the AI wrote failed the accuracy check. ${qs.length > wrote ? `${qs.length - wrote} of these come from the question bank instead${d.difficulty === 'mixed' ? '' : ', so the difficulty may differ'}.` : `${qs.length} of ${want} are ready: press the button again for more.`}`);
     }
     state.seen = [...new Set([...state.seen, ...qs.map(q => q.id)])].slice(-2000); save(); // AI ones too: never the same question next time
