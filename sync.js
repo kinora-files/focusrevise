@@ -30,6 +30,7 @@ function setup({ mainWindow, log }) {
       if (req.method === 'OPTIONS') { res.writeHead(204, head); res.end(); return; }
       // No lock-out after wrong codes: the code can't be guessed (32^10), and a phone with an old code would lock everyone out.
       if (req.headers['x-code'] !== cfg.code) { res.writeHead(403, head); res.end('{"error":"Wrong code. Check the code in FocusRevise on your PC: Settings, Phone app."}'); return; }
+      if (!URL.canParse(req.url, 'http://x')) { res.writeHead(400, head); res.end('{}'); return; } // else the handler stops and the other side waits for ever
       const url = new URL(req.url, 'http://x');
       if (req.method === 'GET' && url.pathname === '/fr/ping') { res.writeHead(200, head); res.end(JSON.stringify({ ok: true, app: 'FocusRevise', version: app.getVersion() })); return; }
       if (req.method === 'POST' && url.pathname === '/fr/notes') {

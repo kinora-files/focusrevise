@@ -323,6 +323,7 @@ async function chatWithBackups(tries, messages, opts = {}, log = () => {}) {
 }
 
 async function listModels(cfg) {
+  if (cfg.base) throw new Error('The relay has no model list.'); // its password must never go to Google or Groq themselves
   const p = PROVIDERS[cfg.provider];
   const headers = cfg.key ? { Authorization: `Bearer ${cfg.key}` } : {};
   const res = await fetch(`${p.baseUrl}/models`, { headers, signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error('Could not reach the AI service. Check your internet.'); });
@@ -374,9 +375,10 @@ async function gemini(keys, parts, base = 'https://generativelanguage.googleapis
         last = Object.assign(new Error(friendlyError(r.status, text, 'gemini')), { status: r.status });
         if (![401, 403, 429, 404].includes(r.status) && r.status < 500 && !(r.status === 400 && /api[ _]?key/i.test(text))) {
           if (r.status === 400) break; // this model can't do it: try the next one
-          throw last;
+          throw Object.assign(last, { stop: true }); // every other key and model would say the same
         }
       } catch (e) {
+        if (e.stop) throw e;
         if (e.name === 'TimeoutError') last = Object.assign(new Error('The AI took too long to answer. Try again.'), { status: 504 });
         else if (e.status) last = e; else last = new Error('No internet connection, or the AI service is down.');
         if (!e.status && e.name !== 'TimeoutError') throw last;
@@ -386,6 +388,6 @@ async function gemini(keys, parts, base = 'https://generativelanguage.googleapis
   throw last || new Error('This needs the free Gemini AI.');
 }
 
-const api = { gemini, transcribe, PROVIDERS, chat, listModels, retry, friendlyError, chatWithBackups, planTries };
+const api = { gemini, transcribe, PROVIDERS, chat, listModels, retry, chatWithBackups, planTries };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else window.AIChat = api;
 })();

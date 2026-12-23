@@ -21,7 +21,7 @@
     const csv = (l, sep) => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q && ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
     return lines.map(l => {
       // Each line picks its own separator, so a mixed paste still works.
-      const sep = l.includes('\t') ? '\t' : / - /.test(l) ? ' - ' : l.includes(';') && !l.includes(',') ? ';' : ',';
+      const sep = l.includes('\t') ? '\t' : /^\s*"[^"]*(""[^"]*)*"\s*[,;]/.test(l) ? l.match(/^\s*"(?:[^"]|"")*"\s*([,;])/)[1] : / - /.test(l) ? ' - ' : l.includes(';') && !l.includes(',') ? ';' : ',';
       const p = sep === ',' || sep === ';' ? csv(l, sep) : (() => { const i = l.indexOf(sep); return [l.slice(0, i), l.slice(i + sep.length)]; })();
       return [String(p[0] || '').trim(), p.slice(1).join(sep === ',' ? ', ' : ' ').trim()];
     }).filter(([f, b], i) => f && b && !(i === 0 && /^(front|term|question|word)$/i.test(f) && /^(back|definition|answer|meaning)$/i.test(b)));
@@ -58,7 +58,7 @@
       timer: timer.running ? `${timer.phase === 'work' ? '🎯 Focus' : '☕ Break'}: ${fmt(Math.max(0, timer.left))} left${timer.intention ? ` · ${timer.intention}` : ''}` : `⏸ Paused: ${fmt(Math.max(0, timer.left))}`,
       running: timer.running, tasks: S.tasks.filter(t => t.day === todayStr()).map(t => ({ id: t.id, text: t.text, done: t.done })),
     }), 3000);
-    D.onPhoneTask(id => { const t = S.tasks.find(x => x.id === id); if (t) { t.done = !t.done; save(); if (['planner', 'home'].includes(current)) render(); } });
+    D.onPhoneTask(id => { const t = S.tasks.find(x => x.id === id); if (t) { tickTask(t, !t.done); save(); if (['planner', 'home'].includes(current)) render(); } });
   }
 
   // ---------- Actions ----------
@@ -73,7 +73,7 @@
     'paste-open': () => { ui.paste = !ui.paste; render(); },
     'apkg-export': async el => {
       el.disabled = true;
-      const r = await A.cardsExport(S.decks.map(d => ({ name: d.name, group: d.group || '', cards: d.cards.map(c => ({ front: c.front, back: c.back, img: c.img })) })), `FocusRevise cards ${todayStr()}`);
+      const r = await A.cardsExport(S.decks.map(d => ({ name: d.name, group: d.group || '', cards: d.cards.map(c => ({ id: c.id, front: c.front, back: c.back, img: c.img })) })), `FocusRevise cards ${todayStr()}`);
       el.disabled = false;
       if (!r.ok) toast(r.error); else if (r.data) toast(`✅ ${r.data} cards saved. Double-click the file to open it in Anki.`);
     },
@@ -111,7 +111,9 @@
       try { Logic2.checkBackup(JSON.stringify(data)); } catch { toast("That didn't look like FocusRevise work."); return; }
       const n = data.decks?.reduce((a, d) => a + d.cards.length, 0) || 0;
       if (!confirm(`Replace everything on this PC with the other PC's work (${data.decks?.length || 0} decks, ${n} cards, ${data.tasks.length} tasks)? Save a backup first if this PC has work you want to keep.`)) return;
-      state = fromSaved(data); save(); flushSave(); localStorage.removeItem('fr-sync-seen'); // or sync would count this PC's old items as deleted
+      const mine = state; state = fromSaved(data);
+      if (save() === false) { state = mine; save(); return; }
+      await flushSave(); localStorage.removeItem('fr-sync-seen'); // or sync would count this PC's old items as deleted
       toast('✅ Copied. Restarting the page…'); setTimeout(() => location.reload(), 800);
     },
   });

@@ -160,7 +160,7 @@
       return { q: `Find \\(\\int (${f})\\,dx\\).`, kind: 'antideriv', integrand: plain(f), answer: plain(F) + ' + c', show: `\\(${F} + c\\)` };
     } },
     quadratic: { name: 'Solve a quadratic', level: 'gcse', make(r) {
-      const p = ri(r, -9, 9, [0]), q = ri(r, -9, 9, [0, -p]);
+      const p = ri(r, -9, 9, [0]), q = ri(r, -9, 9, [0, -p, p]); // two different answers: "x = 3" alone was marked wrong for a repeated root
       const eq = poly([[1, 2], [-(p + q), 1], [p * q, 0]]);
       return { q: `Solve \\(${eq} = 0\\).`, kind: 'set', values: [p, q], answer: `x = ${p} or x = ${q}`, show: `\\(x = ${p}\\) or \\(x = ${q}\\)` };
     } },
@@ -407,7 +407,7 @@
       let l = 0, k = 0;
       for (const r of firsts) {
         const s = s0[r.first - 1];
-        const p = Math.max(1e-4, Math.min(1 - 1e-4, Math.pow(1 + r.days / (9 * s), -1)));
+        const p = Math.max(1e-4, Math.min(1 - 1e-4, Math.pow(1 + (19 / 81) * r.days / s, -0.5))); // the same forgetting curve as Logic2.fsrs
         l -= r.ok ? Math.log(p) : Math.log(1 - p); k++;
       }
       return k ? l / k : 0;
@@ -430,7 +430,7 @@
 
   // ---------- Calendar file (.ics) ----------
   const icsDate = d => String(d).replace(/-/g, '');
-  const icsText = s => String(s || '').replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n').slice(0, 300);
+  const icsText = s => String(s || '').slice(0, 250).replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n'); // cut first: never through a "\,"
   function ics(events, now = new Date()) {
     const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     const next = d => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
@@ -537,7 +537,7 @@
 
   // Marks on offer when the card is an exam question with a mark scheme: "[4 marks]" in the question, else the "(1)"s in the answer.
   const schemeMarks = (q, a) => Number(String(q).match(/\[(\d{1,2})\s*marks?\]/i)?.[1]) || (String(a).match(/\(\d\)/g) || []).reduce((n, m) => n + Number(m[1]), 0);
-  const api = { schemeCheck, answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, readQuantity, checkQuantity, position, GEN, makeQuestion, quickCheck, numbersIn, toSympy, fitFsrs, ics, specPoints, bestHours };
+  const api = { schemeCheck, answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, checkQuantity, position, GEN, makeQuestion, quickCheck, toSympy, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

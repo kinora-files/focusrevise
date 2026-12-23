@@ -77,20 +77,25 @@
     if (text && aside && good(aside)) { text = addNew(text, aside); await run('readwrite', k => k.put(text, 'data')); }
     if (text) { try { localStorage.removeItem(OLD); localStorage.removeItem(ASIDE); localStorage.setItem('fr-db', '1'); } catch { /* not allowed */ } } // moved here at an earlier start
     navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear it when space is short
-    const write = async t => {
-      const before = text; text = t;
+    let line = Promise.resolve(); // one save at a time: the day's first one makes a copy first, and a quicker second save was then written over by it
+    const write = t => { const before = text; text = t; return line = line.then(() => put(t, before)); };
+    const put = async (t, before) => {
       try {
         // The day's first save keeps the work as it was before it (the last 7 days with changes).
         if (before && !copied) { copied = true; await run('readwrite', k => k.put(before, `copy-${day()}`)); for (const c of (await copies()).slice(7)) await run('readwrite', k => k.delete(c)); }
         await run('readwrite', k => k.put(t, 'data'));
+        tabs?.postMessage(1);
         return true;
       } catch (e) { note('store:', e?.message); window.dispatchEvent(new Event('fr-store-full')); return false; }
     };
+    // The app open in two tabs: a save in one is taken in by the other (renderer/app.js), or its old work would be saved over it.
+    const tabs = !window.FR_MOBILE && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('fr-saved') : null;
+    if (tabs) tabs.onmessage = async () => { const t = await run('readonly', k => k.get('data')); if (t && t !== text) { text = t; window.dispatchEvent(new CustomEvent('fr-other-tab', { detail: t })); } };
     window.api.store = { load: () => text ?? null, save: write, flush: write, copies, readCopy: c => run('readonly', k => k.get(c)) };
   }
 
   window.api = {
-    web: true,
+    web: true, addNew,
     providers: async () => Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { ...p, hasKey: !!keysOf(id).length || !!builtin().relay, ownKey: !!stored()[id] }])),
     setKey: async (provider, key) => { const k = stored(); if (key) k[provider] = key; else delete k[provider]; localStorage.setItem(KEYS, JSON.stringify(k)); return true; },
     chat,

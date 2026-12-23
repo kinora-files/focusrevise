@@ -68,7 +68,7 @@
   function checkView() {
     return `<div class="card stack"><h2 style="margin-top:0">✔️ Check every line of working</h2>
       <p>Type your working, one step per line. Each line is checked against the line before, so you can see exactly where it went wrong.</p>
-      <textarea id="ml-lines" rows="7" placeholder="2x + 3 = 11&#10;2x = 8&#10;x = 4"></textarea>
+      <textarea id="ml-lines" rows="7" placeholder="2x + 3 = 11&#10;2x = 8&#10;x = 4">${esc(ui.lines || '')}</textarea>
       <div class="row"><button class="btn" data-act="ml-steps" ${M ? '' : 'disabled'}>Check my working</button></div><div id="ml-steps-out"></div></div>
       <div class="card stack"><h2 style="margin-top:0">🟰 Are these the same?</h2>
       <div class="row"><div class="grow"><input id="ml-a" placeholder="My answer, e.g. (x-4)(x+1)"></div><div class="grow"><input id="ml-b" placeholder="The answer in the book, e.g. x^2 - 3x - 4"></div>
@@ -136,7 +136,7 @@
     'ml-reset': () => { Object.assign(ui, { a: 1, b: 1, c: 0, d: 0 }); render(); },
     'ml-gg': () => { ui.gg = true; render(); },
     'ml-steps': async el => {
-      const lines = $('#ml-lines').value.split('\n').map(s => s.trim()).filter(Boolean), out = $('#ml-steps-out');
+      const lines = (ui.lines = $('#ml-lines').value).split('\n').map(s => s.trim()).filter(Boolean), out = $('#ml-steps-out');
       if (lines.length < 2) { toast('Type at least two lines of working.'); return; }
       el.disabled = true; out.innerHTML = '<span class="spinner"></span>Checking…';
       try {
@@ -229,13 +229,20 @@
       $('#u-out').innerHTML = `<div class="${r.ok ? 'good-box' : 'warn-box'}">${r.ok ? '✅' : '❌'} ${r.notes.map(esc).join(' ')}</div>`;
     },
     pt: el => { sci.el = Number(el.dataset.z); $('#pt-info').innerHTML = elInfo(); },
+    'prac-mark': () => {
+      const q = sci.pracD; if (!q) return;
+      Object.assign(markerUI, { topic: q.topic, question: q.question, marks: q.marks, qtype: 'auto', bands: '', caseText: '', scheme: q.scheme, typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', fromQ: null });
+      if (SUBJECTS.includes(q.subject)) S.settings.subject = q.subject;
+      S.settings.level = 'gcse'; save(); go('marker');
+    },
     'prac-q': async el => {
       const p = P();
       try {
         const d = await askAI([{ role: 'system', content: 'You write GCSE science exam questions. Reply as JSON: {"question": string, "marks": number, "mark_scheme": [string]}' },
           { role: 'user', content: `Write one 4-6 mark exam question about the GCSE ${p[0]} required practical "${p[1]}" (aim: ${p[2]}). Ask about method, variables, errors or improving it.` }], { btn: el, light: true });
         sci.pracQ = `<div class="card"><p><b>${esc(String(d.question || ''))}</b> [${Number(d.marks) || '?'} marks]</p><details><summary>Show mark scheme</summary><ul>${(d.mark_scheme || []).map(s => `<li>${esc(String(s))}</li>`).join('')}</ul></details>
-          <button class="btn ghost small" data-act="go" data-view="marker">Write and mark your answer</button></div>`;
+          <button class="btn ghost small" data-act="prac-mark">Write and mark your answer</button></div>`;
+        sci.pracD = { subject: p[0], topic: p[1], question: String(d.question || ''), marks: Number(d.marks) || 6, scheme: (d.mark_scheme || []).map(String).join('\n') };
         $('#prac-q').innerHTML = sci.pracQ;
       } catch (e) { toast(e.message); }
     },
@@ -266,7 +273,7 @@
   view.addEventListener('submit', e => {
     if (e.target.id !== 'dg-form') return;
     e.preventDefault(); e.stopImmediatePropagation();
-    const d = S.diagrams.find(x => x.id === dg.open), a = new FormData(e.target).get('a').trim().toLowerCase(), want = d.labels[dg.ask]?.text.toLowerCase();
+    const d = S.diagrams.find(x => x.id === dg.open), a = new FormData(e.target).get('a').trim().toLowerCase(), want = d?.labels[dg.ask]?.text.toLowerCase();
     if (want == null) return;
     const right = a && (a === want || L3.answerScore(a, want) >= 80); // "ventricle" alone is not "left ventricle"
     toast(right ? '✅ Right!' : `It was: ${d.labels[dg.ask].text}`);
@@ -292,10 +299,10 @@
       if (dg.mode !== 'edit' || e?.target.closest('.dg-dot')) return;
       const r = el.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * 100, y = ((e.clientY - r.top) / r.height) * 100;
       const text = await askText('What is here?'); if (!text?.trim()) return;
-      S.diagrams.find(d => d.id === dg.open).labels.push({ x: +x.toFixed(1), y: +y.toFixed(1), text: text.trim().slice(0, 60) }); save(); render();
+      S.diagrams.find(d => d.id === dg.open)?.labels.push({ x: +x.toFixed(1), y: +y.toFixed(1), text: text.trim().slice(0, 60) }); save(); render();
     },
     'dg-dot': el => {
-      const d = S.diagrams.find(x => x.id === dg.open), i = Number(el.dataset.i);
+      const d = S.diagrams.find(x => x.id === dg.open), i = Number(el.dataset.i); if (!d?.labels[i]) return;
       if (dg.mode === 'edit') {
         if (confirm(`Delete the label "${d.labels[i].text}"?`)) { d.labels.splice(i, 1); save(); render(); }
         return;
@@ -303,7 +310,8 @@
       dg.shown.has(i) ? dg.shown.delete(i) : dg.shown.add(i); render();
     },
     'dg-quiz': () => {
-      const d = S.diagrams.find(x => x.id === dg.open), left = d.labels.map((_, i) => i).filter(i => !dg.shown.has(i));
+      const d = S.diagrams.find(x => x.id === dg.open); if (!d) { dg.open = null; render(); return; } // deleted on another device
+      const left = d.labels.map((_, i) => i).filter(i => !dg.shown.has(i));
       if (!left.length) { toast('🎉 You got through every label. Starting again.'); dg.shown = new Set(); dg.ask = null; render(); return; }
       dg.ask = left[Math.floor(Math.random() * left.length)]; render(); $('#dg-form input')?.focus();
     },

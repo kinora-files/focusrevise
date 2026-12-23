@@ -20,7 +20,7 @@ function htmlToText(s) {
     .replace(/<br\s*\/?>|<\/div>|<\/p>|<\/li>/gi, '\n')
     .replace(/<img[^>]*>/gi, ' [picture] ')
     .replace(/\[sound:[^\]]*\]/g, '')
-    .replace(/<[^>]+>/g, '')
+    .replace(/<\/?[a-z!][^>]*>/gi, '') // a tag starts with a letter: "x < 5 and y > 3" is maths
     .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
       if (e[0] !== '#') return ENT[e.toLowerCase()] ?? m;
       const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : Number(e.slice(1));
@@ -38,10 +38,10 @@ function clozeCard(text) {
 }
 
 // media(name) -> data URL or null. The first picture on a note goes on the card.
-function toCard(fields, media) {
+function toCard(fields, media, plain) {
   const src = media && fields.map(x => String(x).match(/<img[^>]*?src=["']?([^"'>]+)/i)).find(Boolean);
   const img = src ? media(src[1]) : null;
-  const f = fields.map(htmlToText).map(x => (img ? x.replace(/\s*\[picture\]\s*/g, ' ').trim() : x));
+  const f = fields.map(x => (plain ? String(x || '').trim() : htmlToText(x))).map(x => (img ? x.replace(/\s*\[picture\]\s*/g, ' ').trim() : x));
   if (img) { f[0] ||= '(see picture)'; f[1] ||= '(see picture)'; }
   const card = cardOf(f);
   return card && img ? { ...card, img } : card;
@@ -103,7 +103,7 @@ function parseText(text, fallbackName) {
     const cols = splitLine(rec, sep), head = first; first = false;
     // A table's heading row ("Question, Answer") is not a card.
     if (head && /^\s*(front|question|term|word|prompt)s?\s*$/i.test(cols[0]) && /^\s*(back|answer|definition|meaning)s?\s*$/i.test(cols[1] || '')) continue;
-    const card = toCard(cols.filter((_, n) => !skip.has(n)));
+    const card = toCard(cols.filter((_, n) => !skip.has(n)), null, meta.html === 'false');
     if (!card) continue;
     const name = deckCol >= 0 && cols[deckCol] ? cols[deckCol].trim() : fallbackName; // keeps Anki's "Parent::Child" tree
     (decks[name] ||= []).push(card);

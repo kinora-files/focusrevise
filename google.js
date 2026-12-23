@@ -36,15 +36,16 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
     const verifier = b64url(crypto.randomBytes(48)), stateTag = b64url(crypto.randomBytes(16));
     return new Promise(done => {
       let finished = false, used = false;
-      const end = (res, out) => { if (finished) return; finished = true; clearTimeout(timer); server.close(); setTimeout(() => server.closeAllConnections(), 2000).unref(); waiting = null; done(out); };
-      waiting = () => end(null, { ok: false, replaced: true, error: 'Sign-in was started again.' });
+      const end = out => { if (finished) return; finished = true; clearTimeout(timer); server.close(); setTimeout(() => server.closeAllConnections(), 2000).unref(); waiting = null; done(out); };
+      waiting = () => end({ ok: false, replaced: true, error: 'Sign-in was started again.' });
       const server = http.createServer(async (req, res) => {
+        if (!URL.canParse(req.url, 'http://127.0.0.1')) { res.writeHead(400).end(); return; }
         const u = new URL(req.url, 'http://127.0.0.1');
         if (u.pathname !== '/') { res.writeHead(404).end(); return; }
         const page = msg => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!DOCTYPE html><meta charset="utf-8"><title>FocusRevise</title><body style="font:18px sans-serif;padding:40px;background:#FBF5E6"><h2>${msg}</h2><p>You can close this tab and go back to FocusRevise.</p>`);
         if (u.searchParams.get('state') !== stateTag) { page('Something went wrong. Try again from the app.'); return; }
         const code = u.searchParams.get('code');
-        if (!code) { page('Sign-in was cancelled.'); end(res, { ok: false, error: 'Sign-in was cancelled.' }); return; }
+        if (!code) { page('Sign-in was cancelled.'); end({ ok: false, error: 'Sign-in was cancelled.' }); return; }
         if (used) { page('Finishing the sign-in…'); return; } // the browser asked twice: a code works only once
         used = true;
         try {
@@ -54,11 +55,11 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
           try { email = JSON.parse(Buffer.from(j.id_token.split('.')[1], 'base64').toString()).email || ''; } catch { /* no email */ }
           write({ rt: safeStorage.encryptString(j.refresh_token).toString('base64'), email });
           page('✅ Signed in to FocusRevise.');
-          end(res, { ok: true, email });
-        } catch (e) { log('google sign-in:', e.message); page('Sign-in failed. Try again from the app.'); end(res, { ok: false, error: e.message }); }
+          end({ ok: true, email });
+        } catch (e) { log('google sign-in:', e.message); page('Sign-in failed. Try again from the app.'); end({ ok: false, error: e.message }); }
       });
-      const timer = setTimeout(() => end(null, { ok: false, error: 'Sign-in timed out. Try again.' }), 5 * 60 * 1000);
-      server.on('error', e => { log('google sign-in:', e.message); end(null, { ok: false, error: 'Could not start the sign-in. Try again.' }); });
+      const timer = setTimeout(() => end({ ok: false, error: 'Sign-in timed out. Try again.' }), 5 * 60 * 1000);
+      server.on('error', e => { log('google sign-in:', e.message); end({ ok: false, error: 'Could not start the sign-in. Try again.' }); });
       server.listen(0, '127.0.0.1', () => {
         const q = new URLSearchParams({ client_id: c.id, redirect_uri: `http://127.0.0.1:${server.address().port}`, response_type: 'code', scope: SCOPES,
           code_challenge: b64url(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state: stateTag,

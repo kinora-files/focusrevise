@@ -31,12 +31,16 @@
     if (!prev.fg) { if (!prev.s && (prev.box || 1) <= 1) { c.fg = g; c.rn = 0; save(); } return; } // only brand-new cards
     const days = prev.last != null ? (Logic.today() - prev.last) / Logic.DAY : -1;
     if (prev.rn === 0 && days >= 1) {
-      S.reviewLog.push({ first: prev.fg, days: +days.toFixed(2), ok: g > 1, n: 1 }); S.reviewLog = S.reviewLog.slice(-5000);
+      const entry = { first: prev.fg, days: +days.toFixed(2), ok: g > 1, n: 1 }, h = cardsUI.history.at(-1); if (h) h.log = entry;
+      const cut = Math.max(0, S.reviewLog.length + 1 - 5000); // dropping the oldest moves the mark of the last fit too, or it would never fit again
+      S.reviewLog = [...S.reviewLog.slice(cut), entry]; S.settings.fsrsFitAt = Math.max(0, (S.settings.fsrsFitAt || 0) - cut);
       if (S.reviewLog.length >= 400 && S.reviewLog.length - (S.settings.fsrsFitAt || 0) >= 100) refit(false);
     }
     if (days >= 1) c.rn = prev.rn + 1;
     c.fg = prev.fg; save();
   };
+  const oldUndo = actions['card-undo'];
+  actions['card-undo'] = el => { const log = cardsUI.history.at(-1)?.log; if (log) S.reviewLog = S.reviewLog.filter(x => x !== log); oldUndo(el); };
   actions['fsrs-fit'] = () => { refit(true); render(); };
 
   // ---------- Access arrangements in mocks ----------
@@ -55,7 +59,7 @@
   actions['acc-rest'] = () => {
     rest = Date.now();
     // The end time moves on while resting. Adding the gap only at the end let the time run out during the break.
-    const hold = () => { const gap = Date.now() - rest; rest += gap; if (mockUI.phase === 'test') mockUI.ends += gap; if (practiceUI.mockEnd) practiceUI.mockEnd += gap; };
+    const hold = () => { const gap = Date.now() - rest; rest += gap; if (mockUI.phase === 'test') mockUI.ends += gap; if (practiceUI.mockEnd) practiceUI.mockEnd += gap; if (mcqUI.phase === 'test') mcqUI.ends += gap; };
     const id = setInterval(hold, 250);
     const o = document.createElement('div'); o.id = 'calm'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Rest break');
     o.innerHTML = '<div class="calm-box"><h2 style="margin-top:0">⏸ Rest break</h2><p>The clock is stopped. Look away from the page, stretch, breathe slowly. Come back when you are ready.</p><button class="btn big" data-r="go">Carry on</button></div>';
@@ -67,7 +71,7 @@
   };
   actions['acc-read'] = el => speak(el.dataset.text || el.closest('.card')?.innerText || '');
   hooks.render.push(() => {
-    const timed = (current === 'mock' && mockUI.phase === 'test') || (current === 'practice' && practiceUI.mockEnd);
+    const timed = (current === 'mock' && mockUI.phase === 'test') || (current === 'practice' && practiceUI.mockEnd) || (current === 'mcq' && mcqUI.phase === 'test' && mcqUI.mode !== 'learn');
     if (!timed) return;
     if (S.settings.accessRest) document.querySelectorAll('.mock-bar').forEach(b => { if (!b.querySelector('[data-act=acc-rest]')) b.insertAdjacentHTML('beforeend', '<button class="btn ghost small" data-act="acc-rest">⏸ Rest break</button>'); });
     if (S.settings.accessReader) document.querySelectorAll('#view .card').forEach(c => {
@@ -224,6 +228,12 @@
       '✏️ New button: "Same question, new numbers", so you can practise the same method again.',
       '📝 Maths mock exams use these questions when the built-in ones run out.',
       '🛠️ Fixes: "Mark it myself" gave 2 marks for each tick on built-in Maths questions, and now gives 1. A full-mark Maths answer no longer gets a comment about a lost mark.',
+    ],
+    '1.35.0': [
+      '🛡️ Your work is safer: a save file that is busy is never written over, two open tabs no longer undo each other, and a full device makes room by itself.',
+      '📈 Home, Flashcards and the Planner open much faster when you have many cards.',
+      '⏱️ Fairer timing: IGCSE tests use the right time, extra time also counts for single questions, and a 5-minute focus block counts as 5 minutes.',
+      '🛠️ About 90 fixes. For example: a test asks before it stops, a photo no longer replaces your typed answer without asking, and a deleted past paper takes its score with it.',
     ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).

@@ -55,7 +55,8 @@ function builtinList(provider) {
 function installSeed() {
   const f = path.join(dataDir(), 'install-id');
   let id = '';
-  try { id = fs.readFileSync(f, 'utf8'); } catch { id = require('crypto').randomBytes(8).toString('hex'); try { fs.writeFileSync(f, id); } catch { /* read-only */ } }
+  try { id = fs.readFileSync(f, 'utf8').trim(); } catch { /* first start */ }
+  if (!id) { id = require('crypto').randomBytes(8).toString('hex'); try { fs.writeFileSync(f, id); } catch { /* read-only */ } }
   return parseInt(id.slice(0, 8), 16) || 0;
 }
 // Fair use of the shared built-in keys: each install gets a daily number of AI uses. A student's own key has no cap.
@@ -227,7 +228,10 @@ app.whenReady().then(() => {
       if (u.protocol !== 'https:' || !NET_OK.includes(u.hostname)) return { ok: false, error: 'Not allowed' };
       const r = await fetch(u, { signal: AbortSignal.timeout(20000), headers: { 'User-Agent': 'FocusRevise (revision app)' } });
       if (!r.ok) return { ok: false, status: r.status, error: r.status === 404 ? 'Not found' : `Error ${r.status}` };
-      if (as === 'image') return { ok: true, data: `data:${r.headers.get('content-type') || 'image/png'};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}` };
+      if (as === 'image') {
+        const type = (r.headers.get('content-type') || 'image/png').split(';')[0], b = Buffer.from(await r.arrayBuffer());
+        return /^image\/[\w.+-]+$/.test(type) && b.length < 15e6 ? { ok: true, data: `data:${type};base64,${b.toString('base64')}` } : { ok: false, error: 'That picture could not be used.' };
+      }
       const text = await r.text();
       return { ok: true, data: text.length > 3e6 ? text.slice(0, 3e6) : text };
     } catch { return { ok: false, error: 'No internet connection.' }; }
@@ -296,8 +300,8 @@ app.whenReady().then(() => {
   ipcMain.handle('library:import', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Papers', extensions: ['pdf'] }] });
     if (r.canceled) return [];
-    return r.filePaths.map(src => { try {
-      const name = `${Date.now()}-${path.basename(src).replace(/[^\w.\- ]/g, '_')}`;
+    return r.filePaths.map((src, i) => { try {
+      const name = `${Date.now()}${i || ''}-${path.basename(src).replace(/[^\w.\- ]/g, '_')}`;
       fs.copyFileSync(src, path.join(libraryDir(), name));
       return { file: name, original: path.basename(src) };
     } catch (e) { log('paper:', e.message); return { error: true, original: path.basename(src) }; } });

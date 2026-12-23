@@ -97,6 +97,7 @@ function setup({ mainWindow, log }) {
     phone.cards = (Array.isArray(cards) ? cards : []).slice(0, 300).map(c => ({ id: String(c.id), deck: String(c.deck), front: String(c.front).slice(0, 2000), back: String(c.back).slice(0, 4000) }));
     const page = fs.readFileSync(path.join(__dirname, 'renderer', 'phone.html'), 'utf8');
     phone.server = http.createServer((req, res) => {
+      if (!URL.canParse(req.url, 'http://x')) { res.writeHead(400).end(); return; }
       const u = new URL(req.url, 'http://x');
       const head = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
       if (u.searchParams.get('t') !== phone.token) { res.writeHead(403, head); res.end('Scan the QR code in FocusRevise again.'); return; }

@@ -35,6 +35,8 @@ function setup(dir, log = () => {}) {
   const good = text => { try { const o = JSON.parse(text); return !!o && typeof o === 'object' && !Array.isArray(o); } catch { return false; } };
   // A damaged file is put aside (never overwritten) and the newest daily copy is used instead.
   let restored = ''; // the day of the copy that had to be used
+  let held = false; // the real file could not be opened OR moved: it may be fine, so nothing is written over it
+  const putAside = () => { fs.renameSync(file, path.join(dir, `data-damaged-${Date.now()}.json`)); held = false; };
   function load() {
     let text = '', gone = false;
     // Antivirus or OneDrive can hold the file for a moment: wait, or the app would start empty and save over it.
@@ -50,12 +52,12 @@ function setup(dir, log = () => {}) {
     const days = copies(backups);
     if (gone && !days.length) return null; // a new student
     log('load: saved data is missing or damaged, using the newest daily copy');
-    if (!gone) try { fs.renameSync(file, path.join(dir, `data-damaged-${Date.now()}.json`)); } catch (e) { log('load:', e.message); }
+    if (!gone) try { putAside(); } catch (e) { held = true; log('load:', e.message); }
     for (const f of days) {
       try { text = fs.readFileSync(path.join(backups, f), 'utf8'); } catch { continue; }
       if (!good(text)) continue; // try the one before
       restored = f.slice(19, 29);
-      try { writeAtomic(file, text); } catch (e) { log('load:', e.message); }
+      if (!held) try { writeAtomic(file, text); } catch (e) { log('load:', e.message); }
       return text;
     }
     return null;
@@ -63,6 +65,7 @@ function setup(dir, log = () => {}) {
   function save(text) {
     if (typeof text !== 'string' || !text.startsWith('{')) return false;
     try {
+      if (held) putAside(); // still locked: not saved, and the app says so
       writeAtomic(file, text);
       if (lastCopy !== day()) {
         lastCopy = day();

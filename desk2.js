@@ -109,6 +109,7 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
     lan.payload = payload;
     const stopMe = () => { if (lan.server === me) stop(); }; // a new share may have started meanwhile
     const me = lan.server = http.createServer((req, res) => {
+      if (!URL.canParse(req.url, 'http://x')) { res.writeHead(400).end(); return; }
       const u = new URL(req.url, 'http://x');
       const head = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' };
       if (u.searchParams.get('c') !== lan.code) {

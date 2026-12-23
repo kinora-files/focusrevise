@@ -19,7 +19,11 @@
 
   // ---------- Just start ----------
   function justStart() {
-    const task = S.tasks.find(t => !t.done && t.day === todayStr()) || S.tasks.filter(t => !t.done).sort((a, b) => a.day.localeCompare(b.day))[0];
+    const task = S.tasks.find(t => !t.done && t.day === todayStr()) || S.tasks.filter(t => !t.done).sort((a, b) => (a.day || '9').localeCompare(b.day || '9'))[0];
+    if (timer.phase === 'work' && timer.left < timer.total) { // half way through a block: carry on with it, don't throw it away
+      if (!timer.running) timerToggle();
+      toast('▶ Carrying on with the block you already started.'); go(dueCount() ? 'cards' : 'focus'); return;
+    }
     timer.running = false; clearInterval(timer.id); timerReset('work');
     timer.total = timer.left = 5 * 60;
     timer.intention = dueCount() ? 'Flashcards that are due' : task ? task.text : 'Anything small for 5 minutes';
@@ -55,14 +59,16 @@
   }, 3000);
 
   // ---------- Hyperfocus guard, best focus times and rewards ----------
-  let run = 0;
+  let run = 0, before = 0;
+  const guardAt = () => Math.max(45, Math.min(240, Number(S.settings.hyperMins) || 90)) * 60;
   hooks.tick.push(() => {
     if (timer.phase !== 'work') { run = 0; return; }
-    run++;
-    if (S.settings.hyperGuard && run === Number(S.settings.hyperMins || 90) * 60) {
+    // Real seconds: one tick can stand for many when the window is hidden.
+    const was = run; run += before > timer.left ? before - timer.left : 1; before = timer.left;
+    if (S.settings.hyperGuard && was < guardAt() && run >= guardAt()) {
       ask('Time for a real break 💧', `You've been focusing for ${Math.round(run / 60)} minutes. Water, stretch, look out of a window. Your brain keeps working on it while you rest.`, [
         { id: 'h-break', text: 'Take a break', run: () => { actions['t-skip'](); if (!timer.running) timerToggle(); } },
-        { id: 'h-more', text: '15 more minutes', run: () => { run = Number(S.settings.hyperMins || 90) * 60 - 15 * 60; } }]);
+        { id: 'h-more', text: '15 more minutes', run: () => { run = guardAt() - 15 * 60; } }]);
     }
     if (timer.left === 1) { // the block is about to finish
       logHour({ done: 1 });
@@ -136,7 +142,7 @@
   const late = () => {
     const w = S.settings.windDown; if (!/^\d\d:\d\d$/.test(w || '')) return false;
     const now = new Date(), hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    return hm >= w || hm < '05:00';
+    return w < '05:00' ? hm >= w && hm < '05:00' : hm >= w || hm < '05:00'; // "00:30" is late at night, not all day
   };
   let lateToast = '';
   function look() {

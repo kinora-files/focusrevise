@@ -89,7 +89,7 @@
   function quoteQuiz(list) {
     if (!list.length) { ui.quiz = null; return; }
     const q = list[Math.floor(Math.random() * list.length)], words = q.text.split(/\s+/);
-    const best = words.map((w, i) => [w.replace(/[^\p{L}'-]/gu, ''), i]).filter(([w]) => w).sort((a, b) => b[0].length - a[0].length).slice(0, 2);
+    const best = words.map((w, i) => [(w.match(/[\p{L}'’-]+/gu) || []).sort((a, b) => b.length - a.length)[0] || '', i]).filter(([w]) => w).sort((a, b) => b[0].length - a[0].length).slice(0, 2);
     const idx = best[Math.floor(Math.random() * best.filter(([w]) => w.length > 3).length)] || best[0] || [words[0], 0]; // one of the two longest words
     ui.quiz = { kind: 'quote', q, want: idx[0], shown: words.map((w, i) => (i === idx[1] ? w.replace(idx[0], '_'.repeat(Math.max(4, idx[0].length))) : w)).join(' ') };
   }
@@ -234,7 +234,7 @@
         if (!d.text.trim()) return;
         S.quotes.push({ id: uid(), text: d.text.trim().slice(0, 600), work: d.work.trim(), theme: d.theme.trim(), note: '' }); save(); render();
       } else if (id === 'q-quiz') {
-        const a = d.a.trim().toLowerCase(), right = a === ui.quiz.want.toLowerCase();
+        const norm = s => s.trim().toLowerCase().replace(/’/g, "'").replace(/^['-]+|['-]+$/g, ''), right = norm(d.a) === norm(ui.quiz.want); logActivity();
         toast(right ? '✅ Right!' : `It was "${ui.quiz.want}".`);
         quoteQuiz(S.quotes.filter(q => !ui.qWork || q.work === ui.qWork)); render(); $('#q-quiz input')?.focus();
       } else if (id === 'ao-form') {
@@ -248,7 +248,7 @@
         const total = list.length && sum('max') === outOf ? sum('score') : score(r.total, outOf); // the total is the sum of the skills
         const rows = list.map(a => `<tr><td><b>${esc(String(a.ao))}</b></td><td>${a.score}/${a.max}</td><td>✅ ${esc(String(a.good || ''))}<br>➡️ ${esc(String(a.improve || ''))}</td></tr>`).join('');
         ui.aoOut = `<h3>${total}/${outOf}</h3><table class="table"><tbody>${rows}</tbody></table><p><b>Your next step:</b> ${esc(String(r.next_step || ''))}</p><p class="muted">AI marking is a guide. Your teacher's mark is the real one.</p>`;
-        put('#ao-out', ui.aoOut);
+        logActivity(); put('#ao-out', ui.aoOut);
       } else if (id === 'pace-form') {
         startPace(Math.max(5, Math.min(120, Number(d.mins) || 45)), Math.max(1, Math.min(8, Number(d.paras) || 4))); render();
       } else if (id === 'src-find') {
@@ -281,7 +281,7 @@
         const want = keyWords(ui.quiz.d.def), got = new Set(keyWords(d.a)), hit = want.filter(w => got.has(w) || [...got].some(g => g.length > 4 && (g.startsWith(w.slice(0, 5)) || w.startsWith(g.slice(0, 5)))));
         const same = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
         const pct = want.length ? Math.round((hit.length / want.length) * 100) : same(d.a) === same(ui.quiz.d.def) ? 100 : 0;
-        $('#def-q-out').innerHTML = `<div class="${pct >= 60 ? 'good-box' : 'warn-box'}">${pct >= 60 ? '✅ Good' : '🤏 Not quite'}: you used ${hit.length} of ${want.length} key words.<br><b>Definition:</b> ${esc(ui.quiz.d.def)}<br>${want.filter(w => !hit.includes(w)).length ? `Missing: ${want.filter(w => !hit.includes(w)).map(esc).join(', ')}` : ''}</div><button class="btn small" data-act="def-quiz">Next</button>`;
+        $('#def-q-out').innerHTML = `<div class="${pct >= 60 ? 'good-box' : 'warn-box'}">${pct >= 60 ? '✅ Good' : '🤏 Not quite'}: you used ${hit.length} of ${want.length} key words.<br><b>Definition:</b> ${esc(ui.quiz.d.def)}<br>${want.filter(w => !hit.includes(w)).length ? `Missing: ${want.filter(w => !hit.includes(w)).map(esc).join(', ')}` : ''}</div><button class="btn small" data-act="def-quiz">Next</button>`; logActivity();
       }
     } catch (err) { toast(err.message); if (btn) btn.disabled = false; }
   }, true);
@@ -328,7 +328,7 @@
           { role: 'user', content: `Poem "${p.title}" by ${p.author}:\n${p.lines.join('\n')}\n\nQuestion: how does the poet present ${p.focus}?\n\nAnswer:\n${ans.slice(0, 8000)}` }], { btn: el });
         if (ui.poem !== p) return; // another poem was opened meanwhile
         ui.poemOut = `<div class="card"><h3 style="margin-top:0">${score(r.score, 24)}/24</h3><p>✅ ${esc(String(r.good || ''))}</p><p>➡️ ${esc(String(r.improve || ''))}</p>${r.model_point ? `<p><b>A strong point you could make:</b> ${esc(String(r.model_point))}</p>` : ''}</div>`;
-        put('#poem-out', ui.poemOut);
+        logActivity(); put('#poem-out', ui.poemOut);
       } catch (e) { toast(e.message); }
     },
     'src-pick': async el => {
@@ -345,7 +345,7 @@
           { role: 'user', content: `Source: ${s.title}. Made by: ${s.artist || 'unknown'}. Date: ${s.date || 'unknown'}. Description: ${s.desc.slice(0, 800)}\nEnquiry: ${enq}\n\nAnswer:\n${ans.slice(0, 6000)}` }], { btn: el });
         if (ui.src !== s) return;
         ui.srcOut = `<div class="card"><h3 style="margin-top:0">${score(r.score, 8)}/8</h3><p>✅ ${esc(String(r.good || ''))}</p><p>➡️ ${esc(String(r.improve || ''))}</p></div>`;
-        put('#src-out', ui.srcOut);
+        logActivity(); put('#src-out', ui.srcOut);
       } catch (e) { toast(e.message); }
     },
     'pl-pick': el => { const [name, lat, lon, kind] = PLACES[Number(el.dataset.i)]; ui.place = { name, lat, lon, kind }; ui.placeOut = ''; render(); },

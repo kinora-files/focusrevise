@@ -94,7 +94,7 @@
   go('practice'); { const sel = view.querySelector('select[name=difficulty]'); sel.parentElement.querySelector('[data-v=harder]').click(); ok('difficulty buttons set the list', sel.value === 'harder' && sel.parentElement.querySelector('.on').dataset.v === 'harder'); }
   go('focus'); { const sel = view.querySelector('select[name=work]'); sel.parentElement.querySelector('[data-v="25"]').click(); ok('timer length buttons save', Number(state.settings.work) === 25); view.querySelector('select[name=work]').parentElement.querySelector('[data-v="15"]').click(); }
   actions.zen(); ok('full screen hides the menu', getComputedStyle(document.querySelector('.tabbar')).display === 'none'); go('home'); ok('leaving the page ends full screen', !document.body.classList.contains('zen'));
-  toast('✅ Saved'); await new Promise(r => setTimeout(r, 30)); { const t = document.querySelector('#toast'); ok('icon in a message, words kept', t.querySelector('.ic-circlecheck') && t.textContent === '✅ Saved'); }
+  toast('✅ Saved'); for (let i = 0; i < 40 && !document.querySelector('#toast .ic-circlecheck'); i++) await wait(25); { const t = document.querySelector('#toast'); ok('icon in a message, words kept', t.querySelector('.ic-circlecheck') && t.textContent === '✅ Saved'); }
   { const n = document.createElement('div'); n.contentEditable = 'true'; n.textContent = 'my 🔥 note'; view.append(n); await new Promise(r => setTimeout(r, 30)); ok("a student's own emoji stay", !n.querySelector('.ic')); n.remove(); }
 
   // ---------- Test paper PDF: questions one after another, no answer lines, fractions big enough to read ----------
@@ -228,6 +228,44 @@
     del('#toast [data-undo]'); ok('undo does not bring the folder back: ' + ids(), state.decks.length === 4 && folderPaths().includes('Imp::Unit 1') && state.decks.every(d => d.cards.length === 1));
     cardsUI.open = 'folder:Imp'; go('cards'); render(); del('[data-act=folder-del]'); ok('"keep decks" loses decks', state.decks.length === 4 && !folderPaths().includes('Imp'));
     const no = window.confirm; window.confirm = () => false; cardsUI.open = null; render(); del('.dl-del'); window.confirm = no; ok('a deck goes even when the student says no', state.decks.length === 4);
+  }
+
+  // ---------- The 1.35 audit ----------
+  {
+    const no = window.confirm, day = todayStr(); let asked = 0;
+    const deck = { id: 'q1', name: 'Audit', subject: 'Maths', cards: [{ id: 'qa', front: 'f1', back: 'b1', box: 1 }, { id: 'qb', front: 'f2', back: 'b2', box: 1 }] };
+    // Storage is full: the oldest deleted things make room, and only then is the student told.
+    state.trash = [{ id: 1 }, { id: 2 }, { id: 3 }]; state.aiCache = { a: { t: 1, data: 1 } }; state.dataCache = {};
+    ok('full storage: saved AI answers go first', makeRoom() && state.trash.length === 3 && !Object.keys(state.aiCache).length);
+    makeRoom(); ok('then the oldest deleted things', state.trash.length === 1 && state.trash[0].id === 1); makeRoom(); ok('it stops when nothing is left', makeRoom() === false && !state.trash.length);
+    // Cards added twice, and none at all.
+    state.decks = [deck]; ok('putCards adds a card twice', putCards('q1', [{ front: 'F1', back: 'b1' }, { front: 'n', back: 'm' }, { front: 'n', back: 'm' }]) === 1 && deck.cards.length === 3);
+    ok('no cards makes an empty deck', addCards('Empty one', 'Maths', []) === 0 && state.decks.length === 1);
+    // Undo gives today's count back.
+    state.activity[day] = 5; cardsUI.graded = new Set(); go('cards'); actions.study({ dataset: { id: 'q1' } }); await wait(30);
+    if (cardsUI.queue.length) { actions.grade({ dataset: { g: 'good' } }); const up = state.activity[day]; actions['card-undo'](); ok('undo keeps the count: ' + up + ' ' + state.activity[day], up === 6 && state.activity[day] === 5); } else ok('no cards to study', false);
+    actions['study-stop']?.({ dataset: {} }); cardsUI.studying = null;
+    // Ticking a task on and off is one piece of work, and it counts wherever it is ticked.
+    const t = { id: 't35', text: 'x', day, done: false }; state.activity[day] = 0; tickTask(t, true); tickTask(t, false); tickTask(t, true); ok('a task ticked twice counts twice', state.activity[day] === 1 && t.done);
+    // Warm-up: no steps is not a finished warm-up; its grades reach Daily cards.
+    state.warmups = {}; warmUI.steps = []; warmUI.i = 0; go('warmup'); ok('an empty warm-up counts as done', !state.warmups[day] && /Start/.test(view.textContent) && !/NaN/.test(view.innerHTML));
+    state.daily = { d: { day: Logic.today(), ids: ['qa'], done: [] } }; const g = gradeAway(deck.cards[0], 'good'); ok('a warm-up card is still due in Daily cards', state.daily.d.done.includes('qa') && g.hist.at(-1) === 100); state.daily = {};
+    // Real minutes, not blocks times 25.
+    state.settings.work = 25; state.focusLog = { a: 2, b: 1 }; state.focusMins = { b: 5 }; ok('focus minutes', focusMinutes(['a', 'b', 'c']) === 55); state.focusLog = {}; state.focusMins = {};
+    // "5 minutes" in the middle of a block carries on with it.
+    go('focus'); timerReset('work'); timer.left = timer.total - 60; if (timer.running) timerToggle(); const left = timer.left; document.querySelector('#calm-btn')?.click(); document.querySelector('[data-calm=go]')?.click(); ok('a block under way is thrown away: ' + timer.total + ' ' + timer.left, Math.abs(timer.left - left) <= 1 && timer.total > 300 && timer.running); timerToggle(); timerReset('work');
+    // Stopping a test: asks, and the answered questions count as seen.
+    const qs = ['m1', 'm2'].map(id => ({ id, question: id, options: ['a', 'b'], answer: 0, why: '' })); state.mcqSeen = []; Object.assign(mcqUI, { phase: 'test', mode: 'exam', qs, picks: [0], i: 0, ends: Date.now() + 9e5, ctx: { subject: 'Maths', level: 'igcse', topic: '' } });
+    window.confirm = () => { asked++; return false; }; actions['mcq-quit'](); ok('a test stops without asking', asked === 1 && mcqUI.phase === 'test'); window.confirm = () => true; actions['mcq-quit'](); ok('answered questions come up again', mcqUI.phase === 'setup' && state.mcqSeen.join() === 'm1');
+    ok('IGCSE gets GCSE time', Math.abs(mcqEnd(20, 'igcse') - mcqEnd(20, 'gcse')) < 50 && mcqEnd(20, 'alevel') > mcqEnd(20, 'igcse') + 60000);
+    // Typed words are not replaced by a photo's without asking.
+    markerUI.typed = 'my essay'; window.confirm = () => false; ok('typed answer replaced', keepTyped() === false); markerUI.typed = ''; ok('asks for nothing', keepTyped() === true); window.confirm = no;
+    // A mistyped past paper goes with its score.
+    state.results = [{ date: day, subject: 'Maths', topic: 'Past paper', pct: 7, kind: 'paper' }, { date: day, subject: 'Maths', topic: 'Surds', pct: 7, kind: 'mark' }]; state.pastPapers = [{ id: 'p35', name: 'x', subject: 'Maths', pct: 7 }]; go('progress'); actions['pp-del']({ dataset: { id: 'p35' } }); ok('the wrong paper score stays', state.results.length === 1 && state.results[0].kind === 'mark');
+    ok('raw error words', !/map/.test(plainError('x.map is not a function')) && plainError('Type a tag first.') === 'Type a tag first.');
+    // Work saved in another tab is taken in; the pages keep the same object.
+    const same = state; window.dispatchEvent(new CustomEvent('fr-other-tab', { detail: JSON.stringify({ ...state, tasks: [{ id: 'other', text: 'from the other tab', day, done: false }] }) })); ok('the other tab is not taken in', state === same && state.tasks.some(x => x.id === 'other'));
+    window.dispatchEvent(new CustomEvent('fr-other-tab', { detail: '{broken' })); if (window.api.addNew) { const theirs = JSON.stringify(state); state.tasks.push({ id: 'mine', text: 'typed just now', day, done: false }); save(); window.dispatchEvent(new CustomEvent('fr-other-tab', { detail: theirs })); ok('a change made in the same moment is lost', state.tasks.some(x => x.id === 'mine') && save.t); } ok('a broken message does harm', state.tasks.some(x => x.id === 'other'));
   }
 
   // Put everything back for the checks that follow.
