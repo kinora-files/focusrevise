@@ -1,4 +1,4 @@
-/* global state, save, render, go, views, actions, current, view, todayStr, Logic, applySettings, markerUI, aiJob, askAI, timer */
+/* global state, save, render, go, views, actions, current, view, todayStr, Logic, applySettings, markerUI, aiJob, askAI, timer, changeActions, fromSaved */
 // Runs inside the page (see phone-test.js): the newer features, with a pretend AI. Returns what went wrong.
 // eslint-disable-next-line no-unused-expressions
 (async () => {
@@ -169,7 +169,26 @@
     go('explain'); const f = document.querySelector('#explain-form');
     for (const [k, v] of [['subject', 'Economics'], ['level', 'alevel'], ['topic', 'Monopoly']]) if (f.elements[k]) { f.elements[k].value = v; }
     f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await new Promise(r => setTimeout(r, 400));
-    ok('the built-in monopoly diagram is not used: ' + view.innerText.slice(0, 120), /MC = MR, price from AR/.test(view.textContent) && !/WRONG/.test(view.textContent));
+    ok('the built-in monopoly diagram is not used: ' + view.innerText.slice(0, 120), /MC = MR, price ?from AR/.test(view.textContent) && !/WRONG/.test(view.textContent));
+  }
+
+  // The free AI is used up: Explain still teaches the topic, and the ready-made cards still go in.
+  {
+    window.api.chat = async () => ({ ok: false, limit: true, error: 'used up' });
+    const say = async (subject, topic) => { go('explain'); const f = document.querySelector('#explain-form'); for (const [k, v] of [['subject', subject], ['level', 'alevel'], ['topic', topic]]) f.elements[k].value = v; f.requestSubmit(); await wait(250); };
+    state.decks = []; state.folders = [];
+    await say('Economics', 'Oligopoly'); ok('no lesson when the AI is used up', /few firms dominate/.test($('#explain-out').textContent) && $('#explain-out .graph-box svg') && /resting/.test($('#explain-out').textContent));
+    click('[data-act=ready-topic]'); click('[data-act=ready-topic]'); ok('lesson cards are not added once', state.decks.length === 1 && state.decks[0].cards.length === 3 && state.decks[0].group === 'Economics');
+    await say('Economics', 'cats'); ok('a made-up lesson', !$('#explain-out .step'));
+    go('cards'); click('[data-act=ready-open]'); const add = document.querySelectorAll('[data-act=ready-add]'); ok('ready-made cards list', add.length >= 9); const want = Number(add[0].closest('.ready-row').textContent.match(/(\d+) cards/)[1]); const name = add[0].dataset.name; add[0].click();
+    ok('a part of the ready-made cards', state.decks.find(d => d.name === name)?.cards.length === want); click('[data-act=ready-open]');
+    // Leaving the page while the AI rewrites an explanation used to stop with an error.
+    window.api.chat = async () => { await wait(80); return { ok: true, data: 'text' }; }; go('explain'); changeActions.reword({ value: 'shorter' }); go('home'); await wait(200);
+  }
+  // A damaged save (a deck, note or list with nothing in it) still opens.
+  {
+    const s = fromSaved({ decks: [{ id: 'a', name: 'A' }, null], notes: [{ id: 'n', name: 'N' }], results: null, focusLog: null, tasks: 'x', settings: null });
+    ok('a damaged save is not repaired', s.decks.length === 1 && Array.isArray(s.decks[0].cards) && Array.isArray(s.notes[0].pages) && Array.isArray(s.results) && s.tasks.length === 0 && typeof s.focusLog === 'object' && s.settings.size > 0);
   }
 
   // Imported decks can be deleted from the list: one, or a whole folder. Undo brings a folder back whole.

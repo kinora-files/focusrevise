@@ -485,8 +485,12 @@
     if (!want.length) return String(typed).trim().toLowerCase() === String(answer).trim().toLowerCase() ? 100 : 0;
     const hit = want.filter(w => got.some(g => near(g, w))), pct = Math.round((hit.length / want.length) * 100);
     // "X is not Y" has all the words of "X is Y" but says the opposite: never "Knew it".
-    return isNot(typed) !== isNot(answer) ? Math.min(pct, 60) : pct;
+    return isNot(typed) !== isNot(answer) || isOpposite(typed, answer) ? Math.min(pct, 60) : pct;
   }
+  // "Price falls" for "price rises": every other word fits, but it is the opposite. Only when each side has just one of the two.
+  const PAIRS = [[/\b(ris(e|es|ing)|rose|increas\w*|grows?|goes up)\b/i, /\b(falls?|falling|fell|decreas\w*|drops?|goes down)\b/i], [/\b(high|higher)\b/i, /\b(low|lower)\b/i], [/\b(more|greater)\b/i, /\b(less|fewer)\b/i],
+    [/\bleft\b/i, /\bright\b/i], [/\bpositive\b/i, /\bnegative\b/i], [/\belastic\b/i, /\binelastic\b/i], [/\binternal\b/i, /\bexternal\b/i], [/\bbelow\b/i, /\babove\b/i], [/\bexports?\b/i, /\bimports?\b/i], [/\bappreciat\w*/i, /\bdepreciat\w*/i]];
+  const isOpposite = (a, b) => PAIRS.some(([x, y]) => (x.test(a) && !y.test(a) && y.test(b) && !x.test(b)) || (y.test(a) && !x.test(a) && x.test(b) && !y.test(b)));
   const isNot = s => /\b(not|never|cannot)\b|n['’]t\b/i.test(String(s));
   // Offline brain dump check: the key sentences of the notes, and which ones the dump covers.
   function dumpCheck(notes, dump, max = 15) {

@@ -207,6 +207,12 @@
       '🎯 Every Economics, Business and Psychology topic now has a tip on where marks are lost.',
       '🧮 Better tips for 19 Maths chapters, based on what examiners say students get wrong.',
     ],
+    '1.32.0': [
+      '🃏 753 ready-made flashcards for A-level Economics, Business, Psychology and Maths. Open Flashcards, press "Ready-made A-level flashcards" and add the parts you want. They work offline.',
+      '📚 The free AI is used up? "Explain a topic" now shows a short lesson from the app itself for these four subjects, with the key facts and where marks are lost.',
+      '✅ Typed flashcard answers: "price falls" no longer counts as right when the answer is "price rises", even without the AI.',
+      '🛠️ Fixes: a damaged save no longer stops the app from opening, long diagram titles are not cut off, and very big text fits the screen better.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

@@ -128,16 +128,16 @@
     if (e.target.id !== 'mol-form') return;
     e.preventDefault(); e.stopImmediatePropagation();
     const name = new FormData(e.target).get('m').trim(); sci.mol = name;
-    const out = $('#mol-out'), btn = e.target.querySelector('button'); btn.disabled = true; out.innerHTML = '<span class="spinner"></span>Looking it up…';
+    const out = $('#mol-out'), box = $('#mol-3d'), btn = e.target.querySelector('button'); btn.disabled = true; out.innerHTML = '<span class="spinner"></span>Looking it up…';
     const base = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(name)}`;
     const [p, sdf3, png] = await Promise.all([net(`${base}/property/MolecularFormula,MolecularWeight,IUPACName/JSON`), net(`${base}/SDF?record_type=3d`), net(`${base}/PNG`, 'image')]);
     btn.disabled = false;
-    if (!p.ok) { sci.info = null; out.innerHTML = `<p>${p.error === 'Not found' ? `PubChem doesn't know "${esc(name)}". Check the spelling, or try the chemical name.` : esc(p.error)}</p>`; $('#mol-3d').hidden = true; return; }
-    const pr = JSON.parse(p.data).PropertyTable.Properties[0];
+    let pr; try { pr = JSON.parse(p.data).PropertyTable.Properties[0]; } catch { /* an error page, or nothing found */ }
+    if (!pr) { sci.info = null; out.innerHTML = `<p>${p.error === 'Not found' ? `PubChem doesn't know "${esc(name)}". Check the spelling, or try the chemical name.` : esc(p.error || 'PubChem sent something the app could not read. Try again later.')}</p>`; box.hidden = true; return; }
     sci.info = { name, formula: pr.MolecularFormula, mass: Number(pr.MolecularWeight).toFixed(1), iupac: pr.IUPACName, png: png.ok ? png.data : '' };
     out.innerHTML = molInfo();
     const sdf = sdf3.ok ? sdf3.data : (await net(`${base}/SDF`)).data;
-    const box = $('#mol-3d'); box.hidden = !sdf; box.innerHTML = '';
+    box.hidden = !sdf; box.innerHTML = '';
     if (!sdf) return;
     try {
       await loadScript('vendor/3dmol/3Dmol-min.js');
@@ -231,7 +231,7 @@
     const r = await net(`https://api.datamuse.com/words?ml=${encodeURIComponent(w)}&max=12`);
     let words = [];
     try { words = JSON.parse(r.data).map(x => x.word); } catch { /* offline */ }
-    $('#syn-out').innerHTML = words.length ? `<p>${words.map(esc).join(' · ')}</p>` : `<p class="muted">${r.ok ? 'Nothing found.' : 'Needs the internet.'}</p>`;
+    const out = $('#syn-out'); if (out) out.innerHTML = words.length ? `<p>${words.map(esc).join(' · ')}</p>` : `<p class="muted">${r.ok ? 'Nothing found.' : 'Needs the internet.'}</p>`;
   }, true);
 
   // ---------- Command-word drill ----------

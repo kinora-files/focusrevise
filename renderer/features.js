@@ -444,7 +444,7 @@ actions.mindmap = async el => {
   const svg = Graph.mindmap(spec);
   out.innerHTML = svg ? `<div class="graph-box">${svg}</div>` : '<p class="muted">Could not make a mind map for this topic.</p>';
   el.remove();
-  explainUI.html = $('#explain-out').innerHTML;
+  keepExplain();
 };
 
 // ---------- Flashcards: listen hands-free, read aloud automatically, keyboard moves ----------
