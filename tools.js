@@ -23,7 +23,8 @@
     if (lab.d) lines.push(line('D2', 10 + lab.d, 1));
     if (lab.s || lab.tax) lines.push(sup(lab.tax ? 'S + tax' : 'S2', 2 - lab.s + lab.tax));
     const points = [{ x: base.q, y: base.p, label: 'E1' }];
-    if (lab.d || lab.s || lab.tax) points.push({ x: now.q, y: now.p, label: 'E2' });
+    const none = now.q <= 0; // supply starts above the most anyone would pay
+    if ((lab.d || lab.s || lab.tax) && !none) points.push({ x: now.q, y: now.p, label: 'E2' });
     let note = '';
     if (lab.ctl !== 'none') {
       const p = Number(lab.ctlP);
@@ -38,8 +39,9 @@
     if (lab.d) words.push(`Demand ${lab.d > 0 ? 'increases (shifts right)' : 'decreases (shifts left)'}: e.g. ${lab.d > 0 ? 'higher incomes for a normal good, a successful advert, a substitute got dearer' : 'lower incomes, a complement got dearer, tastes changed'}.`);
     if (lab.s) words.push(`Supply ${lab.s > 0 ? 'increases (shifts right)' : 'decreases (shifts left)'}: e.g. ${lab.s > 0 ? 'lower costs, better technology, a subsidy' : 'higher costs (wages, raw materials), bad weather'}.`);
     // Who pays: against the price without the tax (demand or supply may have moved as well).
-    if (lab.tax) { const up = now.p - Logic2.equilibrium(10 + lab.d, 1, 2 - lab.s, 0.8).p; words.push(`An indirect tax of ${lab.tax} per unit shifts supply up by the tax. The tax makes the price ${up.toFixed(2)} higher, so consumers pay that part of it and producers the rest (${(lab.tax - up).toFixed(2)}).`); }
-    if (words.length) words.push(`Equilibrium price ${dir(base.p, now.p)} (${base.p} → ${now.p}) and quantity ${dir(base.q, now.q)} (${base.q} → ${now.q}).`);
+    if (lab.tax && !none) { const up = now.p - Logic2.equilibrium(10 + lab.d, 1, 2 - lab.s, 0.8).p; words.push(`An indirect tax of ${lab.tax} per unit shifts supply up by the tax. The tax makes the price ${up.toFixed(2)} higher, so consumers pay that part of it and producers the rest (${(lab.tax - up).toFixed(2)}).`); }
+    if (none) words.push('The curves no longer cross: even the lowest supply price is more than anyone will pay, so nothing is sold.');
+    else if (words.length) words.push(`Equilibrium price ${dir(base.p, now.p)} (${base.p} → ${now.p}) and quantity ${dir(base.q, now.q)} (${base.q} → ${now.q}).`);
     return { g: { title: 'Supply and demand', x_label: 'Quantity', y_label: 'Price', x: [0, 10], y: [0, 12], numbers: false, lines, points }, text: [...words, note].filter(Boolean) };
   }
   function adasDiagram() {

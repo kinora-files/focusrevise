@@ -17,7 +17,7 @@
         const out = {};
         while (i < m[2].length) {
           const ch = m[2][i];
-          if (ch === '(' || ch === '[') { i++; const inner = read(); i++; const n = num(); for (const k in inner) out[k] = (out[k] || 0) + inner[k] * n; }
+          if (ch === '(' || ch === '[') { i++; const inner = read(); if (i >= m[2].length) throw new Error(`A bracket is not closed in "${formula}".`); i++; const n = num(); for (const k in inner) out[k] = (out[k] || 0) + inner[k] * n; }
           else if (ch === ')' || ch === ']') return out;
           else if (/[A-Z]/.test(ch)) { let el = ch; i++; while (/[a-z]/.test(m[2][i] || '')) el += m[2][i++]; const n = num(); out[el] = (out[el] || 0) + n; }
           else throw new Error(`Can't read "${formula}".`);
@@ -25,7 +25,7 @@
         return out;
       };
       const num = () => { let d = ''; while (/\d/.test(m[2][i] || '')) d += m[2][i++]; return d ? Number(d) : 1; };
-      const got = read();
+      const got = read(); if (i < m[2].length) throw new Error(`Check the brackets in "${formula}".`);
       for (const k in got) total[k] = (total[k] || 0) + got[k] * mult;
     }
     if (!Object.keys(total).length) throw new Error(`Can't read "${formula}".`);
@@ -33,9 +33,9 @@
   }
   const gcd = (a, b) => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; };
   function balance(eq) {
-    const [l, r] = String(eq).replace(/→|=>|⟶|=/g, '->').split('->');
-    if (!r) throw new Error('Write it like: H2 + O2 -> H2O');
-    const side = s => s.split('+').map(x => x.trim().replace(/^\d+\s*/, '')).filter(Boolean);
+    const [l, r, extra] = String(eq).replace(/<=>|<->|⇌|→|=>|⟶|=/g, '->').split('->');
+    if (!r || extra !== undefined) throw new Error('Write it like: H2 + O2 -> H2O');
+    const side = s => s.split('+').map(x => x.trim().replace(/^\d+\s*/, '').replace(/\s*\((s|l|g|aq)\)$/, '')).filter(Boolean); // state symbols don't change the balancing
     const L = side(l), R = side(r), all = [...L, ...R];
     const counts = all.map(atoms);
     const els = [...new Set(counts.flatMap(Object.keys))];
@@ -77,32 +77,34 @@
     const t = s.replace(/^0+/, '');
     return t.replace(/0+$/, '').length || 1; // trailing zeros in a whole number are not counted (ambiguous)
   }
+  // The most figures it could be: the zeros in "1200" may or may not count.
+  const mostFigs = s => (/\./.test(s) ? sigFigs(s) : String(s).replace(/e.*$/i, '').replace(/\D/g, '').replace(/^0+/, '').length || 1);
   const PREFIX = { G: 1e9, M: 1e6, k: 1e3, c: 1e-2, m: 1e-3, 'µ': 1e-6, u: 1e-6, n: 1e-9, p: 1e-12 };
   // Base unit -> [what it measures, factor to SI]
   const UNITS = {
     m: ['length', 1], g: ['mass', 1e-3], s: ['time', 1], min: ['time', 60], h: ['time', 3600], J: ['energy', 1], eV: ['energy', 1.602e-19], W: ['power', 1],
     N: ['force', 1], Pa: ['pressure', 1], V: ['voltage', 1], A: ['current', 1], 'Ω': ['resistance', 1], ohm: ['resistance', 1], C: ['charge', 1], Hz: ['frequency', 1],
-    mol: ['amount', 1], L: ['volume', 1e-3], l: ['volume', 1e-3], 'm3': ['volume', 1], 'm^3': ['volume', 1], 'dm3': ['volume', 1e-3], 'dm^3': ['volume', 1e-3], 'cm3': ['volume', 1e-6], 'cm^3': ['volume', 1e-6],
-    'm/s': ['speed', 1], 'km/h': ['speed', 1 / 3.6], 'm/s2': ['acceleration', 1], 'm/s^2': ['acceleration', 1], 'kg/m3': ['density', 1], 'kg/m^3': ['density', 1], 'g/cm3': ['density', 1000], 'g/cm^3': ['density', 1000],
-    'mol/dm3': ['concentration', 1], 'mol/dm^3': ['concentration', 1], 'g/dm3': ['mass conc.', 1], 'Wh': ['energy', 3600], 'kWh': ['energy', 3.6e6], T: ['magnetic flux density', 1], '°C': ['temperature', 1], K: ['temperature', 1],
+    mol: ['amount', 1], L: ['volume', 1e-3], l: ['volume', 1e-3], m3: ['volume', 1], dm3: ['volume', 1e-3], cm3: ['volume', 1e-6], mm3: ['volume', 1e-9], km3: ['volume', 1e9],
+    m2: ['area', 1], cm2: ['area', 1e-4], mm2: ['area', 1e-6], km2: ['area', 1e6],
+    'm/s': ['speed', 1], 'km/h': ['speed', 1 / 3.6], 'm/s2': ['acceleration', 1], 'kg/m3': ['density', 1], 'g/cm3': ['density', 1000],
+    'mol/dm3': ['concentration', 1], 'g/dm3': ['mass conc.', 1], 'Wh': ['energy', 3600], 'kWh': ['energy', 3.6e6], T: ['magnetic flux density', 1], '°C': ['temperature', 1, 273.15], K: ['temperature', 1],
   };
   function readQuantity(str) {
-    const m = String(str).trim().replace(/×\s*10\^?\s*(-?\d+)/, 'e$1').replace(/\s*x\s*10\^?\s*(-?\d+)/i, 'e$1').match(/^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*(.*)$/i);
+    const m = String(str).trim().replace(/[−–]/g, '-').replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/×\s*10\^?\s*(-?\d+)/, 'e$1').replace(/\s*x\s*10\^?\s*(-?\d+)/i, 'e$1').match(/^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*(.*)$/i);
     if (!m) return null;
-    const value = Number(m[1]), raw = m[2].replace(/\s+/g, '').replace(/³/g, '3').replace(/²/g, '2').replace(/^ohms?$/i, 'Ω');
-    if (!raw) return { value, si: value, unit: '', kind: '', sf: sigFigs(m[1]) };
-    if (UNITS[raw]) return { value, si: value * UNITS[raw][1], unit: raw, kind: UNITS[raw][0], sf: sigFigs(m[1]) };
+    const value = Number(m[1]), num = { value, sf: sigFigs(m[1]), sfMax: mostFigs(m[1]) };
+    // "m s⁻²", "ms^-2" and "m/s^2" are the same unit; so are the two "micro" letters.
+    const raw = m[2].replace(/[\s^]+/g, '').replace(/⁻/g, '-').replace(/³/g, '3').replace(/²/g, '2').replace(/¹/g, '1').replace(/μ/g, 'µ').replace(/^ohms?$/i, 'Ω').replace(/^(.+?)(s|h|m|dm|cm)-([123])$/, (x, a, b, n) => `${a}/${b}${n === '1' ? '' : n}`);
+    if (!raw) return { ...num, si: value, unit: '', kind: '' };
+    if (UNITS[raw]) return { ...num, si: value * UNITS[raw][1] + (UNITS[raw][2] || 0), unit: raw, kind: UNITS[raw][0] };
     const p = raw[0], rest = raw.slice(1);
-    if (PREFIX[p] && UNITS[rest] && !['°C', 'K', 'min', 'h'].includes(rest)) {
-      // volume units with a prefix (cm3) are listed whole above; prefixes scale only the plain unit
-      return { value, si: value * PREFIX[p] * UNITS[rest][1], unit: raw, kind: UNITS[rest][0], sf: sigFigs(m[1]) };
-    }
-    if (raw === 'kg') return { value, si: value, unit: raw, kind: 'mass', sf: sigFigs(m[1]) };
-    return { value, si: null, unit: raw, kind: '?', sf: sigFigs(m[1]) };
+    // Areas and volumes are listed whole above: "k" on m2 would be 1000, not a million.
+    if (PREFIX[p] && UNITS[rest] && !['°C', 'K', 'min', 'h'].includes(rest) && !/^[a-z]+[23]$/.test(rest)) return { ...num, si: value * PREFIX[p] * UNITS[rest][1], unit: raw, kind: UNITS[rest][0] };
+    return { ...num, si: null, unit: raw, kind: '?' };
   }
   // Compare a student's answer ("2.50 kJ") with the expected one ("2500 J"), optionally to n significant figures.
   function checkQuantity(student, expected, sf) {
-    const a = readQuantity(student), b = readQuantity(expected);
+    const b = readQuantity(expected), a = readQuantity(b?.unit === '°C' ? String(student).replace(/(\d\s*)(deg\s*)?C\s*$/i, '$1°C') : student);
     if (!a) return { ok: false, notes: ["Couldn't read your answer. Write a number then a unit, like 2.5 kJ."] };
     if (!b) return { ok: false, notes: ["Couldn't read the expected answer."] };
     const notes = [];
@@ -110,14 +112,15 @@
     if (b.unit && !a.unit) { ok = false; notes.push('Add the unit: answers without units usually lose a mark.'); }
     else if (b.kind === '?' && b.unit && a.unit !== b.unit) { ok = false; notes.push(`The unit should be ${b.unit}, not ${a.unit}.`); }
     else if (a.kind !== b.kind && b.unit) { ok = false; notes.push(`Wrong kind of unit: ${a.unit || 'none'} is not a unit of ${b.kind}.`); }
-    const av = a.si ?? a.value, bv = b.si ?? b.value;
-    const close = Math.abs(av - bv) <= Math.abs(bv) * (sf ? 0.5 * 10 ** (1 - sf) * 1.0001 : 0.01) + 1e-12;
+    const alike = a.unit === b.unit, av = alike ? a.value : a.si ?? a.value, bv = alike ? b.value : b.si ?? b.value;
+    // °C against K: 1% of 298 K would let 3 degrees pass. 273 and 273.15 are both fine.
+    const close = !alike && b.kind === 'temperature' ? Math.abs(av - bv) <= 0.5 : Math.abs(av - bv) <= Math.abs(bv) * (sf ? 0.5 * 10 ** (1 - sf) * 1.0001 : 0.01) + 1e-12;
     if (!close) {
       ok = false;
       const ratio = bv && av / bv, pow = ratio && Math.log10(Math.abs(ratio));
       notes.push(pow && Math.abs(pow - Math.round(pow)) < 0.01 && Math.round(pow) !== 0 ? `The number is out by a factor of 10^${Math.round(pow)}: check unit conversions (k = 1000, m = 0.001, cm³ to dm³ ÷ 1000).` : 'The value is not right.');
     }
-    if (sf && a.sf != null && a.sf !== Number(sf)) { ok = false; notes.push(`Give it to ${sf} significant figures (you gave ${a.sf}).`); }
+    if (sf && a.sf != null && (Number(sf) < a.sf || Number(sf) > a.sfMax)) { ok = false; notes.push(`Give it to ${sf} significant figures (you gave ${a.sf}).`); }
     if (ok) notes.push('Correct value, unit' + (sf ? ' and significant figures.' : '.'));
     return { ok, notes, student: a, expected: b };
   }
@@ -215,6 +218,7 @@
     } },
   };
   // v1.8: more topics. A-level ones carry their Edexcel Pure chapter: ch [year, chapter] (see Logic2.PURE).
+  const factor = m => (m ? `(x ${m < 0 ? '+' : '-'} ${Math.abs(m)})` : 'x');
   const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
   const sf3 = v => { const p = 10 ** (Math.floor(Math.log10(Math.abs(v))) - 2); return { value: Math.round(v / p) * p, tol: p * 0.51, s: (Math.round(v / p) * p).toPrecision(3) }; };
   const ngcd = (a, b) => (b ? ngcd(b, a % b) : Math.abs(a));
@@ -250,7 +254,7 @@
     } },
     perp: { name: 'Perpendicular gradients', level: 'alevel', ch: [1, 5], make(r) {
       const p = ri(r, -5, 5, [0]), q = ri(r, 1, 4), c = ri(r, -9, 9);
-      return { q: `Line \\(L\\) has equation \\(y = ${texFrac(p, q).replace(/^(-?)1$/, '$1')}x ${c < 0 ? '-' : '+'} ${Math.abs(c)}\\). Find the gradient of a line perpendicular to \\(L\\).`, kind: 'number', value: -q / p, answer: frac(-q, p), show: `\\(${texFrac(-q, p)}\\)` };
+      return { q: `Line \\(L\\) has equation \\(y = ${texFrac(p, q).replace(/^(-?)1$/, '$1')}x${term(c, 0)}\\). Find the gradient of a line perpendicular to \\(L\\).`, kind: 'number', value: -q / p, answer: frac(-q, p), show: `\\(${texFrac(-q, p)}\\)` };
     } },
     distance: { name: 'Distance between two points', level: 'alevel', ch: [1, 5], make(r) {
       const [a, b, c] = pick(r, TRIPLES), x1 = ri(r, -6, 6), y1 = ri(r, -6, 6), sx = pick(r, [1, -1]), sy = pick(r, [1, -1]);
@@ -283,7 +287,7 @@
     } },
     stationary: { name: 'Stationary points', level: 'alevel', ch: [1, 12], make(r) {
       const p = ri(r, -4, 3), q = ri(r, p + 1, 5), c = ri(r, -9, 9);
-      return { q: `Find the x-coordinates of the stationary points of \\(y = ${poly([[2, 3], [-3 * (p + q), 2], [6 * p * q, 1], [c, 0]])}\\).`, kind: 'set', values: [p, q], answer: `x = ${p} or x = ${q}`, show: `\\(\\frac{dy}{dx} = 6(x ${p < 0 ? '+' : '-'} ${Math.abs(p)})(x ${q < 0 ? '+' : '-'} ${Math.abs(q)}) = 0\\): \\(x = ${p}\\) or \\(x = ${q}\\)` };
+      return { q: `Find the x-coordinates of the stationary points of \\(y = ${poly([[2, 3], [-3 * (p + q), 2], [6 * p * q, 1], [c, 0]])}\\).`, kind: 'set', values: [p, q], answer: `x = ${p} or x = ${q}`, show: `\\(\\frac{dy}{dx} = 6${factor(p)}${factor(q)} = 0\\): \\(x = ${p}\\) or \\(x = ${q}\\)` };
     } },
     definite: { name: 'Definite integrals', level: 'alevel', ch: [1, 13], make(r) {
       const k = ri(r, 1, 3) * 3, m = ri(r, -6, 6, [0]), a = ri(r, -2, 1), b = ri(r, a + 1, 4), v = (k * (b ** 3 - a ** 3)) / 3 + m * (b - a);
@@ -327,7 +331,7 @@
     } },
     param: { name: 'Parametric differentiation', level: 'alevel', ch: [2, 8], make(r) {
       const p = ri(r, -5, 5), q = ri(r, -6, 6), t0 = ri(r, -3, 3, [0]);
-      return { q: `A curve has \\(x = t^2 ${p < 0 ? '-' : '+'} ${Math.abs(p)}\\), \\(y = ${poly([[1, 3], [q, 1]], 't')}\\). Find \\(\\frac{dy}{dx}\\) when \\(t = ${t0}\\).`, kind: 'number', value: (3 * t0 * t0 + q) / (2 * t0), tol: 1e-6, answer: frac(3 * t0 * t0 + q, 2 * t0), show: `\\(\\frac{3t^2${term(q, 0)}}{2t} = ${texFrac(3 * t0 * t0 + q, 2 * t0)}\\)` };
+      return { q: `A curve has \\(x = ${poly([[1, 2], [p, 0]], 't')}\\), \\(y = ${poly([[1, 3], [q, 1]], 't')}\\). Find \\(\\frac{dy}{dx}\\) when \\(t = ${t0}\\).`, kind: 'number', value: (3 * t0 * t0 + q) / (2 * t0), tol: 1e-6, answer: frac(3 * t0 * t0 + q, 2 * t0), show: `\\(\\frac{3t^2${term(q, 0)}}{2t} = ${texFrac(3 * t0 * t0 + q, 2 * t0)}\\)` };
     } },
     chain: { name: 'Chain rule', level: 'alevel', ch: [2, 9], make(r) {
       const a = ri(r, 2, 5), b = ri(r, -7, 7, [0]), n = ri(r, 3, 6), lin = poly([[a, 1], [b, 0]]);
@@ -342,7 +346,7 @@
     } },
     newton: { name: 'Newton-Raphson', level: 'alevel', ch: [2, 10], make(r) {
       const p = ri(r, 1, 6), q = ri(r, 2, 15), x0 = ri(r, 1, 3), f = x0 ** 3 + p * x0 - q, d = 3 * x0 * x0 + p, x1 = x0 - f / d, v = Math.round(x1 * 1e4) / 1e4;
-      return { q: `\\(f(x) = x^3 + ${p}x - ${q}\\). Taking \\(x_0 = ${x0}\\), use one step of the Newton-Raphson method to find \\(x_1\\) to 4 decimal places.`, kind: 'number', value: v, tol: 0.00006, answer: v.toFixed(4), show: `\\(x_1 = ${x0} - \\frac{${f}}{${d}} = ${v.toFixed(4)}\\)` };
+      return { q: `\\(f(x) = ${poly([[1, 3], [p, 1], [-q, 0]])}\\). Taking \\(x_0 = ${x0}\\), use one step of the Newton-Raphson method to find \\(x_1\\) to 4 decimal places.`, kind: 'number', value: v, tol: 0.00006, answer: v.toFixed(4), show: `\\(x_1 = ${x0} - \\frac{${f}}{${d}} = ${v.toFixed(4)}\\)` };
     } },
     intexp: { name: 'Integrate eˣ, sin, cos', level: 'alevel', ch: [2, 11], make(r) {
       const k = ri(r, 2, 5), a = ri(r, 1, 4) * k, which = ri(r, 0, 2);
@@ -358,7 +362,8 @@
   Object.assign(GEN.diff, { ch: [1, 12] }); Object.assign(GEN.gradient, { ch: [1, 12] }); Object.assign(GEN.integrate, { ch: [1, 13] });
   function makeQuestion(kind, seed) { const g = GEN[kind]; const q = g.make(rng(seed)); return { ...q, type: kind, name: g.name, level: g.level, ch: g.ch, seed }; }
   // Numbers from answers like "x = 2 or x = -3", "2, -3", "-3 and 2".
-  const numbersIn = s => (String(s).replace(/[−–]/g, '-').match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || []).map(t => (t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t)));
+  // "x_1 = 2": the 1 is part of the name.
+  const numbersIn = s => (longTex(s).replace(/[−–]/g, '-').replace(/\\[dt]?frac\{(-?\d+)\}\{(\d+)\}/g, '$1/$2').replace(/([a-z])_?\{?\d\}?(?=\s*=)/gi, '$1').match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || []).map(t => (t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t)));
   // Checks that don't need the algebra engine. Returns true/false, or null when the algebra engine must decide.
   function quickCheck(q, answer) {
     if (q.kind === 'number') {
@@ -369,25 +374,35 @@
     }
     if (q.kind === 'set') { const ns = numbersIn(answer); return ns.length === q.values.length && [...ns].sort((a, b) => a - b).every((v, i) => Math.abs(v - [...q.values].sort((a, b) => a - b)[i]) < 1e-9); }
     if (q.kind === 'pair') {
-      const s = String(answer).replace(/\s+/g, '').replace(/[−–]/g, '-');
+      const s = String(answer).replace(/\\[()]|\s+/g, '').replace(/[−–]/g, '-'), at = s.match(/^\((-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\)$/);
+      if (at) return Number(at[1]) === q.values.x && Number(at[2]) === q.values.y; // "(2, -3)"
       const x = s.match(/x=(-?\d+(?:\.\d+)?)/), y = s.match(/y=(-?\d+(?:\.\d+)?)/);
       return !!(x && y && Number(x[1]) === q.values.x && Number(y[1]) === q.values.y);
     }
     if (q.kind === 'ineq') {
-      // Right numbers, and the right shape: one region between them, or two outside ("or", a comma or ∪).
-      const ns = numbersIn(answer).sort((a, b) => a - b), two = /\bor\b|,|∪/i.test(answer);
-      return ns.length === 2 && ns[0] === q.values[0] && ns[1] === q.values[1] && two !== q.inside;
+      // The answer is tried on numbers below, between and above the two roots, so "2 > x > 5" and "x > 2 or x < 5" are wrong.
+      const s = String(answer).replace(/\\[()]/g, '').replace(/[−–]/g, '-').replace(/\\lt\b/g, '<').replace(/\\gt\b/g, '>'), [p, r] = q.values;
+      const all = /\band\b|&/i.test(s) || (q.inside && !/\bor\b|∪/i.test(s)), parts = s.split(/\bor\b|\band\b|[∪,&]/i).map(t => t.trim().match(/^(-?[\d.]+|x)\s*([<>])\s*(-?[\d.]+|x)(?:\s*([<>])\s*(-?[\d.]+|x))?$/i));
+      if (parts.some(m => !m)) return false;
+      const holds = x => { const v = t => (/x/i.test(t) ? x : Number(t)), ok = (a, op, b) => (op === '<' ? v(a) < v(b) : v(a) > v(b)), one = m => ok(m[1], m[2], m[3]) && (!m[4] || ok(m[3], m[4], m[5])); return all ? parts.every(one) : parts.some(one); };
+      return [p - 50, p - 0.1, p + 0.1, r - 0.1, r + 0.1, r + 50].every((x, i) => holds(x) === ((i === 2 || i === 3) === q.inside));
     }
     // Right value but not the form asked for (e.g. the question copied back). \( \) are maths marks, not brackets.
     const s = String(answer).replace(/\\[()]|\\left|\\right/g, '');
-    if (q.reject && new RegExp(q.reject, 'i').test(s)) return false;
+    if (q.reject && [s, toSympy(answer)].some(t => new RegExp(q.reject, 'i').test(t))) return false; // also as fractions and roots from the maths keyboard
     if (q.needs && !new RegExp(q.needs, 'i').test(s)) return false;
     return null;
   }
+  // The maths keyboard writes \frac12 and \sqrt2: put the brackets in.
+  function longTex(s) {
+    return String(s ?? '').replace(/\\exponentialE(?![a-z])/gi, 'e').replace(/(\\[dt]?frac)\s*(\d|[a-z])(?![a-z])/gi, '$1{$2}').replace(/(\\[dt]?frac\{[^{}]*\})\s*(\d|[a-z])/gi, '$1{$2}').replace(/\\sqrt\s*(\d|[a-z])/gi, '\\sqrt{$1}');
+  }
   // Student-typed maths (or LaTeX from the maths keyboard) -> text the algebra engine reads.
   function toSympy(s) {
-    let t = String(s || '').replace(/\\\(|\\\)|\$/g, '').replace(/\\left|\\right/g, '').replace(/[−–]/g, '-').replace(/×|\\times|\\cdot/g, '*').replace(/÷/g, '/');
-    for (let i = 0; i < 5; i++) t = t.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '(($1)/($2))').replace(/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)');
+    let t = longTex(s || '').replace(/\\\(|\\\)|\$/g, '').replace(/\\left|\\right/g, '').replace(/[−–]/g, '-').replace(/×|\\times|\\cdot/g, '*').replace(/÷/g, '/')
+      .replace(/≤|\\leq?(?![a-z])/g, '<=').replace(/≥|\\geq?(?![a-z])/g, '>=').replace(/\\lt(?![a-z])/g, '<').replace(/\\gt(?![a-z])/g, '>').replace(/\\pm(?![a-z])/g, '±').replace(/\|([^|]+)\|/g, 'abs($1)');
+    // From the inside out: a power inside a fraction first, then the fraction.
+    for (let i = 0; i < 8; i++) t = t.replace(/\^\{([^{}]*)\}/g, '^($1)').replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '(($1)/($2))').replace(/\\sqrt\[(\d+)\]\{([^{}]*)\}/g, '(($2)^(1/$1))').replace(/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)');
     t = t.replace(/√\s*(\d+|[a-z]|\([^()]*\))/gi, 'sqrt($1)').replace(/²/g, '^2').replace(/³/g, '^3').replace(/\\pi|π/g, 'pi').replace(/\\ln/g, 'ln').replace(/\\(sin|cos|tan|sec|cosec|cot|arcsin|arccos|arctan|log|alpha|beta|gamma|delta|theta|phi|mu|sigma|omega)(?![a-z])/g, '$1').replace(/\\lambda|λ/g, 'lamda').replace(/θ/g, 'theta').replace(/α/g, 'alpha').replace(/β/g, 'beta')
       .replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\,|\\ |\\;/g, ' ').replace(/^\s*(dy\/dx|f'\(x\)|y'|y)\s*=\s*/i, '').replace(/\+\s*c\s*$/i, '+ c');
     // Degrees count inside sin, cos and tan ("sin 30°"); in "x = 30°" the sign is only a unit.
@@ -435,7 +450,7 @@
     const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     const next = d => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
     const body = events.filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date)).map((e, i) => [
-      'BEGIN:VEVENT', `UID:focusrevise-${icsDate(e.date)}-${i}-${String(e.id || '').replace(/[^\w-]/g, '')}@focusrevise`, `DTSTAMP:${stamp}`,
+      'BEGIN:VEVENT', `UID:focusrevise-${String(e.id || `${icsDate(e.date)}-${i}`).replace(/[^\w-]/g, '')}@focusrevise`, `DTSTAMP:${stamp}`, // the same item keeps its name, so a second export updates it
       `DTSTART;VALUE=DATE:${icsDate(e.date)}`, `DTEND;VALUE=DATE:${icsDate(next(e.date))}`, `SUMMARY:${icsText(e.title)}`,
       ...(e.note ? [`DESCRIPTION:${icsText(e.note)}`] : []), 'END:VEVENT'].join('\r\n'));
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//FocusRevise//EN', 'CALSCALE:GREGORIAN', ...body, 'END:VCALENDAR', ''].join('\r\n');
@@ -444,12 +459,13 @@
   // ---------- Spec points from an exam board specification ----------
   // Pulls numbered points like "4.1.2.3 Osmosis" or "2.5 Enzymes" out of the spec's text.
   function specPoints(text) {
-    const seen = new Set(), out = [];
-    for (const line of String(text).split(/\r?\n/)) {
-      const m = line.trim().match(/^((?:\d{1,2}\.){1,4}\d{1,2})\.?\s+([A-Z][A-Za-z0-9 ,'’()\-–:/&]{3,80})$/);
+    const seen = new Set(), out = [], lines = String(text).split(/\r?\n/).map(l => l.trim()), whole = new Set(lines);
+    for (const line of lines) {
+      if (/\s\d{1,3}$/.test(line) && whole.has(line.replace(/\s+\d{1,3}$/, ''))) continue; // the contents page: "3.1 Costs 14"
+      const m = line.match(/^((?:\d{1,2}\.){1,4}\d{1,2})\.?\s+([A-Z][A-Za-z0-9 ,'’()\-–:/&]{3,80})$/);
       if (!m) continue;
       const t = m[2].replace(/\s+/g, ' ').replace(/[\s.:–-]+$/, '').trim();
-      if (/^(page|figure|table|version|specification)\b/i.test(t) || /\.{3,}/.test(t)) continue;
+      if (/^(page|figure|table|version|specification)\b/i.test(t)) continue;
       const k = `${m[1]} ${t}`.toLowerCase();
       if (seen.has(k)) continue; seen.add(k);
       out.push({ code: m[1], title: t });
@@ -469,7 +485,9 @@
   // ---------- How well a typed answer matches (offline, no AI) ----------
   const STOP = new Set('a an the of to in on at for and or but is are was were be been it its this that these those with by as from into than then so which who what when where why how do does did can could will would should may might there their they them he she his her we our you your i not no'.split(' '));
   const stem = w => w.replace(/(ies)$/, 'y').replace(/(ing|ed|es|ly|s)$/, '');
-  const keyWords = s => String(s || '').toLowerCase().replace(/[^a-z0-9.%\s-]+/g, ' ').split(/[\s-]+/).map(w => w.replace(/\.$/, '')).filter(w => w && !STOP.has(w)).map(w => (/^\d/.test(w) ? w : stem(w))).filter(w => w.length > 1 || /\d/.test(w));
+  // Numbers are one value however they are written: "1,000", "50%" and "0.50" match "1000", "50" and ".5". "-5" is not 5.
+  const figure = w => { const m = w.match(/^(neg)?(\d*\.?\d+)%?$/); return m ? (m[1] || '') + Number(m[2]) : w; };
+  const keyWords = s => String(s || '').toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(^|[\s(=£$])[-−–](?=[£$]?\.?\d)/g, '$1neg').replace(/neg[£$]/g, 'neg').replace(/[^a-z0-9.%\s-]+/g, ' ').split(/[\s-]+/).map(w => figure(w.replace(/\.$/, ''))).filter(w => w && !STOP.has(w)).map(w => (/^\d/.test(w) ? w : stem(w))).filter(w => w.length > 1 || /\d/.test(w));
   function near(a, b) {
     if (a === b) return true;
     if (/\d/.test(a) || /\d/.test(b) || Math.min(a.length, b.length) < 4) return false;

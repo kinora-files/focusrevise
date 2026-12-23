@@ -7,9 +7,10 @@
   // ---------- Safe maths expressions: numbers, x, + - * / ^, brackets, a few functions ----------
   const FUNCS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, sqrt: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10 };
   function compileFn(src) {
-    const s = String(src || '').toLowerCase().replace(/\s+/g, '').replace(/\*\*/g, '^').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/÷/g, '/');
+    const s = String(src || '').toLowerCase().replace(/\s+/g, '').replace(/\*\*/g, '^').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/÷/g, '/')
+      .replace(/(sin|cos|tan|ln|log)\^(\d)(\((?:[^()]|\([^()]*\))*\))/g, '($1$3)^$2'); // sin^2(x)
     if (!s || s.length > 120) return null;
-    const toks = s.match(/\d+\.?\d*|\.\d+|[a-z]+|[-+*/^()]/g);
+    const toks = s.match(/\d+\.?\d*|\.\d+|sin|cos|tan|sqrt|abs|exp|ln|log|pi|[a-z]|[-+*/^()]/g); // "xe^x" and "xsin(x)" too
     if (!toks || toks.join('') !== s) return null;
     // Implicit multiplication: 3x, 2(x+1), x(x-1), )(, 2sin(x)
     const t = [];
@@ -35,6 +36,7 @@
       if (k === 'pi') return () => Math.PI;
       if (k === 'e') return () => Math.E;
       if (k === '(') { const f = expr(); if (take() !== ')') throw 0; return f; }
+
       if (FUNCS[k] && peek() === '(') { const fn = FUNCS[k], a = atom(); return x => fn(a(x)); }
       throw 0;
     }
@@ -58,7 +60,7 @@
     // No range given: fit the data with a margin.
     const xs = [...lines.flatMap(l => l.points?.map(p => p[0]) || []), ...points.map(p => p.x)];
     const ys = [...lines.flatMap(l => l.points?.map(p => p[1]) || []), ...points.map(p => p.y)];
-    const fit = (v, d) => v.length ? [Math.min(0, ...v), Math.max(...v) * 1.15 || 10] : d;
+    const fit = (v, d) => { if (!v.length) return d; const lo = Math.min(0, ...v) * 1.15, hi = Math.max(0, ...v) * 1.15; return [lo, hi || (lo ? 0 : 10)]; }; // all below zero: the axis is the top
     return { title: txt(g.title, 80), xLabel: txt(g.x_label), yLabel: txt(g.y_label), numbers: g.numbers !== false,
       x: range(g.x, fit(xs, [-5, 5])), y: range(g.y, fit(ys, [-5, 5])), lines, points };
   }

@@ -47,8 +47,8 @@
   }
 
   // ---------- XP and levels ----------
-  function xp({ actions = 0, blocks = 0, scores = 0, badges = 0 }) {
-    const total = actions * 2 + blocks * 20 + scores * 10 + badges * 50;
+  function xp({ actions = 0, blocks = 0, scores = 0, badges = 0, bonus = 0 }) {
+    const total = actions * 2 + blocks * 20 + scores * 10 + badges * 50 + bonus;
     const level = Math.floor(Math.sqrt(total / 60)) + 1;
     const next = Math.pow(level, 2) * 60;
     const prev = Math.pow(level - 1, 2) * 60;
@@ -96,9 +96,9 @@
 
   // ---------- Time blindness: guessed vs real time ----------
   function estimateRatio(log) {
-    const xs = log.filter(x => x.est > 0 && x.actual > 0).slice(-20);
+    const xs = log.filter(x => x.est > 0 && x.actual > 0).slice(-20).map(x => Math.min(5, x.actual / x.est)).sort((a, b) => a - b), mid = xs.length >> 1;
     if (!xs.length) return null;
-    return +(xs.reduce((a, x) => a + x.actual / x.est, 0) / xs.length).toFixed(2);
+    return +(xs.length % 2 ? xs[mid] : (xs[mid - 1] + xs[mid]) / 2).toFixed(2); // the middle one: a "Done" forgotten overnight must not say 150×
   }
 
   // ---------- Search notes (BM25, offline) ----------
@@ -127,7 +127,7 @@
     const out = [];
     pages.forEach((text, p) => {
       const ws = String(text).split(/\s+/).filter(Boolean);
-      for (let i = 0; i < ws.length; i += size) out.push({ page: p + 1, text: ws.slice(i, i + size + 20).join(' ') });
+      for (let i = 0; i < ws.length && (!i || i + 20 < ws.length); i += size) out.push({ page: p + 1, text: ws.slice(i, i + size + 20).join(' ') }); // no last piece that is all in the one before
     });
     return out;
   }
@@ -255,7 +255,7 @@
   function byTopic(results) {
     const g = new Map();
     for (const r of results || []) {
-      if (!r?.topic || !r.date || r.kind === 'paper' || /^(past paper|mixed)$/i.test(r.topic)) continue;
+      if (!r?.topic || !r.date || r.kind === 'paper' || /^(past paper|mixed|mock exam|multiple choice)$/i.test(r.topic)) continue;
       const k = topicKey(r);
       if (!g.has(k)) g.set(k, { subject: r.subject, topic: String(r.topic).trim(), list: [] });
       g.get(k).list.push(r);

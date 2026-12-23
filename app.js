@@ -1506,7 +1506,7 @@ async function mcqStart(ctx, btn) {
       qs = [...qs, ...fresh];
       if (!fresh.length) break;
     } catch (e) {
-      if (!qs.length) { toast(e.message); return; }
+      if (!qs.length || e.cancelled) { toast(e.message); return; }
       toast(`Only ${qs.length} question${qs.length === 1 ? '' : 's'} available (${e.message})`);
       break;
     }
@@ -1703,6 +1703,7 @@ const actions = {
       const cards = [];
       for (const c of d.cards) {
         if (known.has(`${c.front}\n${c.back}`)) { had++; continue; }
+        known.add(`${c.front}\n${c.back}`);
         const card = { id: uid(), front: c.front, back: c.back, box: 1 };
         // Pictures are shrunk to keep within the app's storage.
         if (c.img) { try { card.img = await shrink(c.img, 700); pics++; } catch { /* skip unreadable picture */ } }
@@ -1780,6 +1781,7 @@ const actions = {
     if (!confirm(`Delete the folder "${p.split('::').pop()}"?${n ? ` Its ${n} deck(s) move ${up ? 'up into "' + up.split('::').pop() + '"' : 'out of folders'}. No cards are deleted.` : ''}`)) return;
     state.decks.forEach(d => { if (inFolder(d, p)) d.group = up; });
     state.folders = folderPaths().filter(x => x !== p && !x.startsWith(p + '::'));
+    for (const k in state.daily || {}) if (k === p || k.startsWith(p + '::')) delete state.daily[k]; // a new folder with this name starts fresh
     cardsUI.open = up ? 'folder:' + up : null; save(); render();
   },
   'folder-toggle': el => {
@@ -2104,7 +2106,10 @@ const changeActions = {
   't-len': el => { state.settings[el.name] = Number(el.value); save(); if (!timer.running) timerReset(timer.phase); render(); },
   set: el => {
     const v = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
-    state.settings[el.name] = v; save(); applySettings(); render();
+    state.settings[el.name] = v;
+    // A time already gone today starts tomorrow (it went off at once); a later one still comes today.
+    if (el.name === 'remindAt') state.settings.lastRemind = v && v <= new Date().toTimeString().slice(0, 5) ? todayStr() : '';
+    save(); applySettings(); render();
   },
   'set-provider': el => { state.settings.provider = el.value; settingsUI.models = []; save(); render(); },
   'mk-sync': el => {
@@ -2287,6 +2292,7 @@ function deckTree(root = '') {
 // Moves or renames a folder: every path under it, and every deck in it, follows.
 function moveFolder(from, to) {
   const re = p => (p === from ? to : p.startsWith(from + '::') ? to + p.slice(from.length) : p);
+  if (state.daily) state.daily = Object.fromEntries(Object.entries(state.daily).map(([p, r]) => [re(p), r])); // today's ticks move with the folder
   state.folders = [...new Set(folderPaths().map(re))];
   state.decks.forEach(d => { if (d.group) d.group = re(d.group); });
   localStorage.setItem(FOLDED, JSON.stringify([...closedFolders()].map(re)));

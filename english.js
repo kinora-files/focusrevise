@@ -272,8 +272,8 @@
         if (!d.topic.trim()) return;
         const r = await askAI([{ role: 'system', content: 'You write exam-ready definitions for UK GCSE and A-level students. Use the wording mark schemes reward, in one short sentence each. Reply as JSON: {"terms": [{"term": string, "definition": string}]}' },
           { role: 'user', content: `8 to 12 key terms for ${d.subject || 'GCSE'}: ${d.topic}.` }], { btn, light: true, cache: true });
-        const known = new Set(S.defs.map(x => x.term.toLowerCase()));
-        const add = (Array.isArray(r.terms) ? r.terms : []).filter(t => t.term && t.definition && !known.has(String(t.term).toLowerCase())).map(t => ({ id: uid(), subject: (d.subject || 'General').trim(), term: String(t.term).slice(0, 80), def: String(t.definition).slice(0, 400) }));
+        const sub = (d.subject || 'General').trim(), known = new Set(S.defs.filter(x => x.subject === sub).map(x => x.term.toLowerCase())); // "demand" in Economics is not "demand" in Biology
+        const add = (Array.isArray(r.terms) ? r.terms : []).filter(t => { const k = String(t?.term || '').trim().toLowerCase(); return k && t.definition && !known.has(k) && known.add(k); }).map(t => ({ id: uid(), subject: (d.subject || 'General').trim(), term: String(t.term).slice(0, 80), def: String(t.definition).slice(0, 400) }));
         S.defs.push(...add); save(); ui.defSub = (d.subject || 'General').trim(); show(); toast(`${add.length} definitions added. Check them against your textbook.`);
       } else if (id === 'def-add') {
         if (!d.term.trim() || !d.def.trim()) return;
