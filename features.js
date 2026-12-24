@@ -37,7 +37,7 @@ views.mock = () => {
 async function mockStart(d, btn) {
   const mins = Number(d.mins) || 45, target = Math.max(8, Math.round(mins / (d.level === 'alevel' ? 1.2 : 1)));
   const ctx = { subject: d.subject, level: d.level, board: d.board, topic: d.topic.trim() };
-  const mcqs = Logic.spread(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), ctx.topic, Math.round(target * 0.25));
+  const mcqs = Logic.spread(Logic2.wrongFirst(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), state.mcqWrong, todayStr(), target * 0.25), ctx.topic, Math.round(target * 0.25));
   const maxMarks = mins <= 20 ? 9 : 25;
   // Written questions: unseen first, added until the paper's marks are reached. Copies, so marks from before don't show.
   const pick = (list, left) => {
@@ -90,6 +90,7 @@ function mockFinish(timeUp) {
   if (!timeUp && Date.now() < m.ends && !confirm('Finish the mock exam now and mark it?')) return;
   state.mcqSeen = [...new Set([...m.mcqs.map(q => q.id), ...state.mcqSeen])].slice(0, 2000);
   state.seen = [...new Set([...state.seen, ...m.written.map(q => q.id)])].slice(-2000);
+  mcqNote(m.mcqs, m.picks);
   save(); m.phase = 'done';
   if (current === 'mock') { render(); view.scrollTop = 0; }
   mockScored();
@@ -169,7 +170,7 @@ function warmStart() {
   const due = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => ({ deck: d.id, card: c })));
   const pool = due.length ? due : state.decks.flatMap(d => d.cards.filter(c => !c.susp).map(c => ({ deck: d.id, card: c })));
   const cards = Logic.shuffle(pool).slice(0, 3).map(x => ({ type: 'card', ...x, review: due.length > 0 }));
-  const mcq = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), { subject: s.subject, level: s.level, topic: '' }), state.mcqSeen)[0];
+  const mcq = Logic2.wrongFirst(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), { subject: s.subject, level: s.level, topic: '' }), state.mcqSeen), state.mcqWrong, todayStr(), 1)[0];
   // The shortest question there is (1-4 marks if possible), unseen first.
   const short = Logic.unseenFirst(Logic.bankMatch(allBank(), { subject: s.subject, level: s.level, topic: '', maxMarks: 40 }), state.seen)
     .sort((a, b) => Math.max(4, a.marks) - Math.max(4, b.marks))[0];
@@ -221,7 +222,7 @@ Object.assign(actions, {
   },
   'warm-pick': el => {
     const step = warmUI.steps[warmUI.i]; warmUI.pick = Number(el.dataset.j);
-    state.mcqSeen = [...new Set([step.q.id, ...state.mcqSeen])].slice(0, 2000); logActivity(); render();
+    state.mcqSeen = [...new Set([step.q.id, ...state.mcqSeen])].slice(0, 2000); mcqNote([step.q], [warmUI.pick]); logActivity(); render();
   },
   'warm-next': () => {
     if (warmUI.steps[warmUI.i]?.type === 'short') state.seen = [...new Set([...state.seen, warmUI.short[0].id])].slice(-2000);

@@ -253,6 +253,12 @@
       '📈 Flashcards use a newer timing method and plan around your exam date, so more is fresh on the day. Some card dates will move.',
       '🛠️ Fairer multiple choice, a tutor that does not agree with wrong answers, a warning when the marker quotes something you did not write, and long formulas that fit the phone with large text.',
     ],
+    '1.39.0': [
+      '✅ The Maths lab now checks your answers and every line of your working on phones and the web too, without the internet.',
+      '🛠️ A formula turned round the right way, like v = u + at to t = (v − u)/a, is no longer marked wrong.',
+      '💡 Multiple choice questions you got wrong come back the next day, then after 2, 7 and 21 days. Mixed tests show which topic is weak.',
+      '📈 Flashcards move to quieter days, search finds words with spelling slips and your notes, and pages fit better with big text.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

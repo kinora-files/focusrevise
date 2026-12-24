@@ -4,12 +4,15 @@
 // line-by-line working checker, graph transformations, GeoGebra, derivation drills; units and significant figures,
 // equation balancer, periodic table, required practicals; diagram label cards for flashcards.
 (() => {
-  const S = state, M = window.api?.math; // M is missing in the web version: answers are shown instead of checked
+  const S = state, M = window.api?.math || window.Algebra.run, exact = !!window.api?.math; // SymPy on the PC; our own checker on the phone and web
   S.mathStats ||= { right: 0, tried: 0 };
   S.diagrams ||= [];
   const L3 = window.Logic3;
   const math = async (op, args) => { const r = await M(op, args); if (!r.ok) throw new Error(r.error || 'The maths checker failed.'); return r.data; };
 
+
+  // "a/2s" is read as a ÷ 2 × s, as a calculator does. Say so, or a right answer looks wrong for no reason.
+  const slashTip = s => { const m = String(s).match(/\/\s*(\d+[a-z]|[a-z]{2,}(?![a-z(]))/i); return m && !/^(sin|cos|tan|ln|log|sqrt|pi)/i.test(m[1]) ? ` <span class="muted">Did you mean /(${esc(m[1])})? Without the brackets, only the first part is on the bottom.</span>` : ''; };
 
   const ui = { tab: 'practice', kind: 'quadratic', lvl: S.settings.level === 'alevel' ? 'alevel' : 'all', q: null, result: '', fn: 'x^2', a: 1, b: 1, c: 0, d: 0, gg: false, der: 0, order: [], pool: [], derDone: '' };
   // Topics by level; A-level ones are tagged with their Edexcel Pure chapter (Logic2.PURE has the titles).
@@ -60,20 +63,19 @@
         <button class="btn ghost small" data-act="ml-new">New question</button><span class="muted grow" style="text-align:right">${st.right}/${st.tried} right so far</span></div>
       ${ui.q.ch ? `<p class="muted" style="margin:0">📘 Edexcel Pure Year ${ui.q.ch[0]}, Chapter ${ui.q.ch[1]}: ${esc(chapter(ui.q.ch))}${ui.kind === 'mix' ? ` · ${esc(ui.q.name)}` : ''}</p>` : ui.kind === 'mix' ? `<p class="muted" style="margin:0">${esc(ui.q.name)} (GCSE)</p>` : ''}
       <p style="font-size:1.25em">${ui.q.q}</p>
-      ${M ? `<form id="ml-form" class="row"><div class="grow"><input name="ans" autocomplete="off" placeholder="Your answer, e.g. 3x^2 - 2x + 1   or   x = 2 or x = -5" aria-label="Your answer"></div><button class="btn" type="submit">Check</button></form>
-        <p class="muted" style="margin:0">Type powers with ^ (x^2), fractions with / and brackets. Any correct form counts: 2(x+1) and 2x+2 are both right.</p>`
-        : '<button class="btn" data-act="ml-reveal">Show the answer</button>'}
+      <form id="ml-form" class="row"><div class="grow"><input name="ans" autocomplete="off" placeholder="Your answer, e.g. 3x^2 - 2x + 1   or   x = 2 or x = -5" aria-label="Your answer"></div><button class="btn" type="submit">Check</button></form>
+        <p class="muted" style="margin:0">Type powers with ^ (x^2), fractions with / and brackets. Any correct form counts: 2(x+1) and 2x+2 are both right.</p>
       <div id="ml-result">${ui.result}</div></div>`;
   }
   function checkView() {
     return `<div class="card stack"><h2 style="margin-top:0">✔️ Check every line of working</h2>
       <p>Type your working, one step per line. Each line is checked against the line before, so you can see exactly where it went wrong.</p>
       <textarea id="ml-lines" rows="7" placeholder="2x + 3 = 11&#10;2x = 8&#10;x = 4">${esc(ui.lines || '')}</textarea>
-      <div class="row"><button class="btn" data-act="ml-steps" ${M ? '' : 'disabled'}>Check my working</button></div><div id="ml-steps-out"></div></div>
+      <div class="row"><button class="btn" data-act="ml-steps">Check my working</button></div><div id="ml-steps-out"></div></div>
       <div class="card stack"><h2 style="margin-top:0">🟰 Are these the same?</h2>
       <div class="row"><div class="grow"><input id="ml-a" placeholder="My answer, e.g. (x-4)(x+1)"></div><div class="grow"><input id="ml-b" placeholder="The answer in the book, e.g. x^2 - 3x - 4"></div>
-        <button class="btn" data-act="ml-same" ${M ? '' : 'disabled'}>Compare</button></div><div id="ml-same-out"></div>
-      ${M ? '' : '<p class="muted">The checker works in the desktop app.</p>'}<p class="muted" style="margin:0">Checked on this PC with SymPy (real algebra), no internet needed.</p></div>`;
+        <button class="btn" data-act="ml-same">Compare</button></div><div id="ml-same-out"></div>
+      <p class="muted" style="margin:0">${exact ? 'Checked on this PC with SymPy (real algebra)' : 'Checked on this device by trying numbers in both'}, no internet needed.</p></div>`;
   }
   function graphsView() {
     const d = transform();
@@ -114,7 +116,7 @@
     const ans = new FormData(e.target).get('ans').trim(), out = $('#ml-result'), btn = e.target.querySelector('button');
     if (!ans) return;
     const q = ui.q;
-    btn.disabled = true; out.innerHTML = '<span class="spinner"></span>Checking… (the first check takes a few seconds)';
+    btn.disabled = true; out.innerHTML = '<span class="spinner"></span>Checking…' + (exact ? ' (the first check takes a few seconds)' : '');
     try {
       const { ok, note } = await checkAnswer(q, ans);
       if (ui.q !== q) return; // a new question was opened meanwhile
@@ -123,7 +125,7 @@
       if (ok && !q.right && !q.seen) { q.right = true; S.mathStats.right++; }
       save();
       ui.result = ok ? `<div class="good-box">✅ Correct! ${note || ''} <button class="btn small" data-act="ml-new">Next question</button></div>`
-        : `<div class="warn-box">❌ Not quite. Try again, or <button class="link" data-act="ml-reveal">show the answer</button>.</div>`;
+        : `<div class="warn-box">❌ Not quite. Try again, or <button class="link" data-act="ml-reveal">show the answer</button>.${slashTip(ans)}</div>`;
     } catch (err) { if (ui.q !== q) return; ui.result = `<div class="warn-box">Couldn't read that answer (${esc(err.message)}). Check the brackets and use ^ for powers.</div>`; }
     btn.disabled = false; out.innerHTML = ui.result; renderMath(out);
     if (ui.result.includes('ml-new')) out.querySelector('[data-act=ml-new]')?.focus();
@@ -142,7 +144,7 @@
       try {
         const r = await math('steps', { lines: lines.map(L3.toSympy) });
         const bad = r.findIndex(x => x.ok === false), unread = r.filter(x => x.ok === null).length;
-        out.innerHTML = `<ol>${r.map((x, i) => `<li>${x.ok === null ? '❓' : x.ok ? '✅' : '❌'} ${esc(lines[i])}${x.ok === false ? ' <b>: this line doesn\'t follow from the line before.</b>' : x.ok === null ? ` <span class="muted">(${esc(x.error)})</span>` : ''}</li>`).join('')}</ol>
+        out.innerHTML = `<ol>${r.map((x, i) => `<li>${x.ok === null ? '❓' : x.ok ? '✅' : '❌'} ${esc(lines[i])}${x.ok === false ? ' <b>: this line doesn\'t follow from the line before.</b>' + slashTip(lines[i]) : x.ok === null ? ` <span class="muted">(${esc(x.error)})</span>` : ''}</li>`).join('')}</ol>
           <p>${bad < 0 && unread ? `No mistake found, but ${unread} line${unread === 1 ? '' : 's'} (❓) could not be checked. Write ${unread === 1 ? 'it' : 'them'} a simpler way and check again.` : bad < 0 ? 'Every line follows from the one before. 🎉' : `The first mistake is on line ${bad + 1}. Look at what you did between line ${bad} and line ${bad + 1}.`}</p>`;
       } catch (err) { out.textContent = err.message; }
       el.disabled = false;
@@ -176,7 +178,7 @@
   let warmed = false;
   const nav = document.querySelector('.nav[data-view=sci]');
   nav?.insertAdjacentHTML('beforebegin', '<button class="nav" data-view="maths">➗ <span>Maths lab</span></button>');
-  document.addEventListener('click', e => { if (!warmed && M && e.target.closest?.('[data-view=maths]')) { warmed = true; M('warm', {}).catch(() => {}); } }, true);
+  document.addEventListener('click', e => { if (!warmed && e.target.closest?.('[data-view=maths]')) { warmed = true; M('warm', {}).catch(() => {}); } }, true);
 
   // ---------- Science: units and sig figs, balancer, periodic table, practicals ----------
   const sci = { el: null, prac: 0, pracQ: '' };
