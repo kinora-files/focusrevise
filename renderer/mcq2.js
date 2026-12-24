@@ -37,7 +37,7 @@ window.MCQ.push(
     o: ['50%', '25%', '75%', '0%'], a: 0,
     why: 'Bb × bb gives Bb, Bb, bb, bb. Two of four are bb, so 50%. 25% is the result for Bb × Bb.' },
   { s: 'Biology', l: 'gcse', t: 'Photosynthesis', c: 'As light intensity increases, the rate of photosynthesis rises. Above a certain light intensity, the rate stays the same.',
-    q: 'Why does the rate stop rising?', o: ['Another factor, such as carbon dioxide concentration or temperature, is now limiting', 'The plant has run out of chlorophyll', 'Light intensity is now limiting', 'The enzymes have been denatured by the light'], a: 0,
+    q: 'Why does the rate stop rising?', o: ['Another factor, such as carbon dioxide concentration or temperature, is now limiting', 'The plant has used up its chlorophyll, so it cannot absorb any more of the light', 'Light intensity is now the limiting factor, so more light makes no difference', 'The bright light has denatured the enzymes, so photosynthesis can no longer happen'], a: 0,
     why: 'When more light no longer increases the rate, light is no longer the limiting factor. Something else, like CO₂ or temperature, is.' },
 
   // ---------- GCSE Chemistry ----------
@@ -48,7 +48,7 @@ window.MCQ.push(
   { s: 'Chemistry', l: 'gcse', t: 'Electrolysis', q: 'Molten lead bromide is electrolysed. What forms at the negative electrode (cathode)?', o: ['Lead', 'Bromine', 'Hydrogen', 'Oxygen'], a: 0,
     why: 'Positive lead ions are attracted to the negative electrode, where they gain electrons and form lead. There is no water in a molten compound, so no hydrogen or oxygen.' },
   { s: 'Chemistry', l: 'gcse', t: 'Periodic table', q: 'Why does the reactivity of group 1 metals increase down the group?',
-    o: ['The outer electron is further from the nucleus, so it is lost more easily', 'The atoms have more outer electrons', 'The outer electron is closer to the nucleus', 'The atoms gain electrons more easily'], a: 0,
+    o: ['The outer electron is further from the nucleus, so it is lost more easily', 'There are more electrons in the outer shell, so more of them can be lost', 'The outer electron is closer to the nucleus, so it is lost more easily', 'There are more shells of electrons, so an extra electron is gained more easily'], a: 0,
     why: 'Down the group there are more shells, so the single outer electron is further from the nucleus and less strongly attracted. It is lost more easily. All group 1 atoms have one outer electron.' },
   { s: 'Chemistry', l: 'gcse', t: 'Chromatography', q: 'In a chromatogram, a spot moves 3.0 cm and the solvent moves 7.5 cm. What is the Rf value?', o: ['0.4', '2.5', '4.5', '0.6'], a: 0,
     why: 'Rf = distance moved by substance ÷ distance moved by solvent = 3.0 ÷ 7.5 = 0.4. Rf is never above 1, so 2.5 is the wrong way round.' },
@@ -102,7 +102,7 @@ window.MCQ.push(
     why: 'A binary search checks the middle item and throws away the half that cannot hold the target. That only works if the list is in order.' },
   { s: 'Computer Science', l: 'gcse', t: 'Boolean logic', q: 'A = 1 and B = 0. Which expression is TRUE (1)?', o: ['A AND B', 'NOT A', 'A AND NOT B', 'NOT A OR B'], a: 2,
     why: 'NOT B = 1, so A AND NOT B = 1 AND 1 = 1. A AND B = 0. NOT A = 0. NOT A OR B = 0 OR 0 = 0.' },
-  { s: 'Computer Science', l: 'gcse', t: 'Compression', q: 'Which statement about lossy compression is correct?', o: ['It removes some data permanently, so the original cannot be rebuilt exactly', 'It always keeps every bit of the original file', 'It is used for program files', 'It makes files bigger'], a: 0,
+  { s: 'Computer Science', l: 'gcse', t: 'Compression', q: 'Which statement about lossy compression is correct?', o: ['It removes some data permanently, so the original cannot be rebuilt exactly', 'It keeps every bit of data, so the original can be rebuilt exactly', 'It is used for program files, because they must run exactly as written', 'It adds extra data to the file, so the quality is better than the original'], a: 0,
     why: 'Lossy compression (e.g. JPEG, MP3) throws away detail people may not notice. Program files need lossless compression, or they would not run.' },
 
   // ---------- GCSE Geography ----------
@@ -139,9 +139,9 @@ window.MCQ.push(
   // ---------- GCSE Sociology ----------
   { s: 'Sociology', l: 'gcse', t: 'Research methods', q: 'Which research method collects quantitative data most easily?', o: ['A questionnaire with closed questions', 'An unstructured interview', 'Covert participant observation', 'A diary'], a: 0,
     why: 'Closed questions give fixed answers that can be counted and turned into numbers. The other methods mainly give qualitative (word) data.' },
-  { s: 'Sociology', l: 'gcse', t: 'Education', q: 'What do functionalists see as a key role of education?', o: ['Passing on shared norms and values to create social solidarity', 'Keeping the ruling class in power', 'Keeping women in lower-paid jobs', 'Giving every pupil identical results'], a: 0,
+  { s: 'Sociology', l: 'gcse', t: 'Education', q: 'What do functionalists see as a key role of education?', o: ['Passing on shared norms and values to create social solidarity', 'Passing on ruling-class ideas to make inequality look fair', 'Passing on traditional gender roles to benefit men', 'Labelling pupils so that they live up to what teachers expect'], a: 0,
     why: 'Functionalists (e.g. Durkheim) argue education passes on shared culture, building social solidarity. Keeping the ruling class in power is a Marxist view.' },
-  { s: 'Sociology', l: 'gcse', t: 'Education', q: 'What is the "hidden curriculum"?', o: ['Lessons pupils learn from the way school is organised, not from the subjects taught', 'Topics teachers leave out of the exam', 'Extra lessons after school', 'The national curriculum for private schools'], a: 0,
+  { s: 'Sociology', l: 'gcse', t: 'Education', q: 'What is the "hidden curriculum"?', o: ['Lessons pupils learn from the way school is organised, not from the subjects taught', 'Topics on the specification that teachers choose to leave out of their lessons', 'Clubs, trips and extra lessons that take place outside the normal school day', 'Subjects taught only in private schools that do not follow the national curriculum'], a: 0,
     why: 'The hidden curriculum is the norms and values taught informally, such as obeying authority and being on time.' },
 
   // ---------- A-level Biology ----------
@@ -187,6 +187,6 @@ window.MCQ.push(
     why: 'Interpretivists want to understand people\'s meanings (verstehen), so they value validity and depth. Reliability, large samples and testing cause and effect are positivist aims.' },
   { s: 'Sociology', l: 'alevel', t: 'Research methods', q: 'What does it mean if a research method is reliable?', o: ['Another researcher repeating it would get the same results', 'It gives a true picture of social reality', 'The sample represents the whole population', 'It is cheap and quick'], a: 0,
     why: 'Reliability means the results can be repeated. A true picture is validity; a sample like the population is representativeness.' },
-  { s: 'Sociology', l: 'alevel', t: 'Crime and deviance', q: 'What is the "dark figure" of crime?', o: ['Crime that is not reported to or recorded by the police', 'Crime committed at night', 'Violent crime', 'Crime committed by the powerful'], a: 0,
+  { s: 'Sociology', l: 'alevel', t: 'Crime and deviance', q: 'What is the "dark figure" of crime?', o: ['Crime that is not reported to or recorded by the police', 'Crime that the police record but never manage to solve', 'Crime that is committed at night and so is not seen', 'Crime committed by people in powerful positions'], a: 0,
     why: 'The dark figure is the crime that never appears in police recorded statistics, because it is not reported or not recorded.' },
 );

@@ -123,11 +123,13 @@
     await new Promise(ok => speak(text, ok));
     if (tutor.state === 'speaking') { tutor.state = 'idle'; if (current === 'tutor') render(); }
   }
+  // A long talk sends the rules and the last turns only: tutors lose the thread, and the free AI its room, in long chats.
+  const tutorNow = () => (tutor.msgs.length <= 26 ? tutor.msgs : [tutor.msgs[0], { role: 'user', content: `We have talked for a while already. What I got wrong or asked earlier: ${tutor.msgs.slice(3, -24).filter(m => m.role === 'user').map(m => m.content.slice(0, 80)).slice(-8).join(' / ')}` }, ...tutor.msgs.slice(-24)]);
   async function tutorReply(said) {
     const msgs = tutor.msgs; if (!msgs.length) return;
     tutor.log.push({ who: 'you', text: said }); tutor.msgs.push({ role: 'user', content: said }); tutor.state = 'thinking'; render();
     try {
-      const reply = String(await askAI(tutor.msgs, { json: false, effort: 'low', live: t => { const el = $('#tutor-live'); if (el) el.textContent = t; } })).replace(/\\\(|\\\)/g, '').trim();
+      const reply = String(await askAI(tutorNow(), { json: false, effort: 'low', live: t => { const el = $('#tutor-live'); if (el) el.textContent = t; } })).replace(/\\\(|\\\)/g, '').trim();
       if (tutor.msgs !== msgs) return; // the chat was ended meanwhile
       tutor.msgs.push({ role: 'assistant', content: reply }); logActivity();
       await tutorSay(reply);
@@ -530,7 +532,11 @@ BRAIN DUMP:
       const d = readForm(f); tutor.topic = d.topic.trim(); tutor.subject = d.subject;
       tutor.msgs = [{ role: 'system', content: `You are a warm, patient UK tutor talking OUT LOUD with a ${lvl(d.level)} ${d.subject} student (${d.board}) about "${tutor.topic}". ${STYLE}
 Rules: reply in 1-3 short spoken sentences (no lists, no markdown, no LaTeX: say maths in words). Ask ONE question at a time. Start with an easy question about what they already know.
-Use the Socratic method: don't lecture; give a hint if they're stuck; praise what's right, gently fix what's wrong with the correct fact. Every few turns, ask an exam-style question.` }];
+Use the Socratic method: don't lecture; give a hint if they're stuck; praise what's right. Every few turns, ask an exam-style question.
+Never say or hint that a wrong answer is right, and never call it a great answer to be kind. When it is wrong: say which part is right, name the exact step where it went off, and ask how they got there or ask one smaller question about that step. Do not give the answer yet.
+If they are still stuck after two hints, or they ask you to just tell them, start your reply with the answer to the very question they are stuck on, say why in two short spoken sentences, then ask them to try a new example.
+If they sound confused, change the way you explain it: an everyday example, a smaller step or a picture in words. Never repeat the same hint.
+Do not trust "I get it": ask them to say it back in their own words, or to try one. Stay on the topic.` }];
       tutor.log = []; tutor.state = 'thinking'; render(); const msgs = tutor.msgs;
       try {
         const first = String(await askAI([...tutor.msgs, { role: 'user', content: 'Start the session.' }], { json: false })).replace(/\\\(|\\\)/g, '');

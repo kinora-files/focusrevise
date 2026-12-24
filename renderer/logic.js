@@ -408,6 +408,7 @@ ${STYLE}` },
       { role: 'user', content: `Write ${count} original multiple-choice questions${topic ? ` on "${topic}"` : ''} for ${board} ${LEVEL_NAMES[level] || level} ${subject}, exactly like the multiple-choice questions in real ${board} papers.
 These are NOT flashcard or simple recall questions. Each question must make the student apply knowledge: a calculation from given figures, interpreting data or a described graph/table, applying a concept to a short scenario, or "Which of the following is correct?" with close options.
 Exactly 4 options and exactly one correct answer. The 3 wrong options must be plausible: base each on a common mistake (formula the wrong way round, wrong unit conversion, missed ratio or factor, a common misconception).
+Do not give the answer away: make all 4 options similar in length, detail and grammar. No "all of the above", "none of the above" or "both A and B", and no two options worth the same.
 Put any figures or scenario the question needs in "data" (max 60 words), else "".
 ${ORIGINAL}
 ${isMaths(subject) ? '' : NUMBERS + '\n'}${STARS}
@@ -416,6 +417,7 @@ ${topicRule(topic)} ${focusRule(focus)}
 ${GRAPH}
 Work out every calculation yourself and check the correct option really is correct before you reply. Then re-read each question: its numbers and wording must match the data exactly. Vary which position (0-3) holds the correct answer.
 "explanation": show the working or reasoning ending with the correct answer, then say why the tempting wrong options are wrong (max 60 words). Name wrong options by their value, never by letter or position (the options are shuffled). Do all checking before you reply: the JSON must never contain corrections such as "wait".
+Give all ${count} questions.
 Reply with ONLY JSON: {"questions": [{"stars": number, "chapters": [string], "topic": string, "topics": [every topic the question uses, main one first], "data": string, "graph": object or null, "question": string, "options": [string, string, string, string], "answer": 0, "explanation": string}]}` },
     ],
     flashcards: (topic, subject, level, count, cloze = false) => [
@@ -665,6 +667,24 @@ Reply with ONLY JSON:
     }
     return { points, cap };
   }
+  // Up to three hints for a question, from its own mark scheme: how to set it out, how to start, then one real step.
+  // Works with no AI. The full answer never shows, except when the scheme is a single point: then there is no last hint.
+  function hints(q) {
+    const tidy = p => String(p).replace(/^\s*indicative content( \(evaluation\))?:\s*/i, '').replace(/\s*\([MAB]\d\b[^()]*\)/g, '').replace(/\s*\((?:[MAB])?\d(?: marks?)?\)(?=\W|$)/gi, (m, at, all) => (/\w\($/.test(all.slice(0, at + 1)) ? m : '')).replace(/^(\s*\([a-h]\)\s*)?\s*[MAB]\d\s*(?:for\s+)?/i, '$1').trim();
+    const start = p => { const bits = mathSegments(p); if (bits.some(b => b.tex !== undefined)) return ''; const w = p.split(/\s+/), n = Math.min(4, Math.floor(w.length / 2)); return n > 1 ? `${w.slice(0, n).join(' ')} …` : ''; };
+    const lines = q.mark_scheme || [], marks = Number(q.marks) || 0;
+    if (q.type === 'levels') {
+      const ideas = lines.filter(l => /^\s*indicative content/i.test(l)).map(tidy).filter(Boolean), bands = schemeBands(lines, marks) || [], weigh = /\b(evaluate|assess|discuss|to what extent|justify|recommend|how far)\b/i.test(q.question);
+      return [`Plan ${marks >= 16 ? '3 or 4' : '2'} main points. For each one write: the point, why it happens, what it leads to, and how it fits this question.${weigh ? ' Then weigh them up and end with a judgement that has a reason.' : ''}${bands.length ? ` The top level starts at ${bands.filter(b => !b[2]).at(-1)?.[0]} marks.` : ''}`,
+        ideas.map(start).filter(Boolean).length > 1 ? `You could start your points like this: ${ideas.map(start).filter(Boolean).slice(0, 4).join(' | ')}` : '', ideas.length > 1 ? `One idea to build on: ${ideas[0]}` : ''].filter(Boolean);
+    }
+    const pts = schemePoints(lines).points, all = pts.map(p => tidy(p.text)).filter(Boolean);
+    if (all.length < 2) return [`It is worth ${marks} mark${marks === 1 ? '' : 's'}. ${commandWord(q.question)?.tip || 'Keep the answer short and exact.'}`];
+    const slip = lostMarks(q.chapters?.[0] || q.topic);
+    if (q.type === 'calc') return [slip ? `Watch out, students lose marks here for: ${slip}` : `There are ${all.length} steps to get marks for. Write every line of working.`, `First step: ${all[0]}`, all.length > 3 ? `Next step: ${all[1]}` : ''].filter(Boolean);
+    const starts = all.map(start).filter(Boolean);
+    return [`It is worth ${marks} marks, so make ${Math.min(all.length, marks)} clear points. Link them with "because" or "so".`, starts.length > 1 ? `Your points could start like this: ${starts.slice(0, 4).join(' | ')}` : '', `One point in full: ${all[0]}`].filter(Boolean);
+  }
   // "Level 2 (3-4 marks)" lines -> bands, or null.
   function schemeBands(lines, marks) {
     const read = re => (lines || []).map(t => String(t).match(re)).filter(Boolean)
@@ -825,6 +845,13 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     const out = [];
     for (let i = 0; i < answer.length; i++) { const last = out[out.length - 1]; if (last && last.hit === !!on[i]) last.t += answer[i]; else out.push({ t: answer[i], hit: !!on[i] }); }
     return out;
+  }
+  // Did the marker make this quote up? True when most of its words are nowhere in the answer (AI markers sometimes do that).
+  function madeUp(quote, answer) {
+    const words = s => String(s || '').toLowerCase().replace(/['‘’]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
+    const want = words(String(quote).replace(/\\[a-z]+/gi, ' ')).filter(w => w.length > 3), have = new Set(words(answer));
+    if (want.length < 3 || !have.size || /\b(diagram|graph|curve|axis|axes|drawn|sketch|photo|table)\b/i.test(quote)) return false;
+    return want.filter(w => have.has(w)).length / want.length < 0.35;
   }
   // 'dark', 'blurry' or '' for a photo's pixels (RGBA). Sharp writing has strong edges somewhere; a blurry page has none.
   function photoCheck(px, w, h) {
@@ -1079,6 +1106,16 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     const w = numsIn(why);
     return numsIn(options[answer]).some(n => w.includes(n));
   }
+  // Faults from the item-writing rubric that a rule can see for certain. The options are shuffled, so "all of the above"
+  // and "both A and C" stop making sense; two options worth the same have two right answers.
+  function flawed(options, answer) {
+    if (options.some(o => /^\W*(all|none|both|neither|any) of (the )?(above|below|these|options|other)/i.test(o) || /\b([Oo]ptions?|[Aa]nswers?) [A-D]\b|^\W*([Bb]oth |[Oo]nly |[Nn]either )?[A-D] ?(and|or|nor|&) ?[A-D]( only)?\W*$/.test(o))) return true;
+    const plain = options.map(o => o.toLowerCase().replace(/\\[()]|\$/g, '').replace(/[−–]/g, '-').replace(/(\d),(?=\d{3})/g, '$1').replace(/\\[dt]?frac\{(\d+)\}\{(\d+)\}/g, '$1/$2').replace(/[\s.]+$/, '').replace(/\s+/g, ' ').trim());
+    const worth = plain.map(o => { const m = o.match(/^(-?\d+(?:\.\d+)?)(?:\/(\d+))?$/); return m ? `=${+(m[1] / (m[2] || 1)).toPrecision(12)}` : o; });
+    if (new Set(worth).size !== 4) return true;
+    const long = options[answer].length, rest = Math.max(...options.filter((_, i) => i !== answer).map(o => o.length));
+    return long > 60 && long > 2 * rest; // the one long option is the answer
+  }
   function cleanMCQ(list, ctx = {}) {
     const txt = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
     return (Array.isArray(list) ? list : []).map(q => {
@@ -1087,6 +1124,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
       const ans = String(q?.answer ?? '').trim(), answer = /^[a-d]$/i.test(ans) ? 'abcd'.indexOf(ans.toLowerCase()) : ans ? Number(ans) : NaN;
       if (!txt(q?.question, 600) || options.length !== 4 || options.some(o => !o) || new Set(options).size !== 4) return null;
       if (!Number.isInteger(answer) || answer < 0 || answer > 3) return null;
+      if (flawed(options, answer)) return null;
       if (!workingAgrees(options, answer, txt(q.explanation || q.why, 800))) return null;
       return { id: 'q' + Math.random().toString(36).slice(2, 10), subject: ctx.subject || txt(q.subject, 40), level: ctx.level || txt(q.level, 10),
         topic: txt(q.topic, 80) || ctx.topic || '', topics: (Array.isArray(q.topics) ? q.topics : []).map(t => txt(String(t ?? ''), 60)).filter(Boolean).slice(0, 5), data: txt(q.data, 600), graph: q.graph && typeof q.graph === 'object' ? q.graph : null, question: txt(q.question, 600), options, answer, why: txt(q.explanation || q.why, 800), source: 'ai',
@@ -1097,9 +1135,15 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     const parts = topicParts(topic);
     return list.filter(q => q.subject === subject && q.level === level && topicMatch(q, parts));
   }
+  // Options that differ only in one number go from small to large, as in real papers. Null for any others.
+  function numberOrder(options) {
+    const found = options.map(o => { const t = String(o).replace(/[−–]/g, '-').replace(/(\d),(?=\d{3})/g, '$1'), m = t.match(/-?\s?\d+(?:\.\d+)?/g); return m?.length === 1 && !/[\^_\\](?![()])/.test(t) ? { n: Number(m[0].replace(/\s/g, '')) * (/-\s?£/.test(t) ? -1 : 1), rest: t.replace(m[0], '#').replace(/[-+\s]/g, '') } : null; });
+    if (found.some(f => !f || !Number.isFinite(f.n) || f.rest !== found[0].rest)) return null;
+    return [0, 1, 2, 3].sort((a, b) => found[a].n - found[b].n);
+  }
   // Shuffle the options so the right answer is not always in the same place; keeps track of it.
   function shuffleOptions(q, rnd = Math.random) {
-    const order = shuffle([0, 1, 2, 3], rnd);
+    const order = numberOrder(q.options) || shuffle([0, 1, 2, 3], rnd);
     return { ...q, options: order.map(i => q.options[i]), answer: order.indexOf(q.answer) };
   }
 
@@ -1224,7 +1268,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     });
   }
 
-  const api = { wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
+  const api = { wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

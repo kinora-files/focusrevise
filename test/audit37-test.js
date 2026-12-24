@@ -27,7 +27,7 @@ t('inequalities are tried on numbers', () => {
 });
 t('what the maths keyboard writes', () => {
   const S = L3.toSympy;
-  for (const [a, b] of [['\\frac12', '((1)/(2))'], ['\\sqrt2', 'sqrt(2)'], ['\\dfrac{x^{2}}{3}', '((x^(2))/(3))'], ['\\frac{x^{2}}{\\sqrt{x}}', '((x^(2))/(sqrt(x)))'], ['\\exponentialE^{2x}', 'e^(2x)'], ['|x|', 'abs(x)'], ['x \\leq 3', 'x <= 3'], ['x=\\pm2', 'x=±2']]) assert.strictEqual(S(a), b);
+  for (const [a, b] of [['\\frac12', '((1)/(2))'], ['\\sqrt2', 'sqrt(2)'], ['\\dfrac{x^{2}}{3}', '((x^(2))/(3))'], ['\\frac{x^{2}}{\\sqrt{x}}', '((x^(2))/(sqrt(x)))'], ['\\exponentialE^{2x}', 'e^(2*x)'], ['|x|', 'abs(x)'], ['x \\leq 3', 'x<=3'], ['x=\\pm2', 'x=±2']]) assert.strictEqual(S(a), b);
 });
 t('equations with states, both ways, and brackets', () => {
   assert.strictEqual(L3.balance('H2(g) + O2(g) -> H2O(l)').text, '2H2 + O2 → 2H2O'); assert.strictEqual(L3.balance('N2 + H2 ⇌ NH3').text, 'N2 + 3H2 → 2NH3');

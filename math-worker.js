@@ -20,9 +20,9 @@ NS = {v: Symbol(v) for v in 'abcdijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'}
 NS.update({v: Symbol(v) for v in 'alpha beta gamma delta theta phi lamda mu sigma omega'.split()})
 NS.update({'e': E, 'pi': pi, 'ln': log, 'log': lambda v, base=10: log(v, base), 'sqrt': sqrt, 'exp': exp, 'abs': Abs,
       'sin': sin, 'cos': cos, 'tan': tan, 'sec': sec, 'cosec': csc, 'csc': csc, 'cot': cot,
-      'asin': asin, 'acos': acos, 'atan': atan, 'arcsin': asin, 'arccos': acos, 'arctan': atan, 'sinh': sinh, 'cosh': cosh, 'tanh': tanh})
+      'asin': asin, 'acos': acos, 'atan': atan, 'arcsin': asin, 'arccos': acos, 'arctan': atan, 'sinh': sinh, 'cosh': cosh, 'tanh': tanh, 'binom': binomial})
 # The only names the parser's own code may use: what a student types can never run as a program.
-SAFE = {'__builtins__': {}, 'Symbol': Symbol, 'Integer': Integer, 'Float': Float, 'Rational': Rational, 'Function': Function, 'factorial': factorial, 'factorial2': factorial2}
+SAFE = {'__builtins__': {}, 'Symbol': Symbol, 'Integer': Integer, 'Float': Float, 'Rational': Rational, 'Number': Number, 'Function': Function, 'factorial': factorial, 'factorial2': factorial2}
 
 def P(s):
     s = s.replace('[', '(').replace(']', ')')
@@ -36,6 +36,16 @@ class Show(StrPrinter):
     def _print_Exp1(self, e): return 'e'
 def text(e): return Show().doprint(e)
 
+def pieces(s, words):
+    # Cut at the words and at commas, but not inside brackets: log(8, 2) stays whole.
+    out, depth, last = [], 0, 0
+    for m in re.finditer(r'[()]|,|\b(?:%s)\b' % words, s):
+        if m[0] == '(': depth += 1
+        elif m[0] == ')': depth -= 1
+        elif depth == 0:
+            out.append(s[last:m.start()]); last = m.end()
+    return out + [s[last:]]
+
 def side(s):
     # "y = 2x + 1" -> the expression on the right when the left is just y; "2x+3 = 7" -> Eq; "= 5" (carrying on) -> 5
     s = re.sub(r'(?<=\d),(?=\d{3}(?!\d))', '', s.strip()) # 1,000
@@ -43,24 +53,39 @@ def side(s):
         return side(s.replace('±', '+') + ' or ' + s.replace('±', '-'))
     # "x = 2 or x = -3" (also "x = 2, -3") -> (x - 2)(x + 3) = 0, which has the same answers
     m = re.fullmatch(r'([^<>]+)([<>]=?)([^<>]+)([<>]=?)([^<>]+)', s)
-    if m and not re.search(r'\bor\b|,', s): # 2 < x < 5
+    if m and len(pieces(s, 'or|and')) == 1: # 2 < x < 5
         a, p, b, q, c = m.groups()
         return And(side(a + p + b), side(b + q + c))
-    parts = re.split(r'\bor\b|,(?![^(]*\))', s)
+    both = re.split(r'\band\b', s)
+    if len(both) > 1 and len(both) == len(pieces(s, 'or|and')) and all(re.search('[<>]', p) for p in both):
+        return And(*[side(p) for p in both])
+    if re.search(r'\bor\b', s) and re.search(r'\band\b', s):
+        return Or(*[side(p) for p in re.split(r'\bor\b', s)])
+    parts = pieces(s, 'or|and')
     if len(parts) > 1 and all(re.search('[<>]', p) for p in parts):
         return Or(*[side(p) for p in parts])
     if len(parts) > 1 and '=' in parts[0] and not re.search('[<>]', s):
         left = parts[0].split('=')[0]
         eqs = [side(p if '=' in p else left + '=' + p) for p in parts]
+        letters = [e.lhs for e in eqs]
+        if all(v.is_Symbol for v in letters) and len(set(letters)) == len(letters) and not re.search(r'\bor\b', s):
+            return Tuple(*[e.rhs for e in sorted(eqs, key=lambda e: str(e.lhs))]) # "x = 2, y = 3" is the point (2, 3)
         if len(set().union(*[e.free_symbols for e in eqs])) != 1:
             raise ValueError('Could not read this')
         return Eq(Mul(*[e.lhs - e.rhs for e in eqs]), 0, evaluate=False)
+    if len(parts) > 1 and not re.search('[=<>]', s):
+        return FiniteSet(*[P(p) for p in parts]) # "2, -3": two answers, in any order
     if s.startswith('='):
         s = s[1:]
     if s.count('=') == 1 and not re.search('[<>]=', s):
         l, r = s.split('=')
         return Eq(P(l), P(r), evaluate=False)
-    return P(s)
+    e = P(s)
+    return Tuple(*e) if isinstance(e, tuple) else e
+
+def value(e):
+    # "y = 3x" -> 3x
+    return e.rhs if isinstance(e, Equality) and e.lhs.is_Symbol and e.lhs not in e.rhs.free_symbols else e
 
 def zero(d):
     if simplify(d) == 0:
@@ -68,6 +93,12 @@ def zero(d):
     return d.has(log) and simplify(expand_log(posify(d)[0], force=True)) == 0
 
 def same(u, v, step=False):
+    if isinstance(u, FiniteSet) and isinstance(v, FiniteSet):
+        return len(u) == len(v) and all(any(same(p, q) for q in v) for p in u)
+    if isinstance(u, FiniteSet) or isinstance(v, FiniteSet):
+        return False
+    if isinstance(u, Tuple) or isinstance(v, Tuple):
+        return isinstance(u, Tuple) and isinstance(v, Tuple) and len(u) == len(v) and all(same(p, q) for p, q in zip(u, v))
     if isinstance(u, Boolean) and isinstance(v, Boolean) and not (isinstance(u, Equality) and isinstance(v, Equality)):
         return u.as_set() == v.as_set() # inequalities: the same numbers work in both
     if isinstance(u, Equality) and isinstance(v, Equality):
@@ -134,6 +165,8 @@ def steps(lines):
 def work(op, expr, var='x'):
     s = NS.get(var, Symbol(var))
     e = side(expr)
+    if op != 'solve' or str(getattr(e, 'lhs', '')) == 'y':
+        e = value(e)
     if op == 'diff':
         return text(simplify(diff(e, s)))
     if op == 'integrate':
@@ -155,7 +188,7 @@ def work(op, expr, var='x'):
 def antideriv(student, integrand, var='x'):
     # An integral is right if differentiating it gives the integrand (any constant is fine; "+ c" is expected).
     s = NS.get(var, Symbol(var))
-    e = P(student)
+    e = value(side(student))
     ok = zero(diff(e, s) - P(integrand))
     return {'equal': bool(ok), 'hasC': bool({'c', 'C'} & {str(f) for f in e.free_symbols}), 'a': text(e)}
 

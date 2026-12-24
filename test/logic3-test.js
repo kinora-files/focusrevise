@@ -23,8 +23,8 @@ const quad = L3.makeQuestion('quadratic', 42);
 assert.strictEqual(L3.quickCheck(quad, `x = ${quad.values[1]} or x = ${quad.values[0]}`), true);
 assert.strictEqual(L3.quickCheck(quad, 'x = 999'), false);
 assert.strictEqual(L3.quickCheck(L3.makeQuestion('expand', 5), '3x'), null);
-assert.strictEqual(L3.toSympy('\\frac{1}{2}x^{3} + \\sqrt{x}'), '((1)/(2))x^(3) + sqrt(x)');
-assert.strictEqual(L3.toSympy('dy/dx = 3x²−2'), '3x^2-2');
+assert.strictEqual(L3.toSympy('\\frac{1}{2}x^{3} + \\sqrt{x}'), '((1)/(2))*x^(3)+sqrt(x)');
+assert.strictEqual(L3.toSympy('dy/dx = 3x²−2'), '3*x^2-2');
 
 // FSRS fit: students who forget fast get shorter starting gaps
 assert.strictEqual(L3.fitFsrs([], L2.W), null);
@@ -47,7 +47,7 @@ assert.strictEqual(L3.bestHours([...Array(4)].map(() => ({ hour: 9, done: 1 })).
 
 // Typed answers, brain dump against notes, notes sync merge.
 assert.strictEqual(L3.answerScore('mitochondria', 'Mitochondria'), 100);
-assert.strictEqual(L3.answerScore('The cost of the next best alternative given up', 'the next best alternative forgone'), 75);
+assert.strictEqual(L3.answerScore('The cost of the next best alternative given up', 'the next best alternative forgone'), 100);
 assert.strictEqual(L3.answerScore('mitocondria', 'mitochondria'), 100);
 assert.strictEqual(L3.answerScore('', 'osmosis'), 0);
 assert.ok(L3.answerScore('water moves across a membrane', 'Osmosis is the movement of water across a partially permeable membrane') >= 40);

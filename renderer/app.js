@@ -938,7 +938,12 @@ function nextCard(card, g, now = Logic.today()) {
   const up = Logic.review(card, g, now, state.timing);
   if (!state.settings.smart || !window.Logic2) return up;
   const f = Logic2.fsrs(card, g, now, state.timing.boxes);
-  return { ...up, s: f.s, d: f.d, last: f.last, due: g === 'again' ? up.due : now + f.days * Logic.DAY };
+  return { ...up, s: f.s, d: f.d, last: f.last, due: g === 'again' ? up.due : now + Logic2.spreadGap(f.days, card.id, examIn(card)) * Logic.DAY };
+}
+// Days until the next exam in the card's subject (after today), or undefined.
+function examIn(card) {
+  const s = state.exams.length && state.decks.find(d => d.cards.includes(card))?.subject;
+  return s ? state.exams.filter(e => e.subject === s).map(e => Logic.daysUntil(e.date)).filter(n => n > 0).sort((a, b) => a - b)[0] : undefined;
 }
 function when(card, g) {
   const days = Math.round((nextCard(card, g).due - Logic.today()) / Logic.DAY);
@@ -1194,6 +1199,10 @@ function freshQs(ctx, maxMarks, difficulty) {
 const freshShare = (subject, gap) => (Logic.isMaths(subject) ? Math.ceil(gap / 2) : Math.min(1, gap));
 const qList = src => ({ practice: practiceUI.data?.questions, mock: mockUI.written, warm: warmUI.short }[src] ?? bankUI.list) || [];
 const SOURCE = { fresh: 'New numbers', bank: 'Question bank', ai: 'AI-written (saved to your bank)', mine: 'Added by you' };
+// Hints open one at a time, and stay open while the app runs.
+const hintsOpen = new Map();
+const hintsLeft = q => Logic.hints(q).length - (hintsOpen.get(q.id || q) || 0) > 0;
+const hintList = q => Logic.hints(q).slice(0, hintsOpen.get(q.id || q) || 0).map((h, i) => `<p class="cmd">💡 <b>Hint ${i + 1}:</b> ${esc(h)}</p>`).join('');
 function renderQuestions(qs, src) {
   if (!qs.length) return '<p class="muted">No questions found. Try another topic, or allow longer questions.</p>';
   return qs.map((q, i) => `<div class="card q-card" data-src="${src}" data-i="${i}">
@@ -1203,8 +1212,9 @@ function renderQuestions(qs, src) {
     <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>${cmdTip(q.question)}
     <div class="row"><button class="btn small" data-act="q-mark">✍️ Answer &amp; get AI-marked</button>
       <button class="btn ghost small" data-act="q-self">✔ Mark it myself (no AI)</button>
+      ${hintsLeft(q) ? '<button class="btn ghost small" data-act="q-hint">💡 Hint</button>' : ''}
       ${q.source === 'fresh' ? '<button class="btn ghost small" data-act="q-again">🔁 Same question, new numbers</button>' : q.source === 'bank' ? '' : `<button class="link" data-act="bank-del" data-id="${esc(q.id)}">Remove from bank</button>`}</div>
-    <div class="self"></div>
+    <div class="hints" aria-live="polite">${hintList(q)}</div><div class="self"></div>
     <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
     ${q.model_answer ? `<details><summary>Show model answer</summary><p style="white-space:pre-line">${esc(q.model_answer)}</p>${graphBox(q.answer_graph)}</details>` : ''}</div>`).join('');
 }
@@ -1242,11 +1252,11 @@ function renderMark(r, bands) {
       <p style="margin-top:8px">${esc(r.examiner_comment)}</p></div>
     ${r.type === 'levels'
       ? `<div class="card"><h3 style="margin-top:0">Why this level</h3><p>${esc(r.level_reasoning)}</p>${r.ev_reasoning ? `<p><b>Evaluation:</b> ${esc(r.ev_reasoning)}</p>` : ''}
-          ${(r.level_evidence || []).length ? `<h4>Where you earned it</h4>${r.level_evidence.map(x => `<div class="task"><span>✅ "${esc(str(x.quote) || x.quote)}"<br><span class="muted">${esc(x.why)}</span></span></div>`).join('')}` : ''}
+          ${(r.level_evidence || []).length ? `<h4>Where you earned it</h4>${r.level_evidence.map(x => `<div class="task"><span>${Logic.madeUp(str(x.quote), str(r.answer)) ? '⚠️ Check this one yourself, it may not be in your answer:' : '✅'} "${esc(str(x.quote) || x.quote)}"<br><span class="muted">${esc(x.why)}</span></span></div>`).join('')}` : ''}
           ${(r.ao_comments || []).map(a => `<p><b>${esc(a.ao)}</b>${a.comment ? `: ${esc(a.comment)}` : ''}${a.well ? `<br>✅ ${esc(a.well)}` : ''}${a.fix ? `<br>🔧 ${esc(a.fix)}` : ''}</p>`).join('')}
           ${r.to_next_level ? `<p><b>To reach the next level:</b> ${esc(r.to_next_level)}</p>` : ''}</div>`
       : `<div class="card"><h3 style="margin-top:0">Mark by mark</h3>
-          ${(r.points || []).map(p => `<div class="task"><span>${p.awarded ? '✅' : '❌'} <b>${esc(p.point)}</b>${p.evidence ? `<br><span class="muted">You wrote: "${esc(p.evidence)}"</span>` : ''}</span>
+          ${(r.points || []).map(p => `<div class="task"><span>${p.awarded ? '✅' : '❌'} <b>${esc(p.point)}</b>${p.evidence ? `<br><span class="muted">${p.awarded && Logic.madeUp(p.evidence, str(r.answer)) ? '⚠️ Check this one yourself. The marker says you wrote' : 'You wrote'}: "${esc(p.evidence)}"</span>` : ''}</span>
             ${p.type ? `<span class="tag">${esc(p.type)}</span>` : ''}${!p.awarded && WHY[p.lost] ? `<span class="tag">${WHY[p.lost]}</span>` : ''}<span class="tag">${p.awarded ? '+' + esc(p.marks) : '0'}</span></div>`).join('')}</div>`}
     ${lit ? `<div class="card"><h3 style="margin-top:0">Your answer: the words that earned marks</h3><p style="white-space:pre-wrap">${bits.map(b => (b.hit ? `<mark class="earned">${esc(b.t)}</mark>` : esc(b.t))).join('')}</p></div>` : ''}
     ${str(r.diagram) ? `<div class="card"><h3 style="margin-top:0">📈 Your diagram</h3><p>${esc(str(r.diagram))}</p></div>` : ''}
@@ -1836,6 +1846,11 @@ const actions = {
     if (!n) return;
     qs[i] = n; state.seen = [...state.seen, n.id].slice(-2000); save(); render();
     const now = view.querySelector(`[data-src="${box.dataset.src}"][data-i="${i}"]`); now?.scrollIntoView({ block: 'start' }); now?.querySelector('[data-act=q-again]')?.focus({ preventScroll: true });
+  },
+  'q-hint': el => {
+    const box = el.closest('[data-src]'), q = qList(box.dataset.src)[box.dataset.i], out = box.querySelector('.hints');
+    hintsOpen.set(q.id || q, (hintsOpen.get(q.id || q) || 0) + 1);
+    out.innerHTML = hintList(q); renderMath(out); if (!hintsLeft(q)) el.remove();
   },
   'q-self': el => {
     const box = el.closest('[data-src]'), self = box.querySelector('.self');

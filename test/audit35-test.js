@@ -73,7 +73,7 @@ const ai = require('../ai.js'), anki = require('../anki.js'), L = require('../re
   for (let s = 1; s < 400; s++) { const q = L3.makeQuestion('quadratic', s), a = String(q.answer).match(/-?\d+(\.\d+)?/g); assert(a.length > 1 && a[0] !== a[1], `two different answers: ${q.answer}`); }
   // Reviews made with the app's own forgetting curve must not pull the timing away from it.
   const W = L2.W.slice(), log = []; let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  for (let i = 0; i < 3000; i++) { const g = 1 + i % 4, days = 1 + Math.floor(rnd() * 30); log.push({ first: g, days, ok: rnd() < Math.pow(1 + 19 / 81 * days / W[g - 1], -0.5), n: 1 }); }
+  for (let i = 0; i < 3000; i++) { const g = 1 + i % 4, days = 1 + Math.floor(rnd() * 30); log.push({ first: g, days, ok: rnd() < L2.recall(days, W[g - 1]), n: 1 }); }
   const fit = L3.fitFsrs(log, W.slice()); for (const g of [1, 2, 3]) assert(fit.weights[g] / W[g] > 0.5 && fit.weights[g] / W[g] < 2, `grade ${g + 1}: ${W[g]} became ${fit.weights[g]}`);
   console.log('audit 1.35 ok');
 })().catch(e => { console.error(e); process.exit(1); });

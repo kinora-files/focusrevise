@@ -247,6 +247,12 @@
       '🛡️ Deleted quotes and definitions can be brought back, and moving a folder keeps the cards you finished today.',
       '🛠️ Nearly 60 fixes. For example: 298 K equals 25 °C, equations with (g) and (l) balance, and a reminder set for a time already gone waits until tomorrow.',
     ],
+    '1.38.0': [
+      '💡 New Hint button on questions: up to 3 small steps when you are stuck. It works without the internet.',
+      '✅ Maths answers can be typed in many more ways, like sin²x, 2½ or x < −4. Typed flashcards know that "goes up" means "rises", and that "left" is not "right".',
+      '📈 Flashcards use a newer timing method and plan around your exam date, so more is fresh on the day. Some card dates will move.',
+      '🛠️ Fairer multiple choice, a tutor that does not agree with wrong answers, a warning when the marker quotes something you did not write, and long formulas that fit the phone with large text.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

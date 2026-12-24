@@ -363,7 +363,11 @@
   function makeQuestion(kind, seed) { const g = GEN[kind]; const q = g.make(rng(seed)); return { ...q, type: kind, name: g.name, level: g.level, ch: g.ch, seed }; }
   // Numbers from answers like "x = 2 or x = -3", "2, -3", "-3 and 2".
   // "x_1 = 2": the 1 is part of the name.
-  const numbersIn = s => (longTex(s).replace(/[−–]/g, '-').replace(/\\[dt]?frac\{(-?\d+)\}\{(\d+)\}/g, '$1/$2').replace(/([a-z])_?\{?\d\}?(?=\s*=)/gi, '$1').match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || []).map(t => (t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t)));
+  // Numbers as students write them: "½", "2 1/2", ".5", "x = - 3", "1.2 × 10^3", "1.2 × 10⁻³".
+  const plainNums = s => thousands(unpower(vulgar(longTex(s)))).replace(/\((\d+\/\d+)\)/g, '$1').replace(/[−–]/g, '-').replace(/(\d)\s*\/\s*(?=\d)/g, '$1/').replace(/±\s*([\d./]+)/g, '$1, -$1').replace(/(^|[=,(]|\bor\b)\s*-\s+(?=[\d.])/gi, '$1 -').replace(/(?<![\d.])\.(?=\d)/g, '0.')
+    .replace(/(-?\d+(?:\.\d+)?)\s*(?:[×*x]|\\times)\s*10\s*\^\s*[({]?\s*(-?\d+)\s*[)}]?/gi, (m, a, b) => `${Number(`${a}e${b}`)}`)
+    .replace(/(-?)(?<![\d.])(\d+)\s+(\d+)\/(\d+)/g, (m, sign, a, b, c) => `${sign}${a * c + Number(b)}/${c}`);
+  const numbersIn = s => (plainNums(s).replace(/\\[dt]?frac\{(-?\d+)\}\{(\d+)\}/g, '$1/$2').replace(/([a-z])_?\{?\d\}?(?=\s*=)/gi, '$1').match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || []).map(t => (t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t)));
   // Checks that don't need the algebra engine. Returns true/false, or null when the algebra engine must decide.
   function quickCheck(q, answer) {
     if (q.kind === 'number') {
@@ -374,14 +378,15 @@
     }
     if (q.kind === 'set') { const ns = numbersIn(answer); return ns.length === q.values.length && [...ns].sort((a, b) => a - b).every((v, i) => Math.abs(v - [...q.values].sort((a, b) => a - b)[i]) < 1e-9); }
     if (q.kind === 'pair') {
-      const s = String(answer).replace(/\\[()]|\s+/g, '').replace(/[−–]/g, '-'), at = s.match(/^\((-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\)$/);
-      if (at) return Number(at[1]) === q.values.x && Number(at[2]) === q.values.y; // "(2, -3)"
-      const x = s.match(/x=(-?\d+(?:\.\d+)?)/), y = s.match(/y=(-?\d+(?:\.\d+)?)/);
-      return !!(x && y && Number(x[1]) === q.values.x && Number(y[1]) === q.values.y);
+      const s = plainNums(String(answer).replace(/\\[()]/g, '')), num = '(-?\\d+(?:\\.\\d+)?(?:/\\d+)?)', is = (t, v) => Math.abs(numbersIn(t)[0] - v) < 1e-9;
+      const at = s.replace(/\s+/g, '').match(new RegExp(`^\\(?${num},${num}\\)?$`)); // "(2, -3)"
+      if (at) return is(at[1], q.values.x) && is(at[2], q.values.y);
+      const x = s.match(new RegExp(`x\\s*[=:]\\s*${num}`)), y = s.match(new RegExp(`y\\s*[=:]\\s*${num}`));
+      return !!(x && y && is(x[1], q.values.x) && is(y[1], q.values.y));
     }
     if (q.kind === 'ineq') {
       // The answer is tried on numbers below, between and above the two roots, so "2 > x > 5" and "x > 2 or x < 5" are wrong.
-      const s = String(answer).replace(/\\[()]/g, '').replace(/[−–]/g, '-').replace(/\\lt\b/g, '<').replace(/\\gt\b/g, '>'), [p, r] = q.values;
+      const s = String(answer).replace(/\\[()]/g, '').replace(/\$/g, '').replace(/[−–]/g, '-').replace(/(^|[<>=]|\bor\b|\band\b|,)\s*-\s+(?=[\d.])/gi, '$1 -').replace(/\\lt\b/g, '<').replace(/\\gt\b/g, '>'), [p, r] = q.values;
       const all = /\band\b|&/i.test(s) || (q.inside && !/\bor\b|∪/i.test(s)), parts = s.split(/\bor\b|\band\b|[∪,&]/i).map(t => t.trim().match(/^(-?[\d.]+|x)\s*([<>])\s*(-?[\d.]+|x)(?:\s*([<>])\s*(-?[\d.]+|x))?$/i));
       if (parts.some(m => !m)) return false;
       const holds = x => { const v = t => (/x/i.test(t) ? x : Number(t)), ok = (a, op, b) => (op === '<' ? v(a) < v(b) : v(a) > v(b)), one = m => ok(m[1], m[2], m[3]) && (!m[4] || ok(m[3], m[4], m[5])); return all ? parts.every(one) : parts.some(one); };
@@ -389,22 +394,118 @@
     }
     // Right value but not the form asked for (e.g. the question copied back). \( \) are maths marks, not brackets.
     const s = String(answer).replace(/\\[()]|\\left|\\right/g, '');
-    if (q.reject && [s, toSympy(answer)].some(t => new RegExp(q.reject, 'i').test(t))) return false; // also as fractions and roots from the maths keyboard
+    if (q.reject && [s, plainMaths(answer)].some(t => new RegExp(q.reject, 'i').test(t))) return false; // also as fractions and roots from the maths keyboard
     if (q.needs && !new RegExp(q.needs, 'i').test(s)) return false;
     return null;
   }
   // The maths keyboard writes \frac12 and \sqrt2: put the brackets in.
   function longTex(s) {
-    return String(s ?? '').replace(/\\exponentialE(?![a-z])/gi, 'e').replace(/(\\[dt]?frac)\s*(\d|[a-z])(?![a-z])/gi, '$1{$2}').replace(/(\\[dt]?frac\{[^{}]*\})\s*(\d|[a-z])/gi, '$1{$2}').replace(/\\sqrt\s*(\d|[a-z])/gi, '\\sqrt{$1}');
+    return String(s ?? '').replace(/\\exponentialE(?![a-z])/gi, 'e').replace(/\\cfrac/g, '\\frac').replace(/(\\[dt]?frac)\s*(\d|[a-z])(?![a-z])/gi, '$1{$2}').replace(/(\\[dt]?frac\{[^{}]*\})\s*(\d|[a-z])/gi, '$1{$2}').replace(/\\sqrt\s*(\d|[a-z])/gi, '\\sqrt{$1}');
+  }
+  const thousands = s => s.replace(/(?<![\d.,])(\d{1,3})((?: \d{3})+)(?!\d)/g, (m, a, b) => a + b.replace(/ /g, '')); // 1 000
+  const VULGAR = { '½': [1, 2], '⅓': [1, 3], '⅔': [2, 3], '¼': [1, 4], '¾': [3, 4], '⅕': [1, 5], '⅖': [2, 5], '⅗': [3, 5], '⅘': [4, 5], '⅙': [1, 6], '⅚': [5, 6], '⅛': [1, 8], '⅜': [3, 8], '⅝': [5, 8], '⅞': [7, 8] };
+  const vulgar = s => String(s).replace(new RegExp(`(\\d*)\\s*([${Object.keys(VULGAR).join('')}])`, 'g'), (m, n, v) => `(${Number(n || 0) * VULGAR[v][1] + VULGAR[v][0]}/${VULGAR[v][1]})`).replace(/^\s*\((\d+\/\d+)\)\s*$/, '$1');
+  // x⁻² -> x^(-2), log₂ -> log_2
+  const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹', SUB = '₀₁₂₃₄₅₆₇₈₉';
+  const unpower = s => String(s).replace(/[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿˣ]+/g, m => { const p = [...m].map(c => (SUP.includes(c) ? SUP.indexOf(c) : { '⁻': '-', '⁺': '', ⁿ: 'n', ˣ: 'x' }[c])).join(''); return /^\d$/.test(p) ? `^${p}` : `^(${p})`; })
+    .replace(/(?<=log)[₀-₉]+/g, m => `_(${[...m].map(c => SUB.indexOf(c)).join('')})`).replace(/[₀-₉]+/g, m => `_${[...m].map(c => SUB.indexOf(c)).join('')}`);
+  // "x ∈ [1, 2)", "(2, ∞)" and "{x : x > 2}" -> inequalities. "(2, 3)" alone is a point.
+  function ranges(s) {
+    const t = String(s).replace(/\\cup(?![a-z])/g, '∪').replace(/\\in(?![a-z])/g, '∈').replace(/\\infty(?![a-z])/g, '∞').replace(/^\s*\\?\{\s*[a-z]\s*(?::|\||\\mid)\s*(.*?)\\?\}\s*$/i, '$1');
+    const v = (t.match(/^\s*([a-z])\s*∈/i) || [, 'x'])[1], body = t.replace(/^\s*[a-z]\s*∈\s*/i, '');
+    if (body === t && !/[∞[\]]/.test(t)) return t;
+    const out = body.split('∪').map(p => {
+      const m = p.trim().match(/^([([])([^,()[\]]+),([^,()[\]]+)([)\]])$/); if (!m) return null;
+      const lo = /∞/.test(m[2]) ? '' : `${v} >${m[1] === '[' ? '=' : ''} ${m[2].trim()}`, hi = /∞/.test(m[3]) ? '' : `${v} <${m[4] === ']' ? '=' : ''} ${m[3].trim()}`;
+      return [lo, hi].filter(Boolean).join(' and ') || null;
+    });
+    return out.every(Boolean) ? out.join(' or ') : t;
+  }
+  // Written the way students write it ("2 sin x cos x", "sin²x", "log₂ 8", "2πr"): brackets round what each function works on,
+  // and a * where things are multiplied. The algebra engine alone reads "2 sin x cos x" as sin(x cos x).
+  const FN = ['arcsin', 'arccos', 'arctan', 'cosec', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh', 'sqrt', 'binom', 'sin', 'cos', 'tan', 'sec', 'csc', 'cot', 'log', 'exp', 'abs', 'ln', 'lg'];
+  const LETTERS = ['alpha', 'beta', 'gamma', 'delta', 'theta', 'lamda', 'sigma', 'omega', 'phi', 'mu', 'pi'];
+  function spell(text) {
+    const toks = []; let m, rest = text;
+    while (rest) {
+      if ((m = rest.match(/^\s+/))) toks.push({ k: ' ', t: ' ' });
+      // 1.2e3 and 1e-3 are standard form; "2e-3" is 2e take away 3.
+      else if ((m = rest.match(/^(?:\d+\.\d*|\.\d+|1(?=e)|\d+(?=e\+?\d))e[+-]?\d+(?![\d^.])/i)) || (m = rest.match(/^(?:\d+(?:\.\d+)?|\.\d+)/))) toks.push({ k: 'n', t: m[0] });
+      else if ((m = rest.match(/^(or|and)(?![a-z])/i)) && (!toks.length || toks[toks.length - 1].k === ' ')) toks.push({ k: 'w', t: ` ${m[0].toLowerCase()} ` });
+      else if ((m = rest.match(new RegExp(`^(${FN.join('|')})`)))) toks.push({ k: 'f', t: m[0] });
+      else if ((m = rest.match(new RegExp(`^(${LETTERS.join('|')})(?:_\\(?\\w+\\)?)?`)) || rest.match(/^[a-z](?:_\d+|_[a-z](?![a-z]))?/i))) toks.push({ k: 'v', t: m[0] });
+      else { m = [rest[0]]; toks.push({ k: { '(': '(', ')': ')' }[rest[0]] || 'o', t: rest[0] }); }
+      rest = rest.slice(m[0].length);
+    }
+    let i = 0;
+    const skip = () => { while (toks[i]?.k === ' ') i++; };
+    const group = () => { i++; const inner = run(true); if (toks[i]?.k === ')') i++; else throw new Error('bracket'); return `(${inner})`; };
+    const power = () => { // "^2", "^(1/2)", "^-3"
+      if (toks[i]?.t !== '^') return '';
+      i++; skip(); let sign = ''; if (/^[-+]$/.test(toks[i]?.t)) { sign = toks[i++].t; skip(); }
+      const x = toks[i]; if (!x) throw new Error('power');
+      const p = x.k === '(' ? group() : x.k === 'f' ? func() : (i++, x.t);
+      return sign ? `^(${sign}${p})` : `^${p}`;
+    };
+    function func() {
+      let name = toks[i++].t, base = '', pow = '';
+      if (toks[i]?.t === '_') { i++; base = toks[i]?.k === '(' ? group().slice(1, -1) : toks[i++]?.t || ''; }
+      if (toks[i]?.t === '^') pow = power();
+      if (name === 'log' && !base && toks[i]?.k === 'n' && /^\d+$/.test(toks[i].t) && (toks[i + 1]?.k === '(' || (toks[i + 1]?.k === ' ' && /[nv(]/.test(toks[i + 2]?.k)))) base = toks[i++].t; // log2 8, log2(x)
+      skip(); let arg = '';
+      if (toks[i]?.k === '(') { arg = group(); if (name !== 'sqrt' && name !== 'abs' && !pow && toks[i]?.t === '^') pow = power(); }
+      else {
+        const parts = []; let letter = false;
+        if (/^[-+]$/.test(toks[i]?.t) && /[nv]/.test(toks[i + 1]?.k)) parts.push(`${toks[i++].t}1`);
+        while (toks[i]) {
+          if (toks[i].k === ' ') { let j = i; while (toks[j]?.k === ' ') j++; if (letter || !/[nv]/.test(toks[j]?.k)) break; i = j; }
+          if (toks[i].k === 'n' && !letter) parts.push(toks[i++].t + power());
+          else if (toks[i].k === 'v') { letter ||= toks[i].t !== 'pi'; parts.push(toks[i++].t + power()); }
+          else if (toks[i].k === '(' && parts.length && !letter) { parts.push(group() + power()); letter = true; }
+          else if (toks[i].k === 'f' && !parts.length) { parts.push(func()); break; }
+          else break;
+        }
+        if (!letter && /\bpi\b/.test(parts.join(' ')) && toks[i]?.t === '/' && toks[i + 1]?.k === 'n') { parts[parts.length - 1] += `/${toks[i + 1].t}`; i += 2; } // sin pi/3
+        if (!parts.length) throw new Error('function');
+        arg = `(${parts.join('*')})`;
+      }
+      if (/^\^\(?-1\)?$/.test(pow) && /^(sin|cos|tan)$/.test(name)) { name = `a${name}`; pow = ''; }
+      if (name === 'lg') name = 'log';
+      const out = base ? `${name}(${arg.slice(1, -1)},${base})` : `${name}${arg}`;
+      return pow ? `(${out})${pow}` : out;
+    }
+    function run(inside) {
+      let out = '', done = false; // done: something stands before this, so a * may be needed
+      while (i < toks.length) {
+        const x = toks[i], gap = x.k === ' ';
+        if (gap) { i++; if (toks[i]?.k === 'n' && done === 'n') out += ' '; continue; }
+        if (x.k === ')') { if (inside) break; throw new Error('bracket'); }
+        if (/^[nvf(]$/.test(x.k)) {
+          const fg = done === 'fg' && x.k === '(', two = done === 'n' && x.k === 'n';
+          if (done && !fg && !two) out += '*';
+          if (x.k === 'f') { out += func(); done = true; } else if (x.k === '(') { out += group(); done = true; } else { out += x.t; i++; done = x.k === 'n' ? 'n' : /^[fgh]$/.test(x.t) && toks[i]?.k === '(' ? 'fg' : true; }
+        } else { out += x.t === '^' ? power() : (i++, x.t); done = x.t === '^' || x.t === '!'; }
+      }
+      return out;
+    }
+    return run(false);
   }
   // Student-typed maths (or LaTeX from the maths keyboard) -> text the algebra engine reads.
+  const UNIT = /(\d|\))\s*(?:cm|mm|km|kg|rad(?:ians?)?|units?)(?:\s*\^?\(?[23]\)?)?\s*$/i;
   function toSympy(s) {
-    let t = longTex(s || '').replace(/\\\(|\\\)|\$/g, '').replace(/\\left|\\right/g, '').replace(/[−–]/g, '-').replace(/×|\\times|\\cdot/g, '*').replace(/÷/g, '/')
+    const t = plainMaths(ranges(s ?? '')).replace(UNIT, '$1').replace(/^\s*[£$€]\s*/, '');
+    try { return spell(t).trim(); } catch { return t; } // the engine then says it could not read it
+  }
+  function plainMaths(s) {
+    let t = thousands(unpower(vulgar(longTex(s || '')))).replace(/\\(?:mathbf|mathrm|mathit|text|operatorname|underline|vec|bm|boxed)\s*(?:\{([^{}]*)\}|([a-z]))/gi, '$1$2').replace(/\\binom\{([^{}]*)\}\{([^{}]*)\}/g, 'binom($1,$2)').replace(/(?<![\w.])\^?\{?(\d+)\}?\s*C\s*_?\{?(\d+)\}?/g, 'binom($1,$2)')
+      .replace(/(?<![\d.\w])(\d+)\s+(\d+)\/(\d+)/g, '($1+$2/$3)').replace(/(\d)\s*x\s*(?=10\s*\^)/g, '$1*')
+      .replace(/(\d+(?:\.\d+)?)\s*\\?%/g, '($1/100)').replace(/[·⋅∙]/g, '*').replace(/;/g, ',').replace(/=>/g, '>=').replace(/=</g, '<=').replace(/\\[{}]/g, m => (m === '\\{' ? '(' : ')'))
+.replace(/\\\(|\\\)|\$/g, '').replace(/\\left|\\right/g, '').replace(/[−–]/g, '-').replace(/×|\\times|\\cdot/g, '*').replace(/÷/g, '/')
       .replace(/≤|\\leq?(?![a-z])/g, '<=').replace(/≥|\\geq?(?![a-z])/g, '>=').replace(/\\lt(?![a-z])/g, '<').replace(/\\gt(?![a-z])/g, '>').replace(/\\pm(?![a-z])/g, '±').replace(/\|([^|]+)\|/g, 'abs($1)');
     // From the inside out: a power inside a fraction first, then the fraction.
     for (let i = 0; i < 8; i++) t = t.replace(/\^\{([^{}]*)\}/g, '^($1)').replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '(($1)/($2))').replace(/\\sqrt\[(\d+)\]\{([^{}]*)\}/g, '(($2)^(1/$1))').replace(/\\sqrt\{([^{}]*)\}/g, 'sqrt($1)');
     t = t.replace(/√\s*(\d+|[a-z]|\([^()]*\))/gi, 'sqrt($1)').replace(/²/g, '^2').replace(/³/g, '^3').replace(/\\pi|π/g, 'pi').replace(/\\ln/g, 'ln').replace(/\\(sin|cos|tan|sec|cosec|cot|arcsin|arccos|arctan|log|alpha|beta|gamma|delta|theta|phi|mu|sigma|omega)(?![a-z])/g, '$1').replace(/\\lambda|λ/g, 'lamda').replace(/θ/g, 'theta').replace(/α/g, 'alpha').replace(/β/g, 'beta')
-      .replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\,|\\ |\\;/g, ' ').replace(/^\s*(dy\/dx|f'\(x\)|y'|y)\s*=\s*/i, '').replace(/\+\s*c\s*$/i, '+ c');
+      .replace(/\{/g, '(').replace(/\}/g, ')').replace(/\\[,;: !]|\\quad/g, ' ').replace(/^\s*(dy\/dx|\(\(dy\)\/\(dx\)\)|[fgh](?:'|\^\(?-1\)?)?\s*\([a-z]\)|y')\s*=\s*/i, '').replace(/\+\s*c\s*$/i, '+ c');
     // Degrees count inside sin, cos and tan ("sin 30°"); in "x = 30°" the sign is only a unit.
     t = t.replace(/(?<![a-z])(cosec|sin|cos|tan|sec|cot)([\s^²\d]*?\s*)(\([^()]*\)|\d+(?:\.\d+)?\s*°)/gi, (m, f, p, a) => f + p + a.replace(/(\d+(?:\.\d+)?)\s*°/g, '($1*pi/180)')).replace(/°/g, '');
     return t.trim();
@@ -413,6 +514,7 @@
   // ---------- FSRS fitting: personal weights from the student's own review history ----------
   // Fits the 4 starting stabilities (how long a new card lasts after Again/Hard/Good/Easy) and a forgetting-speed factor
   // by minimising log loss on past reviews. Small and safe: only starts from 400 reviews and keeps values in sensible ranges.
+  const curve = (days, s) => (typeof module !== 'undefined' && module.exports ? require('./logic2.js') : root.Logic2).recall(days, s);
   function fitFsrs(reviews, base) {
     // reviews: [{ first: 1-4 (first grade), days: gap before this review, ok: recalled?, n: review number }]
     const w = [...base];
@@ -422,7 +524,7 @@
       let l = 0, k = 0;
       for (const r of firsts) {
         const s = s0[r.first - 1];
-        const p = Math.max(1e-4, Math.min(1 - 1e-4, Math.pow(1 + (19 / 81) * r.days / s, -0.5))); // the same forgetting curve as Logic2.fsrs
+        const p = Math.max(1e-4, Math.min(1 - 1e-4, curve(r.days, s))); // the same forgetting curve as Logic2.fsrs
         l -= r.ok ? Math.log(p) : Math.log(1 - p); k++;
       }
       return k ? l / k : 0;
@@ -487,7 +589,11 @@
   const stem = w => w.replace(/(ies)$/, 'y').replace(/(ing|ed|es|ly|s)$/, '');
   // Numbers are one value however they are written: "1,000", "50%" and "0.50" match "1000", "50" and ".5". "-5" is not 5.
   const figure = w => { const m = w.match(/^(neg)?(\d*\.?\d+)%?$/); return m ? (m[1] || '') + Number(m[2]) : w; };
-  const keyWords = s => String(s || '').toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(^|[\s(=£$])[-−–](?=[£$]?\.?\d)/g, '$1neg').replace(/neg[£$]/g, 'neg').replace(/[^a-z0-9.%\s-]+/g, ' ').split(/[\s-]+/).map(w => figure(w.replace(/\.$/, ''))).filter(w => w && !STOP.has(w)).map(w => (/^\d/.test(w) ? w : stem(w))).filter(w => w.length > 1 || /\d/.test(w));
+  // Different everyday words for one idea: "goes up" is "rises", "given up" is "forgone".
+  const SAME_WORDS = [[/\b(go(es)?|going|went|gone) up\b|\b(increas(e|es|ed|ing)|rises?|rising|rose|risen|grows?|growing|grew)\b/g, 'rise'], [/\b(go(es)?|going|went|gone) down\b|\b(decreas(e|es|ed|ing)|falls?|falling|fell|fallen|drops?|dropp(ed|ing)|declin(e|es|ed|ing)|reduc(e|es|ed|ing)|lower(s|ed|ing))\b/g, 'fall'],
+    [/\b(gives?|given|giving|gave) up\b|\bfore?gone\b|\bsacrific(e|es|ed|ing)\b/g, 'forgone'], [/\b(do(es)?|did|has|have|is|are)( not|n['’]t) chang(e|ed|ing)\b|\b(stay|remain|keep)s? (the same|constant|unchanged)\b|\bunchanged\b/g, 'unchanged']];
+  const sameWords = s => SAME_WORDS.reduce((t, [re, w]) => t.replace(re, w), String(s || '').toLowerCase());
+  const keyWords = s => sameWords(s).replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(^|[\s(=£$])[-−–](?=[£$]?\.?\d)/g, '$1neg').replace(/neg[£$]/g, 'neg').replace(/[^a-z0-9.%\s-]+/g, ' ').split(/[\s-]+/).map(w => figure(w.replace(/\.$/, ''))).filter(w => w && !STOP.has(w)).map(w => (/^\d/.test(w) ? w : stem(w))).filter(w => w.length > 1 || /\d/.test(w));
   function near(a, b) {
     if (a === b) return true;
     if (/\d/.test(a) || /\d/.test(b) || Math.min(a.length, b.length) < 4) return false;
@@ -513,13 +619,28 @@
     const want = [...new Set(keyWords(answer))], got = keyWords(typed);
     if (!want.length) return String(typed).trim().toLowerCase() === String(answer).trim().toLowerCase() ? 100 : 0;
     const hit = want.filter(w => got.some(g => near(g, w))), pct = Math.round((hit.length / want.length) * 100);
-    // "X is not Y" has all the words of "X is Y" but says the opposite: never "Knew it".
-    return isNot(typed) !== isNot(answer) || isOpposite(typed, answer) ? Math.min(pct, 60) : pct;
+    // "X is not Y" has all the words of "X is Y" but says the opposite: never "Knew it". "Shifts left" for "shifts right" is just wrong.
+    if (isOpposite(typed, answer) || otherSign(typed, answer) || (want.length <= 5 && otherNumber(typed, answer))) return Math.min(pct, 35);
+    return isNot(sameWords(typed)) !== isNot(sameWords(answer)) || turned(typed, answer) ? Math.min(pct, 55) : pct;
   }
   // "Price falls" for "price rises": every other word fits, but it is the opposite. Only when each side has just one of the two.
   const PAIRS = [[/\b(ris(e|es|ing)|rose|increas\w*|grows?|goes up)\b/i, /\b(falls?|falling|fell|decreas\w*|drops?|goes down)\b/i], [/\b(high|higher)\b/i, /\b(low|lower)\b/i], [/\b(more|greater)\b/i, /\b(less|fewer)\b/i],
     [/\bleft\b/i, /\bright\b/i], [/\bpositive\b/i, /\bnegative\b/i], [/\belastic\b/i, /\binelastic\b/i], [/\binternal\b/i, /\bexternal\b/i], [/\bbelow\b/i, /\babove\b/i], [/\bexports?\b/i, /\bimports?\b/i], [/\bappreciat\w*/i, /\bdepreciat\w*/i]];
   const isOpposite = (a, b) => PAIRS.some(([x, y]) => (x.test(a) && !y.test(a) && y.test(b) && !x.test(b)) || (y.test(a) && !x.test(a) && x.test(b) && !y.test(b)));
+  // The same in a longer answer that has both words: "lower interest rates" where the answer says "higher interest rates".
+  function turned(a, b) {
+    const sides = s => {
+      const w = sameWords(s).split(/[^a-z0-9]+/).filter(x => x && !STOP.has(x)), at = new Map();
+      w.forEach((x, i) => PAIRS.forEach((p, k) => { const d = p[0].test(x) ? 0 : p[1].test(x) ? 1 : -1; if (d >= 0) [`<${w[i - 1]}`, `>${w[i + 1]}`].forEach(n => { const key = k + n; at.set(key, (at.get(key) || 0) | (d + 1)); }); }));
+      return at;
+    };
+    const x = sides(a), y = sides(b);
+    return [...x].some(([k, d]) => !k.endsWith('undefined') && y.has(k) && !(d & y.get(k)));
+  }
+  // "MR > MC" for "MR = MC", and "type 1 error" for "type 2 error".
+  const signs = s => (String(s).replace(/≥/g, '>=').replace(/≤/g, '<=').match(/[<>]=?|=/g) || []).join('');
+  const otherSign = (a, b) => { const x = signs(a), y = signs(b); return !!x && !!y && x.length === y.length && x !== y && (keyWords(a)[0] === keyWords(b)[0] || !/[<>]/.test(x + y)); };
+  const otherNumber = (a, b) => { const n = s => keyWords(String(s).replace(/\b(type|stage|level|phase|h)\s?(iii|ii|i)\b/gi, (m, w, r) => `${w} ${r.length}`)).map(w => w.replace(/^h(?=\d$)/, '')).filter(w => /^(neg)?\d+(\.\d+)?$/.test(w)), x = n(a), y = n(b); return x.length > 0 && y.length > 0 && !x.some(v => y.includes(v)); };
   const isNot = s => /\b(not|never|cannot)\b|n['’]t\b/i.test(String(s));
   // Offline brain dump check: the key sentences of the notes, and which ones the dump covers.
   function dumpCheck(notes, dump, max = 15) {
@@ -557,7 +678,7 @@
 
   // Marks on offer when the card is an exam question with a mark scheme: "[4 marks]" in the question, else the "(1)"s in the answer.
   const schemeMarks = (q, a) => Number(String(q).match(/\[(\d{1,2})\s*marks?\]/i)?.[1]) || (String(a).match(/\(\d\)/g) || []).reduce((n, m) => n + Number(m[1]), 0);
-  const api = { schemeCheck, answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, checkQuantity, position, GEN, makeQuestion, quickCheck, toSympy, fitFsrs, ics, specPoints, bestHours };
+  const api = { schemeCheck, answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, checkQuantity, position, GEN, makeQuestion, quickCheck, toSympy, plainMaths, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);
