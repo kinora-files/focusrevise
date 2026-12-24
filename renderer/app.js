@@ -11,7 +11,7 @@ const DEFAULTS = {
   },
   timing: { again: 0, hard: 1, boxes: [1, 3, 7, 21], againAfter: 3, hardAfter: 0 },
   tasks: [], exams: [], decks: [], folders: [], daily: {}, papers: [], focusLog: {}, results: [], toured: false, bank: [],
-  activity: {}, marked: [], redo: [], seen: [], aiUse: {}, mcqBank: [], mcqSeen: [], aiCache: {},
+  activity: {}, marked: [], redo: [], seen: [], aiUse: {}, mcqBank: [], mcqSeen: [], mcqWrong: [], aiCache: {},
   checklist: {}, badges: [], warmups: {}, mocks: [],
 };
 // features.js adds to these: run after each render, each timer second, and on each key press (return true to stop the key).
@@ -538,7 +538,10 @@ const views = {
   search() {
     const q = searchUI.q.trim().toLowerCase();
     if (!q) return '<h1>Search</h1><p class="lead">Type in the search box to find tasks, flashcards, papers, topics and pages.</p>';
-    const has = (...xs) => xs.some(x => String(x || '').toLowerCase().includes(q));
+    // Every word typed must be there, in any order; a word with a slip in it still counts if nothing matches exactly.
+    const typed = q.split(/\s+/), find = slip => (...xs) => { const t = xs.join(' ').toLowerCase(); return t.includes(q) || typed.every(w => t.includes(w)) || (slip && typed.every(w => t.includes(w) || t.split(/[^a-z]+/).some(x => Logic2.closeWord(w, x)))); };
+    let has = find(false);
+    if (![...state.decks.flatMap(d => [d.name, ...d.cards.flatMap(c => [c.front, c.back])]), ...state.tasks.map(t => t.text), ...state.papers.map(p => p.original), ...(state.notes || []).map(n => n.name), ...state.results.map(r => r.topic)].some(x => has(x))) has = find(true);
     const pages = [...document.querySelectorAll('.nav')].filter(b => has(b.textContent)).map(b =>
       `<div class="task"><span>${esc(b.textContent.trim())}</span><button class="btn small" data-act="go" data-view="${b.dataset.view}">Open</button></div>`);
     const tasks = state.tasks.filter(t => has(t.text, t.subject)).map(t =>
@@ -550,7 +553,9 @@ const views = {
     const topics = Logic.weakTopics(state.results).filter(r => has(r.topic, r.subject)).map(r =>
       `<div class="task"><span>📈 ${esc(r.topic)} <span class="muted">· ${esc(r.subject)}</span></span>${pctTag(r.avg)}
         <button class="btn ghost small" data-act="weak-go" data-to="explain" data-subject="${esc(r.subject)}" data-topic="${esc(r.topic)}">💡 Explain</button></div>`);
-    const all = [...pages, ...tasks, ...topics, ...cards, ...papers];
+    const notes = (state.notes || []).filter(n => has(n.name) || (n.chunks || []).some(c => has(c.text))).map(n =>
+      `<div class="task"><span>📝 ${esc(n.name)}</span><button class="btn small" data-act="go" data-view="notes">Notes</button></div>`);
+    const all = [...pages, ...tasks, ...topics, ...notes, ...cards, ...papers];
     return `<h1>Search: "${esc(searchUI.q)}"</h1>
       ${all.length ? `<div class="card">${all.slice(0, 60).join('')}${all.length > 60 ? `<p class="muted">And ${all.length - 60} more: type another word to narrow it down.</p>` : ''}</div>` : '<p class="muted">Nothing found.</p>'}
       <div class="row"><button class="btn ghost" data-act="search-explain">💡 Explain "${esc(searchUI.q)}" instead</button></div>`;
@@ -938,7 +943,13 @@ function nextCard(card, g, now = Logic.today()) {
   const up = Logic.review(card, g, now, state.timing);
   if (!state.settings.smart || !window.Logic2) return up;
   const f = Logic2.fsrs(card, g, now, state.timing.boxes);
-  return { ...up, s: f.s, d: f.d, last: f.last, due: g === 'again' ? up.due : now + Logic2.spreadGap(f.days, card.id, examIn(card)) * Logic.DAY };
+  return { ...up, s: f.s, d: f.d, last: f.last, due: g === 'again' ? up.due : now + Logic2.spreadGap(f.days, card.id, examIn(card), dayLoad(card, now)) * Logic.DAY };
+}
+// How many other cards are due in 1, 2, 3… days, so no day gets a pile.
+function dayLoad(card, now) {
+  const load = [];
+  for (const d of state.decks) for (const c of d.cards) if (c.due > now && !c.susp && c.id !== card.id) { const n = Math.round((c.due - now) / Logic.DAY); load[n] = (load[n] || 0) + 1; }
+  return load;
 }
 // Days until the next exam in the card's subject (after today), or undefined.
 function examIn(card) {
@@ -1478,6 +1489,8 @@ function mcqTestView() {
           : last ? '<button class="btn" data-act="mcq-finish">Finish and see my score</button>' : '<button class="btn" data-act="mcq-move" data-d="1">Next →</button>'}
         <button class="btn ghost small" data-act="mcq-quit">Stop</button></div></div>`;
 }
+// Wrong answers come back in later tests (Logic2.wrongFirst).
+function mcqNote(qs, picks) { qs.forEach((q, i) => { if (q.id && picks[i] != null) state.mcqWrong = Logic2.noteAnswer(state.mcqWrong, q.id, picks[i] === q.answer, todayStr()); }); }
 function mcqClock() {
   const left = Math.max(0, Math.round((mcqUI.ends - Date.now()) / 1000));
   return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
@@ -1501,7 +1514,7 @@ function mcqDoneView() {
       <p class="muted">${esc(q.why)}</p></div>`; }).join('')}`;
 }
 async function mcqStart(ctx, btn) {
-  const pool = Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen);
+  const pool = Logic2.wrongFirst(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), state.mcqWrong, todayStr(), ctx.count);
   let qs = Logic.spread(pool, ctx.topic, ctx.count);
   // Up to 2 rounds: some AI questions fail the checks (wrong working, off topic), so top up what's missing.
   for (let round = 0; round < 2 && qs.length < ctx.count; round++) {
@@ -1538,6 +1551,7 @@ const actions = {
   'mcq-quit': () => {
     const m = mcqUI, done = m.qs.filter((q, i) => m.picks[i] != null);
     if (m.mode !== 'learn' && done.length && !confirm('Stop this test? It is not marked or saved.')) return;
+    if (!m.again) mcqNote(m.qs, m.picks);
     state.mcqSeen = [...new Set([...done.map(q => q.id), ...state.mcqSeen])].slice(0, 2000); save(); // or the same questions come first next time
     m.phase = 'setup'; render();
   },
@@ -1548,7 +1562,11 @@ const actions = {
     if (unanswered && Date.now() < m.ends && !confirm(`${unanswered} question${unanswered === 1 ? ' is' : 's are'} not answered. Finish anyway?`)) return;
     const right = m.qs.filter((q, i) => m.picks[i] === q.answer).length;
     // "Try these again" comes straight after seeing the answers: good practice, but not a fair score for My progress.
-    if (m.again) logActivity(); else record(m.ctx.subject, m.ctx.topic || 'Multiple choice', (right / m.qs.length) * 100, 'mcq');
+    if (m.again) logActivity(); else {
+      record(m.ctx.subject, m.ctx.topic || 'Multiple choice', (right / m.qs.length) * 100, 'mcq');
+      if (Logic.topicList(m.ctx.topic).length !== 1) Logic2.topicScores(m.qs, m.picks).forEach(t => state.results.push({ date: todayStr(), subject: m.ctx.subject, topic: t.topic, pct: t.pct, kind: 'mcq' }));
+      mcqNote(m.qs, m.picks);
+    }
     state.mcqSeen = [...new Set([...m.qs.map(q => q.id), ...state.mcqSeen])].slice(0, 2000); save();
     m.phase = 'done'; render(); view.scrollTop = 0;
   },

@@ -39,11 +39,17 @@
   const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   // examIn: days until this subject's next exam. A gap that would jump over an exam over 3 weeks away ends in the last
   // 3 weeks before it, spread out. Nearer than that the card has just been seen, and once more would only pile up work.
-  function spreadGap(days, id, examIn) {
+  // load[n]: cards already due in n days. Like Anki, the card goes to the lightest day near its own.
+  function spreadGap(days, id, examIn, load) {
     const part = (from, to, by) => by * Math.max(0, Math.min(days, to) - from);
     const by = days < 3 ? 0 : Math.round(1 + part(2.5, 7, 0.15) + part(7, 20, 0.1) + part(20, 1e9, 0.05));
-    let n = by ? Math.max(2, days - by + hash(id) % (2 * by + 1)) : days;
-    if (examIn > 21 && n >= examIn) n = Math.max(1, examIn - 1 - (hash(id) >>> 3) % 20);
+    const h = hash(id), light = (from, to) => {
+      const size = to - from + 1; let best = 0;
+      for (let k = 0; k < size; k++) { const n = from + (h + k) % size; if (!best || (load[n] || 0) < (load[best] || 0)) best = n; }
+      return best;
+    };
+    let n = !by ? days : load ? light(Math.max(2, days - by), days + by) : Math.max(2, days - by + h % (2 * by + 1));
+    if (examIn > 21 && n >= examIn) n = load ? light(examIn - 20, examIn - 1) : Math.max(1, examIn - 1 - (h >>> 3) % 20);
     return n;
   }
 
@@ -119,10 +125,27 @@
   const STOP = new Set('the a an and or of to in on for is are was were be by with as at it this that from which what how why when'.split(' '));
   const words = t => String(t).toLowerCase().replace(/[^a-z0-9£%\s-]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !STOP.has(w))
     .map(w => w.replace(/(ing|ed|es|s)$/, '') || w);
+  // The same word with a slip in it: 1 wrong, missing, extra or swapped letter in 5 (MiniSearch's rule).
+  function closeWord(a, b) {
+    const max = Math.round(Math.max(a.length, b.length) * 0.2); if (a === b) return true;
+    if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > max || /\d/.test(a + b)) return false;
+    let prev = [], row = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) {
+        next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1]));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], prev[j - 2] + 1);
+      }
+      prev = row; row = next;
+    }
+    return row[b.length] <= max;
+  }
   function searchChunks(chunks, query, top = 5) {
-    const q = [...new Set(words(query))];
+    let q = [...new Set(words(query))];
     if (!q.length || !chunks.length) return [];
-    const docs = chunks.map(c => words(c.text));
+    const docs = chunks.map(c => words(c.text)), all = new Set(docs.flat());
+    // A word that is nowhere in the notes: use the words it is the start of, or a slip of the pen away from.
+    q = [...new Set(q.flatMap(t => { if (all.has(t)) return [t]; const l = [...all]; const p = t.length > 2 ? l.filter(w => w.startsWith(t)) : []; return p.length ? p.slice(0, 5) : l.filter(w => closeWord(t, w)).slice(0, 3); }))];
     const avg = docs.reduce((a, d) => a + d.length, 0) / docs.length || 1;
     const df = Object.fromEntries(q.map(t => [t, docs.filter(d => d.includes(t)).length]));
     return chunks.map((c, i) => {
@@ -161,6 +184,28 @@
     const c = {};
     list.forEach(m => { c[m.why] = (c[m.why] || 0) + 1; });
     return Object.entries(c).sort((a, b) => b[1] - a[1]);
+  }
+
+  // Multiple choice questions got wrong come back: the next day, then 2, 7 and 21 days after that, until each is right.
+  // list: [{ id: 'w:' + question id, n: times right since, due }]. Right on the same day proves little: the answer was just shown.
+  const wrongId = id => `w:${id}`;
+  function noteAnswer(list, id, ok, today) {
+    const old = (list || []).find(w => w.id === wrongId(id)), rest = (list || []).filter(w => w !== old);
+    if (!ok) return [{ id: wrongId(id), n: 0, due: addDays(today, 1) }, ...rest].slice(0, 400);
+    if (!old || old.due > today) return list || [];
+    return old.n + 1 > RETEST.length ? rest : [{ ...old, n: old.n + 1, due: addDays(today, RETEST[old.n]) }, ...rest];
+  }
+  // Questions due again go first, but fill at most a third of the test.
+  function wrongFirst(pool, list, today, count) {
+    const due = new Map((list || []).filter(w => w.due <= today).map(w => [w.id, w.due]));
+    const back = pool.filter(q => due.has(wrongId(q.id))).sort((a, b) => due.get(wrongId(a.id)).localeCompare(due.get(wrongId(b.id)))).slice(0, Math.max(1, Math.floor(count / 3)));
+    return [...back, ...pool.filter(q => !back.includes(q))];
+  }
+  // A test on several topics is a score for each topic with 2 questions or more, so weak topics show up.
+  function topicScores(qs, picks) {
+    const g = new Map();
+    qs.forEach((q, i) => { const t = String(q.topic || '').trim(); if (!t) return; const x = g.get(t.toLowerCase()) || { topic: t, n: 0, right: 0 }; x.n++; if (picks[i] === q.answer) x.right++; g.set(t.toLowerCase(), x); });
+    return [...g.values()].filter(x => x.n > 1).map(x => ({ topic: x.topic, n: x.n, pct: Math.round((x.right / x.n) * 100) }));
   }
 
   // ---------- Command words ----------
@@ -389,6 +434,6 @@
     return null;
   }
 
-  const api = { wrongSum, retests, readiness, dayPlan, checkBackup, PURE, BOOK, bookChapters, inChapters, chapters, DAY, fsrs, setStart, W, spreadGap, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  const api = { noteAnswer, wrongFirst, topicScores, closeWord, wrongSum, retests, readiness, dayPlan, checkBackup, PURE, BOOK, bookChapters, inChapters, chapters, DAY, fsrs, setStart, W, spreadGap, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

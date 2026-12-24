@@ -127,6 +127,16 @@ def same(u, v, step=False):
                 if step and isinstance(B, FiniteSet) and not done(A) and B.is_subset(A):
                     return True
                 break
+        # A formula turned round ("v = u + at", then "t = (v - u)/a"): solve the first one for the letter on its own.
+        if len(fs) > 1:
+            for s in {e.lhs for e in (u, v) if e.lhs.is_Symbol} & u.free_symbols & v.free_symbols:
+                try:
+                    A, B = solve(u, s), solve(v, s)
+                except Exception:
+                    continue
+                # In working, "u = sqrt(v^2 - 2as)" may leave the negative root out: lengths and speeds are positive.
+                if A and B and all(any(zero(p - q) for p in A) for q in B) and (len(A) == len(B) or (step and s == v.lhs)):
+                    return True
         r = simplify(d1 / d2)
         return bool(r.is_number and r != 0)
     if isinstance(u, Equality) or isinstance(v, Equality):
