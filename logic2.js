@@ -97,12 +97,48 @@
   // ---------- Reading helpers ----------
   // Rough English syllables (good enough for colouring and the word helper).
   function syllables(word) {
-    const w = String(word);
-    if (w.length <= 3 || !/[aeiouy]/i.test(w)) return [w];
-    const parts = w.match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy]*$|[^aeiouy](?=[^aeiouy]))?/gi) || [w];
-    // A silent final "e" ("make") is not its own syllable.
-    if (parts.length > 1 && /^[^aeiouy]*e$/i.test(parts[parts.length - 1]) && !/le$/i.test(w)) parts.splice(-2, 2, parts[parts.length - 2] + parts[parts.length - 1]);
-    return parts.join('') === w ? parts : [w];
+    const w = String(word), s = w.toLowerCase(), n = s.length;
+    if (n <= 3 && !/^(ion|via|bio|duo|ego|any|era|ado|ago|idea)$/.test(s) || !/[aeiouy]/.test(s) || !/^[a-z]+$/.test(s)) return /^[a-z]+['’][a-z]+$/.test(s) && n > 4 ? (p => [...p.slice(0, -1), p[p.length - 1] + w.slice(w.search(/['’]/))])(syllables(w.slice(0, w.search(/['’]/)))) : [w];
+    // Which letters are vowels here: "y" after a letter with no vowel behind it ("syn", "cy") but not in "loyal"; not the u of "qu" and "gua".
+    const isV = i => /[aeiou]/.test(s[i] || '') ? !(s[i] === 'u' && (s[i - 1] === 'q' || (s[i - 1] === 'g' && /[aeio]/.test(s[i + 1] || '') && /^(gue|gui|gua[rn])/.test(s.slice(i - 1))))) : s[i] === 'y' && i > 0 && !/[aeiou]/.test(s[i + 1] || '') || s[i] === 'y' && i > 0 && !/[aeiou]/.test(s[i - 1]);
+    // The silent e: "make", "makes", "liked", "movement", "careful", "homework".
+    const END = /^(s|d|ment|ments|mental|mentally|ful|fully|less|lessly|lessness|ness|ly|work|land|line|book|shop|room|time|side|some|ways?|proof|keeper|stone|ship|like|wood|ville|light|bridge)?$/;
+    const silent = i => s[i] === 'e' && i > 1 && !isV(i - 1) && /[aeiouy]/.test(s.slice(0, i - 1)) && !(i === 2 && !isV(0)) && END.test(s.slice(i + 1)) && !/[^aeiouylr]le$/.test(s.slice(0, i + 1))
+      && !(s[i + 1] === 's' && i + 2 === n && /([sxzcg]|sh|ch)$/.test(s.slice(0, i))) && !(s[i + 1] === 'd' && i + 2 === n && /[td]$/.test(s.slice(0, i))) && !(/^(ly|line|like|land|room|time|side|light)$/.test(s.slice(i + 1)) && /[^aeiou][^aeiou]$/.test(s.slice(0, i)) && !/(nc|ns|rg|rs|rv|lv|dg|th|st|rc|ng)$/.test(s.slice(0, i)));
+    // Two vowels next to each other that are said apart: "sci-ence", "cre-ate", "vi-o-lin", "du-al", "do-ing".
+    const apart = i => {
+      const a = s[i], b = s[i + 1], pre = s.slice(0, i), rest = s.slice(i + 1), two = a + b;
+      if (/^ing(s|ly)?$/.test(rest)) return true;
+      if (two === 'ia') return !(/[cs]$/.test(pre) && /^ans?$/.test(rest)) && (!(/[ctsg]$/.test(pre) && /^a(l|bl[ey])/.test(rest) && !/(so|cel)$/.test(pre)) && !/(marr|carr|parl)$/.test(pre) || /(ss|c|t|d|n|l|r|p|v|b)$/.test(pre) && /^at(e|ed|es|ing|ion|ions|or|ive)$/.test(rest));
+      if (two === 'io') return !(/[tscxg]$/.test(pre) && /^(n|us|ns)/.test(rest.slice(1))) && !/(fash|cush)$/.test(pre) && !/^ours?/.test(rest);
+      if (two === 'iu' || two === 'ii' || two === 'uu') return true;
+      if (two === 'ie') return /^(ence|ences|ent|ents|ently|ency|enc\w+|ent\w+|ety|eties|et|etly)$/.test(rest) && !/[tc]$/.test(pre) && !/^(fr)$/.test(pre) && !/(rev|v)$/.test(pre) || /^(sc|cl|d|qu)$/.test(pre) && /^e(n[tc]|t)/.test(rest) || (/^er(s)?$|^est$/.test(rest) && /[^aeiou]$/.test(pre) && pre.length > 1 && !/^(front|cash|p|t)$/.test(pre) && /[aeiouy]/.test(pre));
+      if (two === 'ea') return /(^|[^sbnt])(cr|id|r|ar|oc|cin|nucl|lin|ur|min|br|prot|thr)$/.test(pre) && /^(ate|ated|ates|at[io]\w+|al|als|ally|al[it]\w+|act\w*|n|ns|r)$/.test(rest) && !/^(cr|r|br)(ea)(m|k|d|n|r)?$/.test(pre + 'ea' + rest.slice(1)) || (pre === 'r' && /^(al|act)/.test(rest)) || /^(cr|id|thr|ar)$/.test(pre) && /^a(t|l|s?$)/.test(rest) && !/^(thr|cr)eat(s|en|y)?$/.test(s) && !/treat/.test(s);
+      if (two === 'eo') return !/^(p|g|surg|pig|dung|court|gorg)$/.test(pre) || /^(geo|neo)/.test(s) && i < 3;
+      if (two === 'ua') return !/[qg]$/.test(pre) && !/^(pers|diss)$/.test(pre);
+      if (two === 'ue') return /^(en[tc]|l|ll|t)/.test(rest) && !/[qg]$/.test(pre) && !/^(bl|cl|gl|tr|d)$/.test(pre) || /^(cr|gr|f|d|fl)$/.test(pre) && /^e[lt]/.test(rest);
+      if (two === 'uo') return !/q$/.test(pre); if (two === 'ui') return /^i(t(y|ous|ive|ion)|d(s|ity)?$|n(g|s?$|ed?$))/.test(rest) && !/(b|s|fr|r|q)$/.test(pre) || /^(fl)$/.test(pre);
+      if (two === 'oe') return /^(p|co|cl|n)$/.test(pre) && /^(e[mtx]|el)/.test(rest); if (two === 'oa') return /^(oxid|ax|gen|koal|bo)/.test(s) && /^a$/.test(rest); if (two === 'oo') return /^c$/.test(pre) && /^o(p|r)/.test(rest) && /^coo(rd|pe)/.test(s) || /^(z)$/.test(pre) && /^olog/.test(rest);
+      if (two === 'eu') return /^(us|um|ums)$/.test(rest) && !/^(us)$/.test(s); if (two === 'ei') return /^(ity|ng)/.test(rest) || /^(prot|caff)$/.test(pre) && false || /^(at?h|d)$/.test(pre) && /^i[st]/.test(rest); if (two === 'ae') return false; if (two === 'ao') return true; if (two === 'yi') return true; if (two === 'ay') return false;
+      if (a === 'y' && /[aeiou]/.test(b)) return true;
+      return false;
+    };
+    // Each vowel group is one beat, split where the vowels are said apart.
+    const beats = [];
+    for (let i = 0; i < n; i++) {
+      if (!isV(i) || silent(i)) continue;
+      const last = beats[beats.length - 1];
+      if (last && last[1] === i - 1 && !apart(i - 1)) last[1] = i; else beats.push([i, i]);
+    }
+    if (beats.length < 2) return [w];
+    // Letters between two beats: one goes with the next beat; of more, a pair said together (br, th) or the last one does.
+    const cuts = beats.slice(1).map(([from], k) => {
+      const start = beats[k][1] + 1, mid = s.slice(start, from); if (mid.length < 2) return mid === 'x' ? from : start;
+      if (/^(ck|x)$/.test(mid)) return from; if (/[tdz]l$/.test(mid) && s.slice(from) === 'e') return from - 2; const tail = mid.match(/(sch|thr|chr|phr|shr|scr|spr|str|spl|squ?|[bcdfgkpt]r|[bcfgkps]l|qu|gu|th|ch|sh|ph|wh|dg)$/); // "le" at the end: "ta-ble", "lit-tle"
+      if (tail && !(tail[0] === 'dg' && mid === 'dg')) { const at = from - tail[0].length; return at === start && /^(th|ch|sh|ph)$/.test(mid) ? start : at; }
+      return from - 1;
+    }).map((c, k) => { const m = s.slice(beats[k][1] + 1, c); return /e$/.test(m) || !/e/.test(m) ? c : beats[k][1] + 1 + m.lastIndexOf('e') + 1; }); // never through "move|ment"
+    return [0, ...cuts].map((c, k, all) => w.slice(c, all[k + 1] ?? n));
   }
   // Bold the start of each word so the eye finds it: returns [bold, rest].
   const boldStart = word => { const n = word.length <= 3 ? 1 : Math.ceil(word.length * 0.45); return [word.slice(0, n), word.slice(n)]; };
@@ -137,6 +173,8 @@
   function closeWord(a, b) {
     const max = Math.round(Math.max(a.length, b.length) * 0.2); if (a === b) return true;
     if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > max || /\d/.test(a + b)) return false;
+    // Slips hardly ever change the first letter, but opposites do: inflation/deflation, elastic/inelastic, overt/covert.
+    if (a[0] !== b[0] && !(a[0] === b[1] && a[1] === b[0]) || ['micro macro', 'hyper hypo', 'inter intra'].some(p => { const [x, y] = p.split(' '); return (a.startsWith(x) && b.startsWith(y)) || (a.startsWith(y) && b.startsWith(x)); })) return false;
     let prev = [], row = Array.from({ length: b.length + 1 }, (_, j) => j);
     for (let i = 1; i <= a.length; i++) {
       const next = [i];
@@ -400,14 +438,14 @@
     const p = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
     return z > 0 ? 1 - p : p;
   };
-  const binomial = (n, p, k) => { let t = Math.pow(1 - p, n), sum = t; if (k < 0) return 0; for (let i = 1; i <= Math.min(k, n); i++) { t *= (n - i + 1) / i * p / (1 - p); sum += t; } return sum; };
+  const binomial = (n, p, k) => { if (k >= n) return 1; if (p >= 1) return 0; let t = Math.pow(1 - p, n), sum = t; if (k < 0) return 0; for (let i = 1; i <= Math.min(k, n); i++) { t *= (n - i + 1) / i * p / (1 - p); sum += t; } return sum; };
   // The first wrong sum or probability in an answer, or null.
   // shortcut: reads only plain-number steps and P(X ... k) with one distribution in the question; algebra is left to the AI check.
   function wrongSum(q) {
     const answer = [q.model_answer, q.why, ...(Array.isArray(q.mark_scheme) ? q.mark_scheme : [])].filter(Boolean).join('\n'), all = `${q.question || ''}\n${answer}`;
     for (const m of answer.matchAll(/\\\(([\s\S]*?)\\\)/g)) {
       const sides = m[1].split(/=|\\approx|\\simeq/);
-      if (/\\(pm|mp|ne|neq|text|circ|sin|cos|tan|begin|implies|Rightarrow|bmod)|[<>%:;]|\\[lg]e/.test(sides.slice(0, -1).join('='))) continue;
+      if (/\\(pm|mp|ne|neq|text|circ|sin|cos|tan|sec|cosec|csc|cot|arc\w+|begin|implies|Rightarrow|bmod)|[<>%:;]|\\[lg]e/.test(sides.slice(0, -1).join('='))) continue;
       for (let i = 1; i < sides.length; i++) {
         const right = sides[i].replace(/\\text\s*\{[^}]*\}(\^\{?-?\d\}?)?|\\(dots|ldots|ldotp)|\.\.\.|…/g, ''), a = numeric(sides[i - 1]), b = numeric(right);
         if (a === null || b === null) continue;
@@ -442,6 +480,6 @@
     return null;
   }
 
-  const api = { noteAnswer, wrongFirst, topicScores, closeWord, wrongSum, retests, readiness, dayPlan, checkBackup, PURE, BOOK, bookChapters, inChapters, chapters, DAY, fsrs, setStart, W, spreadGap, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  const api = { noteAnswer, wrongFirst, topicScores, closeWord, wrongSum, phi, binomial, retests, readiness, dayPlan, checkBackup, PURE, BOOK, bookChapters, inChapters, chapters, DAY, fsrs, setStart, W, spreadGap, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

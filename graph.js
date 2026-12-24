@@ -5,20 +5,28 @@
 //        points: [{x, y, label}]}
 (function () {
   // ---------- Safe maths expressions: numbers, x, + - * / ^, brackets, a few functions ----------
-  const FUNCS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, sqrt: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10 };
+  const FUNCS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, sqrt: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, lg: Math.log10, sec: x => 1 / Math.cos(x), cosec: x => 1 / Math.sin(x), csc: x => 1 / Math.sin(x), cot: x => 1 / Math.tan(x),
+    asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, cbrt: Math.cbrt };
+  const INVERSE = { sin: Math.asin, cos: Math.acos, tan: Math.atan }, FN = Object.keys(FUNCS).sort((a, b) => b.length - a.length).join('|');
   function compileFn(src) {
-    const s = String(src || '').toLowerCase().replace(/\s+/g, '').replace(/\*\*/g, '^').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/÷/g, '/')
-      .replace(/(sin|cos|tan|ln|log)\^(\d)(\((?:[^()]|\([^()]*\))*\))/g, '($1$3)^$2'); // sin^2(x)
+    let s = String(src || '').toLowerCase().replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, m => '^(' + [...m].map(c => '0123456789-'['⁰¹²³⁴⁵⁶⁷⁸⁹⁻'.indexOf(c)]).join('') + ')').replace(/\\(left|right|,|;|!| )/g, '').replace(/\\(cdot|times)/g, '*').replace(/\\([a-z]+)/g, '$1').replace(/π/g, 'pi');
+    for (let n = 0; n < 6; n++) s = s.replace(/\^\{([^{}]*)\}/g, '^($1)').replace(/[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '(($1)/($2))').replace(/sqrt\{([^{}]*)\}/g, 'sqrt($1)');
+    s = s.replace(/\s+/g, '').replace(/^(y|[fgh]\(x\))=(?!.*=)/, '').replace(/\*\*/g, '^').replace(/[−–]/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/√(\d+\.?\d*|x|pi)/g, 'sqrt($1)').replace(/√/g, 'sqrt').replace(/arc(sin|cos|tan)/g, 'a$1').replace(/log_\{?(\d+|e)\}?/g, 'log$1:').replace(/log(\d+)(?=\()/g, 'log$1:');
     if (!s || s.length > 120) return null;
-    const toks = s.match(/\d+\.?\d*|\.\d+|sin|cos|tan|sqrt|abs|exp|ln|log|pi|[a-z]|[-+*/^()]/g); // "xe^x" and "xsin(x)" too
+    const toks = s.match(new RegExp('log(?:\\d+|e):|\\d+\\.?\\d*|\\.\\d+|' + FN + '|pi|[a-z]|[-+*/^()|]', 'g')); // "xe^x" and "xsin(x)" too
     if (!toks || toks.join('') !== s) return null;
+    // |x| : a bar opens where a value can't have ended, and closes where one has.
+    let open = 0;
+    toks.forEach((k, n) => { if (k !== '|') return; const p = toks[n - 1], ended = p !== undefined && !/^[-+*/^(]$|^log.*:$|^<$/.test(p) && !FUNCS[p]; if (ended && open) { toks[n] = ')'; open--; } else { toks[n] = '<'; open++; } });
+    if (open) return null;
     // Implicit multiplication: 3x, 2(x+1), x(x-1), )(, 2sin(x)
-    const t = [];
+    const t = [], starred = new Set(); // starred: a * that was written
     toks.forEach((k, i) => {
       const prev = t[t.length - 1];
       const endsValue = prev && (/^[\d.]/.test(prev) || prev === ')' || prev === 'x' || prev === 'pi' || prev === 'e');
-      const startsValue = /^[\d.]/.test(k) || k === '(' || /^[a-z]/.test(k);
+      const startsValue = /^[\d.]/.test(k) || k === '(' || k === '<' || /^[a-z]/.test(k);
       if (endsValue && startsValue) t.push('*');
+      if (k === '*') starred.add(t.length);
       t.push(k);
     });
     let i = 0;
@@ -28,6 +36,7 @@
     function term() { let f = unary(); while (peek() === '*' || peek() === '/') { const op = take(), a = f, b = unary(); f = op === '*' ? x => a(x) * b(x) : x => a(x) / b(x); } return f; }
     function unary() { if (peek() === '-') { take(); const a = unary(); return x => -a(x); } if (peek() === '+') { take(); return unary(); } return power(); }
     function power() { const a = atom(); if (peek() === '^') { take(); const b = unary(); return x => Math.pow(a(x), b(x)); } return a; }
+    const atom2 = () => { if (peek() === '-') { take(); const a = atom(); return x => -a(x); } return atom(); };
     function atom() {
       const k = take();
       if (k === undefined) throw 0;
@@ -36,8 +45,21 @@
       if (k === 'pi') return () => Math.PI;
       if (k === 'e') return () => Math.E;
       if (k === '(') { const f = expr(); if (take() !== ')') throw 0; return f; }
-
-      if (FUNCS[k] && peek() === '(') { const fn = FUNCS[k], a = atom(); return x => fn(a(x)); }
+      if (k === '<') { const f = expr(); if (take() !== ')') throw 0; return x => Math.abs(f(x)); }
+      const base = /^log(\d+|e):$/.exec(k), named = base ? (base[1] === 'e' ? Math.log : v => Math.log(v) / Math.log(+base[1])) : Object.hasOwn(FUNCS, k) ? FUNCS[k] : null;
+      if (named) {
+        // sin²(x) is (sin x)², but sin⁻¹(x) is the inverse, not 1/sin x.
+        let fn = named, p = null;
+        if (peek() === '^') { take(); p = atom2(); if (p(0) === -1 && p(9) === -1) { if (!INVERSE[k]) throw 0; fn = INVERSE[k]; p = null; } }
+        if (peek() === '*') take(); // put in by the rule above: sin^2 x
+        let a;
+        if (peek() === '(' || peek() === '<') a = atom();
+        else { // "sin 2x": the numbers and letters straight after it
+          if (!/^[\d.]|^(x|pi|e)$/.test(peek() ?? '')) throw 0;
+          a = power(); while (peek() === '*' && /^(x|pi|e)$/.test(t[i + 1] ?? '') && !starred.has(i)) { take(); const l = a, r = power(); a = x => l(x) * r(x); }
+        }
+        return p ? x => Math.pow(fn(a(x)), p(x)) : x => fn(a(x));
+      }
       throw 0;
     }
     try { const f = expr(); return i === t.length ? f : null; } catch { return null; }
@@ -51,7 +73,7 @@
     const range = (r, d) => { const a = num(r?.[0]), b = num(r?.[1]); return a !== null && b !== null && b > a ? [a, b] : d; };
     const lines = (Array.isArray(g.lines) ? g.lines : []).slice(0, 6).map(l => {
       const base = { label: txt(l?.label, 30), dashed: !!l?.dashed };
-      if (l?.fn) { const f = compileFn(l.fn); return f ? { ...base, fn: f } : null; }
+      if (l?.fn) { const f = compileFn(l.fn) || compileFn(String(l.fn).replace(/(?<![a-z])[tqpnr](?![a-z])/gi, 'x')); return f ? { ...base, fn: f } : null; }
       const pts = (Array.isArray(l?.points) ? l.points : []).slice(0, 40).map(p => [num(p?.[0]), num(p?.[1])]).filter(p => p[0] !== null && p[1] !== null);
       return pts.length >= 2 ? { ...base, points: pts, curve: !!l.curve } : null;
     }).filter(Boolean);
