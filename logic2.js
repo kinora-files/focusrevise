@@ -2,13 +2,14 @@
 (function (root) {
   const DAY = 86400000;
 
-  // ---------- FSRS-4.5 spaced repetition (open algorithm, default weights) ----------
+  // ---------- FSRS-6 spaced repetition (open algorithm, default weights) ----------
   // Each card keeps stability s (days until recall drops to 90%), difficulty d (1-10) and the day it was last seen.
-  const W = [0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461, 2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755];
+  const W = [0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542];
   const G = { again: 1, hard: 2, good: 3, easy: 4 };
   const clampD = d => Math.min(10, Math.max(1, d));
-  const recall = (days, s) => Math.pow(1 + (19 / 81) * days / s, -0.5);
-  const d0 = g => clampD(W[4] - (g - 3) * W[5]);
+  const FACTOR = Math.pow(0.9, -1 / W[20]) - 1;
+  const recall = (days, s) => Math.pow(1 + FACTOR * days / s, -W[20]);
+  const d0 = g => W[4] - Math.exp(W[5] * (g - 1)) + 1;
   // Old cards (Leitner boxes) get a starting stability from their last gap.
   function fsrsState(card, now, boxes = [1, 3, 7, 21]) {
     if (card.s) return { s: card.s, d: card.d, last: card.last ?? now };
@@ -20,17 +21,30 @@
   function fsrs(card, grade, now, boxes) {
     const g = G[grade] || 3, st = fsrsState(card, now, boxes);
     let s, d;
-    if (!st) { s = W[g - 1]; d = d0(g); }
+    if (!st) { s = W[g - 1]; d = clampD(d0(g)); }
     else {
-      const r = recall(Math.max(0, (now - st.last) / DAY), st.s);
-      d = clampD(W[7] * d0(3) + (1 - W[7]) * (st.d - W[6] * (g - 3)));
-      if (g === 1) s = Math.min(st.s, W[11] * Math.pow(d, -W[12]) * (Math.pow(st.s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - r)));
-      else s = st.s * (Math.exp(W[8]) * (11 - d) * Math.pow(st.s, -W[9]) * (Math.exp(W[10] * (1 - r)) - 1) * (g === 2 ? W[15] : 1) * (g === 4 ? W[16] : 1) + 1);
+      const days = Math.max(0, (now - st.last) / DAY), r = recall(days, st.s);
+      d = clampD(W[7] * d0(4) + (1 - W[7]) * (st.d - W[6] * (g - 3) * (10 - st.d) / 9));
+      if (days < 1) { const up = Math.exp(W[17] * (g - 3 + W[18])) * Math.pow(st.s, -W[19]); s = st.s * (g > 1 ? Math.max(1, up) : up); } // seen again on the same day
+      else if (g === 1) s = Math.min(st.s / Math.exp(W[17] * W[18]), W[11] * Math.pow(st.d, -W[12]) * (Math.pow(st.s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - r)));
+      else s = st.s * (Math.exp(W[8]) * (11 - st.d) * Math.pow(st.s, -W[9]) * (Math.exp(W[10] * (1 - r)) - 1) * (g === 2 ? W[15] : 1) * (g === 4 ? W[16] : 1) + 1);
     }
     s = Math.max(0.1, s);
     // At 90% wanted recall the gap equals the stability. Cap at a year: exams come sooner.
     const days = g === 1 ? 0 : Math.min(365, Math.max(1, Math.round(s)));
     return { s: +s.toFixed(3), d: +d.toFixed(3), last: now, days };
+  }
+
+  // Cards added on one day should not all come back on one day: each gap moves a little, always the same way for one card.
+  const hash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+  // examIn: days until this subject's next exam. A gap that would jump over an exam over 3 weeks away ends in the last
+  // 3 weeks before it, spread out. Nearer than that the card has just been seen, and once more would only pile up work.
+  function spreadGap(days, id, examIn) {
+    const part = (from, to, by) => by * Math.max(0, Math.min(days, to) - from);
+    const by = days < 3 ? 0 : Math.round(1 + part(2.5, 7, 0.15) + part(7, 20, 0.1) + part(20, 1e9, 0.05));
+    let n = by ? Math.max(2, days - by + hash(id) % (2 * by + 1)) : days;
+    if (examIn > 21 && n >= examIn) n = Math.max(1, examIn - 1 - (hash(id) >>> 3) % 20);
+    return n;
   }
 
   // Personal starting stabilities (fitted from the student's own reviews, v1.6). Null puts the defaults back.
@@ -375,6 +389,6 @@
     return null;
   }
 
-  const api = { wrongSum, retests, readiness, dayPlan, checkBackup, PURE, BOOK, bookChapters, inChapters, chapters, DAY, fsrs, setStart, W, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
+  const api = { wrongSum, retests, readiness, dayPlan, checkBackup, PURE, BOOK, bookChapters, inChapters, chapters, DAY, fsrs, setStart, W, spreadGap, fsrsState, recall, autoFreeze, xp, calibration, predicted, syllables, boldStart, reschedule, estimateRatio, searchChunks, chunkPages, cosine, words, equilibrium, MISTAKES, mistakeSummary, COMMANDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic2 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

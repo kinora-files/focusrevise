@@ -110,7 +110,7 @@ details summary { cursor: pointer; font-weight: bold; }
 .bar > span { display: block; height: 100%; border-radius: 99px; }
 .bar .bad { background: var(--bad, #c0392b); } .bar .warn { background: #d4a017; } .bar .good { background: var(--good); }
 .card-img { display: block; max-width: 100%; max-height: 260px; margin: 0 auto 12px; border-radius: 8px; }
-.mocking details { display: none; }
+.mocking details, .mocking .hints, .mocking [data-act=q-hint] { display: none; }
 .mock-bar { align-items: center; }
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
 .day { border: 1px solid var(--line); border-radius: 8px; padding: 6px; min-height: 90px; font-size: 0.8em; }
@@ -402,6 +402,8 @@ button.dl-name:hover { color: var(--accent); text-decoration: underline; }
   #view select, #view input, #view textarea { max-width: 100%; }
   #view label { max-width: 100%; min-width: 0; }
   #view .formula, #view .katex-display { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+  /* Large text: a formula wider than the phone slides inside its own line, not the whole page */
+  #view .q-card p, #view .q-card ul, #view .q-card ol, #view .self label, #view .task > span { max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; overflow-wrap: anywhere; }
 }
 
 /* Marking: the words that earned marks, and the AI's Cancel button */
