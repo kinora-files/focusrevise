@@ -79,40 +79,100 @@
   }
   // The most figures it could be: the zeros in "1200" may or may not count.
   const mostFigs = s => (/\./.test(s) ? sigFigs(s) : String(s).replace(/e.*$/i, '').replace(/\D/g, '').replace(/^0+/, '').length || 1);
-  const PREFIX = { G: 1e9, M: 1e6, k: 1e3, c: 1e-2, m: 1e-3, 'µ': 1e-6, u: 1e-6, n: 1e-9, p: 1e-12 };
-  // Base unit -> [what it measures, factor to SI]
-  const UNITS = {
-    m: ['length', 1], g: ['mass', 1e-3], s: ['time', 1], min: ['time', 60], h: ['time', 3600], J: ['energy', 1], eV: ['energy', 1.602e-19], W: ['power', 1],
-    N: ['force', 1], Pa: ['pressure', 1], V: ['voltage', 1], A: ['current', 1], 'Ω': ['resistance', 1], ohm: ['resistance', 1], C: ['charge', 1], Hz: ['frequency', 1],
-    mol: ['amount', 1], L: ['volume', 1e-3], l: ['volume', 1e-3], m3: ['volume', 1], dm3: ['volume', 1e-3], cm3: ['volume', 1e-6], mm3: ['volume', 1e-9], km3: ['volume', 1e9],
-    m2: ['area', 1], cm2: ['area', 1e-4], mm2: ['area', 1e-6], km2: ['area', 1e6],
-    'm/s': ['speed', 1], 'km/h': ['speed', 1 / 3.6], 'm/s2': ['acceleration', 1], 'kg/m3': ['density', 1], 'g/cm3': ['density', 1000],
-    'mol/dm3': ['concentration', 1], 'g/dm3': ['mass conc.', 1], 'Wh': ['energy', 3600], 'kWh': ['energy', 3.6e6], T: ['magnetic flux density', 1], '°C': ['temperature', 1, 273.15], K: ['temperature', 1],
+  const PREFIX = { T: 1e12, G: 1e9, M: 1e6, k: 1e3, d: 0.1, c: 1e-2, m: 1e-3, 'µ': 1e-6, u: 1e-6, n: 1e-9, p: 1e-12 };
+  // Unit -> [size in SI, powers of m, kg, s, A, K, mol]
+  const BASE = {
+    m: [1, 1], g: [1e-3, 0, 1], s: [1, 0, 0, 1], A: [1, 0, 0, 0, 1], K: [1, 0, 0, 0, 0, 1], '°C': [1, 0, 0, 0, 0, 1], mol: [1, 0, 0, 0, 0, 0, 1],
+    min: [60, 0, 0, 1], h: [3600, 0, 0, 1], day: [86400, 0, 0, 1], year: [31557600, 0, 0, 1], t: [1000, 0, 1], L: [1e-3, 3], l: [1e-3, 3], M: [1000, -3, 0, 0, 0, 0, 1],
+    N: [1, 1, 1, -2], J: [1, 2, 1, -2], eV: [1.602e-19, 2, 1, -2], W: [1, 2, 1, -3], Pa: [1, -1, 1, -2], V: [1, 2, 1, -3, -1], 'Ω': [1, 2, 1, -3, -2], C: [1, 0, 0, 1, 1],
+    Hz: [1, 0, 0, -1], Bq: [1, 0, 0, -1], F: [1, -2, -1, 4, 2], T: [1, 0, 1, -2, -1], Wb: [1, 2, 1, -2, -1], H: [1, 2, 1, -2, -2], Gy: [1, 2, 0, -2], Sv: [1, 2, 0, -2],
   };
+  const ALIAS = { hr: 'h', hrs: 'h', sec: 's', secs: 's', mins: 'min', ohm: 'Ω', ohms: 'Ω', 'Ω': 'Ω', deg: '°C', degC: '°C', days: 'day', years: 'year', yr: 'year', litre: 'L', liter: 'L', metre: 'm', meter: 'm', gram: 'g', gramme: 'g', second: 's', minute: 'min', hour: 'h', mole: 'mol', joule: 'J',
+    newton: 'N', watt: 'W', volt: 'V', amp: 'A', ampere: 'A', pascal: 'Pa', hertz: 'Hz', coulomb: 'C', tesla: 'T', weber: 'Wb', farad: 'F', kelvin: 'K', tonne: 't', becquerel: 'Bq' };
+  const WORD = { kilo: 1e3, mega: 1e6, giga: 1e9, centi: 1e-2, milli: 1e-3, micro: 1e-6, nano: 1e-9, deci: 0.1, pico: 1e-12 };
+  const NAMES = [['length', 'm'], ['mass', 'kg'], ['time', 's'], ['current', 'A'], ['temperature', 'K'], ['amount', 'mol'], ['energy', 'J'], ['power', 'W'], ['force', 'N'], ['pressure', 'Pa'], ['voltage', 'V'], ['resistance', 'Ω'], ['charge', 'C'], ['frequency', 'Hz'], ['magnetic flux density', 'T'],
+    ['volume', 'm^3'], ['area', 'm^2'], ['speed', 'm/s'], ['acceleration', 'm/s^2'], ['density', 'kg/m^3'], ['concentration', 'mol/m^3'], ['momentum', 'kg m/s'], ['specific heat capacity', 'J/kg K'], ['molar energy', 'J/mol'], ['molar mass', 'kg/mol']];
+  // One unit with its prefix ("kJ", "kilojoules"), or null.
+  function unitOf(w) {
+    const one = x => { const u = BASE[x] || (Object.hasOwn(ALIAS, x) && BASE[ALIAS[x]]); return u ? [u[0], Array.from({ length: 6 }, (_, i) => u[i + 1] || 0)] : null; };
+    const by = (u, k) => u && [u[0] * k, u[1]];
+    if (one(w)) return one(w);
+    const word = w.toLowerCase().replace(/(?<=[a-z]{3})s$/, ''), long = word.length > 3 && Object.hasOwn(ALIAS, word) ? one(word) : null; if (long) return long;
+    for (const [p, k] of Object.entries(WORD)) if (word.startsWith(p) && word.length > p.length + 3 && Object.hasOwn(ALIAS, word.slice(p.length))) return by(one(word.slice(p.length)), k);
+    return Object.hasOwn(PREFIX, w[0]) && BASE[w.slice(1)] && !['°C', 'K', 'min', 'h', 'day', 'year', 't', 'M'].includes(w.slice(1)) ? by(one(w.slice(1)), PREFIX[w[0]]) : null;
+  }
+  // Every way to read a unit: "ms^-1" is metres per second or per millisecond, "W/m2K" has the K on the bottom or on the top.
+  // -> [{ f: size in SI, d: 'powers' }], the likeliest first; [] when it can't be read.
+  function unitReadings(raw) {
+    const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+    const s = String(raw).replace(/[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, m => '^' + m.replace(/⁻/, '-').replace(/⁺/, '').replace(/[⁰-⁹¹²³]/g, c => SUP.indexOf(c))).replace(/μ/g, 'µ').replace(/\^\{([-\d]+)\}/g, '^$1').replace(/\^\((-?\d+)\)/g, '^$1')
+      .replace(/º|˚|degrees?(?: c(elsius)?)?|deg C/gi, '°C').replace(/°\s*C+/g, '°C').replace(/\bper\b/gi, '/').replace(/\b(metre|meter|second)s? squared\b/gi, '$1^2').replace(/[*×⋅.]/g, '·').replace(/\s*\/\s*/g, '/').trim();
+    let out = [{ f: 1, d: [0, 0, 0, 0, 0, 0] }], down = 1, open = false, near = false;
+    const toks = s.match(/\/|\(|\)|[A-Za-zµΩ°]+(?:\^?-?\d+)?|[·\s]+|./g) || [];
+    const mul = (r, u, e) => ({ f: r.f * u[0] ** e, d: r.d.map((x, i) => x + u[1][i] * e) });
+    for (const t of toks) {
+      if (t === '/') { down = -1; near = true; continue; }
+      if (t === '(') { open = true; continue; }
+      if (t === ')') { open = false; down = 1; near = false; continue; }
+      if (/^[·\s]+$/.test(t)) continue;
+      const m = t.match(/^([A-Za-zµΩ°]+)(?:\^?(-?\d+))?$/); if (!m) return [];
+      const e = Number(m[2] || 1), w = m[1], ways = [], whole = unitOf(w), pair = [];
+      const sym = x => (/^[A-Za-zµ]{4,}$/.test(x) ? null : unitOf(x)); // "watts" is not watt-seconds
+      if (!whole || e < 0) for (let i = 1; i < w.length; i++) {
+        const a = sym(w.slice(0, i)), b = sym(w.slice(i)); if (a && b) pair.push([[a, 1], [b, e]]);
+        if (a) for (let j = i + 1; j < w.length; j++) { const c = sym(w.slice(i, j)), d = sym(w.slice(j)); if (c && d) pair.push([[a, 1], [c, 1], [d, e]]); }
+      }
+      if (whole) ways.push([[whole, e]]);
+      if (e < 0) ways.unshift(...pair); else ways.push(...pair); // "ms-1" is nearly always m s⁻¹
+      if (!ways.length) return [];
+      // After "/": the next unit is on the bottom. Without brackets the ones after it could be on either side.
+      const signs = down < 0 && !open && !near ? [-1, 1] : [down];
+      const next = [];
+      for (const r of out) for (const g of signs) for (const way of ways) {
+        // "J/kgK": all on the bottom, or only the first.
+        next.push(way.reduce((x, [u, p]) => mul(x, u, p * g), r)); if (g < 0 && way.length > 1) next.push(way.reduce((x, [u, p], i) => mul(x, u, i ? p : -p), r));
+      }
+      out = next.slice(0, 400); near = false;
+    }
+    const seen = new Set();
+    return out.map(r => ({ f: r.f, d: r.d.join() })).filter(r => { const k = r.f.toPrecision(9) + r.d; return seen.has(k) ? false : seen.add(k); });
+  }
+  const kindOf = d => NAMES.find(([, u]) => unitReadings(u)[0].d === d)?.[0] || 'this quantity';
+  const MONEY = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9, tn: 1e12, trillion: 1e12 };
   function readQuantity(str) {
-    const m = String(str).trim().replace(/[−–]/g, '-').replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/×\s*10\^?\s*(-?\d+)/, 'e$1').replace(/\s*x\s*10\^?\s*(-?\d+)/i, 'e$1').match(/^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*(.*)$/i);
+    let s = String(str).trim().replace(/[−–]/g, '-').replace(/^[A-Za-z]\w{0,3}\s*=\s*/, '').replace(/^[=≈~]\s*/, '');
+    const cur = s.match(/^(-?)\s*([£$€])\s*(.*)$/); if (cur) s = cur[1] + cur[3];
+    s = s.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(?<![\d.])(\d{1,3})((?:[   ]\d{3})+)(?!\d)/g, (_, a, b) => a + b.replace(/\s/g, ''))
+      .replace(/\s*[×x*·]\s*10\s*([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/i, (_, p) => 'e' + p.replace('⁻', '-').replace('⁺', '').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)))
+      .replace(/\s*[×x*·]\s*10\s*(?:\^\s*[({]?\s*)?([-+]?\d+)[)}]?/i, 'e$1');
+    const frac = s.match(/^([-+]?\d+)\s*\/\s*(\d+)(?![\d.])\s*(.*)$/), m = frac || s.match(/^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*(.*)$/i);
     if (!m) return null;
-    const value = Number(m[1]), num = { value, sf: sigFigs(m[1]), sfMax: mostFigs(m[1]) };
-    // "m s⁻²", "ms^-2" and "m/s^2" are the same unit; so are the two "micro" letters.
-    const raw = m[2].replace(/[\s^]+/g, '').replace(/⁻/g, '-').replace(/³/g, '3').replace(/²/g, '2').replace(/¹/g, '1').replace(/μ/g, 'µ').replace(/^ohms?$/i, 'Ω').replace(/^(.+?)(s|h|m|dm|cm)-([123])$/, (x, a, b, n) => `${a}/${b}${n === '1' ? '' : n}`);
+    const value = frac ? Number(m[1]) / Number(m[2]) : Number(m[1]), raw = m[m.length - 1].trim();
+    if (!Number.isFinite(value)) return null;
+    const num = { value, sf: frac ? null : sigFigs(m[1]), sfMax: frac ? null : mostFigs(m[1]) };
+    if (cur) { const k = raw ? MONEY[raw.toLowerCase()] : 1; return { ...num, si: k ? value * k : null, unit: cur[2] + (raw && !k ? raw : ''), kind: k ? 'money' : '?' }; }
     if (!raw) return { ...num, si: value, unit: '', kind: '' };
-    if (UNITS[raw]) return { ...num, si: value * UNITS[raw][1] + (UNITS[raw][2] || 0), unit: raw, kind: UNITS[raw][0] };
-    const p = raw[0], rest = raw.slice(1);
-    // Areas and volumes are listed whole above: "k" on m2 would be 1000, not a million.
-    if (PREFIX[p] && UNITS[rest] && !['°C', 'K', 'min', 'h'].includes(rest) && !/^[a-z]+[23]$/.test(rest)) return { ...num, si: value * PREFIX[p] * UNITS[rest][1], unit: raw, kind: UNITS[rest][0] };
-    return { ...num, si: null, unit: raw, kind: '?' };
+    if (/^(%|per ?cent)$/i.test(raw)) return { ...num, si: value / 100, unit: '%', kind: 'percentage' };
+    const ways = unitReadings(raw), unit = raw.replace(/\s+/g, ' ');
+    if (!ways.length) return { ...num, si: null, unit, kind: '?' };
+    const shift = /^(°|º|˚|deg)/i.test(raw) && ways[0].d === '0,0,0,0,1,0' ? 273.15 : 0; // a temperature alone, not "per °C"
+    return { ...num, si: value * ways[0].f + shift, unit: shift ? '°C' : unit, kind: kindOf(ways[0].d), ways, shift };
   }
   // Compare a student's answer ("2.50 kJ") with the expected one ("2500 J"), optionally to n significant figures.
   function checkQuantity(student, expected, sf) {
-    const b = readQuantity(expected), a = readQuantity(b?.unit === '°C' ? String(student).replace(/(\d\s*)(deg\s*)?C\s*$/i, '$1°C') : student);
+    const b = readQuantity(expected), a = readQuantity(b?.shift ? String(student).replace(/(\d\s*)(deg\s*)?C\s*$/i, '$1°C') : /°/.test(b?.unit || '') ? String(student).replace(/(?<![°A-Za-z])C(?![A-Za-z])/g, '°C') : student);
     if (!a) return { ok: false, notes: ["Couldn't read your answer. Write a number then a unit, like 2.5 kJ."] };
     if (!b) return { ok: false, notes: ["Couldn't read the expected answer."] };
     const notes = [];
     let ok = true;
+    // A unit with two readings: the one that measures the right thing.
+    const fit = a.ways?.length && b.ways?.length ? a.ways.find(w => b.ways.some(v => v.d === w.d && Math.abs(v.f / w.f - 1) < 1e-6)) || a.ways.find(w => w.d === b.ways[0].d) || a.ways.find(w => b.ways.some(v => v.d === w.d)) : null;
+    if (fit) { const v = b.ways.find(x => x.d === fit.d && Math.abs(x.f / fit.f - 1) < 1e-6) || b.ways.find(x => x.d === fit.d); a.si = a.value * fit.f + a.shift; b.si = b.value * v.f + b.shift; a.kind = b.kind; }
+    const bare = u => String(u).replace(/[\s^·*.]/g, '');
     if (b.unit && !a.unit) { ok = false; notes.push('Add the unit: answers without units usually lose a mark.'); }
-    else if (b.kind === '?' && b.unit && a.unit !== b.unit) { ok = false; notes.push(`The unit should be ${b.unit}, not ${a.unit}.`); }
-    else if (a.kind !== b.kind && b.unit) { ok = false; notes.push(`Wrong kind of unit: ${a.unit || 'none'} is not a unit of ${b.kind}.`); }
-    const alike = a.unit === b.unit, av = alike ? a.value : a.si ?? a.value, bv = alike ? b.value : b.si ?? b.value;
+    else if (b.kind === '?' && b.unit && bare(a.unit) !== bare(b.unit)) { ok = false; notes.push(`The unit should be ${b.unit}, not ${a.unit}.`); }
+    else if ((a.ways?.length && b.ways?.length ? !fit : a.kind !== b.kind) && b.unit) { ok = false; notes.push(a.unit.toLowerCase() === b.unit.toLowerCase() ? `Check the capital letters in the unit: ${b.unit}, not ${a.unit}.` : `Wrong kind of unit: ${a.unit || 'none'} ${b.kind === 'this quantity' ? `can't be turned into ${b.unit}` : `is not a unit of ${b.kind}`}.`); }
+    const alike = a.unit === b.unit && !(a.kind === 'money'), av = alike ? a.value : a.si ?? a.value, bv = alike ? b.value : b.si ?? b.value;
     // °C against K: 1% of 298 K would let 3 degrees pass. 273 and 273.15 are both fine.
     const close = !alike && b.kind === 'temperature' ? Math.abs(av - bv) <= 0.5 : Math.abs(av - bv) <= Math.abs(bv) * (sf ? 0.5 * 10 ** (1 - sf) * 1.0001 : 0.01) + 1e-12;
     if (!close) {
@@ -586,9 +646,10 @@
 
   // ---------- How well a typed answer matches (offline, no AI) ----------
   const STOP = new Set('a an the of to in on at for and or but is are was were be been it its this that these those with by as from into than then so which who what when where why how do does did can could will would should may might there their they them he she his her we our you your i not no'.split(' '));
-  const stem = w => w.replace(/(ies)$/, 'y').replace(/(ing|ed|es|ly|s)$/, '');
+  const stem = w => w.replace(/(ies)$/, 'y').replace(/(?<=^.{2,})(ing|ed|es|ly|s)$/, ''); // "PED" is not "p"
   // Numbers are one value however they are written: "1,000", "50%" and "0.50" match "1000", "50" and ".5". "-5" is not 5.
-  const figure = w => { const m = w.match(/^(neg)?(\d*\.?\d+)%?$/); return m ? (m[1] || '') + Number(m[2]) : w; };
+  const NUM = { two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12' };
+  const figure = w => { if (Object.hasOwn(NUM, w)) return NUM[w]; const m = w.match(/^(neg)?(\d*\.?\d+)%?$/); return m ? (m[1] || '') + Number(m[2]) : w; };
   // Different everyday words for one idea: "goes up" is "rises", "given up" is "forgone".
   const SAME_WORDS = [[/\b(go(es)?|going|went|gone) up\b|\b(increas(e|es|ed|ing)|rises?|rising|rose|risen|grows?|growing|grew)\b/g, 'rise'], [/\b(go(es)?|going|went|gone) down\b|\b(decreas(e|es|ed|ing)|falls?|falling|fell|fallen|drops?|dropp(ed|ing)|declin(e|es|ed|ing)|reduc(e|es|ed|ing)|lower(s|ed|ing))\b/g, 'fall'],
     [/\b(gives?|given|giving|gave) up\b|\bfore?gone\b|\bsacrific(e|es|ed|ing)\b/g, 'forgone'], [/\b(do(es)?|did|has|have|is|are)( not|n['’]t) chang(e|ed|ing)\b|\b(stay|remain|keep)s? (the same|constant|unchanged)\b|\bunchanged\b/g, 'unchanged']];
@@ -613,6 +674,24 @@
       .map(l => l.replace(/^\s*indicative content( \(evaluation\))?:\s*/i, '').replace(/\s*\((?:[MAB])?\d+(?: marks?)?\)/gi, '').trim()).filter(l => keyWords(l).length >= 2);
     const seen = p => pairs.some(s => answerScore(s, p) >= 45 && !isOpposite(s, p));
     return { found: points.filter(seen), missing: points.filter(p => !seen(p)) };
+  }
+  // A flashcard's back can hold more than one right answer: "PED / price elasticity of demand", "mitosis (cell division)".
+  // The best match with any of them. Used where the student grades the card; a mark scheme line is one answer.
+  // "ROCE" for "return on capital employed", "PED" for "price elasticity of demand": the small words may count or not.
+  const stands = (abbr, s) => {
+    const w = String(s).toLowerCase().match(/[a-z]+/g) || [], a = abbr.trim().toLowerCase();
+    const go = (i, j) => (i === w.length ? j === a.length : (w[i][0] === a[j] && go(i + 1, j + 1)) || (/^(of|the|and|in|to|for|a|an|on|by|or)$/.test(w[i]) && go(i + 1, j)));
+    return w.length > 1 && w.length < 12 && /^[a-z]{2,6}$/.test(a) && go(0, 0);
+  };
+  const isShort = s => /^[A-Za-z]{2,6}$/.test(s.trim()) && s.trim() === s.trim().toUpperCase();
+  function typedScore(typed, answer) {
+    const full = answerScore(typed, answer), t = String(typed).trim(), a = String(answer).trim(); if (full >= 80 || !t || !a) return full;
+    const extra = a.match(/^([^()\n]+?)\s*\(([^()]+)\)\s*[.!]?$/), sides = [];
+    if (extra) { sides.push(extra[1]); if (isShort(extra[2]) || stands(extra[1], extra[2])) sides.push(extra[2]); }
+    const two = a.length <= 120 ? a.split(/\s+\/\s+|,?\s+or\s+/i) : []; // not ";": that is a list, and not two roots of an equation
+    if (two.length === 2 && !/\d/.test(a) && !isOpposite(two[0], two[1])) sides.push(...two);
+    for (const s of [a, ...sides]) if ((!isShort(s) && stands(t, s)) || (isShort(s) && stands(s, t))) return 90;
+    return Math.max(full, ...sides.map(s => (answerScore(t, s) >= 80 ? 90 : 0)));
   }
   // Percent of the answer's key words that the student's text contains (spelling slips allowed).
   function answerScore(typed, answer) {
@@ -660,6 +739,45 @@
     const a = Number.isFinite(Number(ai)) && ai !== '' && ai != null ? Math.max(0, Math.min(100, Number(ai))) : null;
     return Math.round(pts == null ? a ?? 0 : a == null ? pts : Math.min(pts, a));
   }
+  // Cards pasted from Quizlet, a spreadsheet, a notes app or a chat -> [[front, back]].
+  // One a line: tab, "::" (":::" makes both ways round), a table row, " - ", " → ", comma, semicolon, ": " or " = ". Or "Q: ..." and "A: ..." lines.
+  function pasteCards(text) {
+    const src = String(text).replace(/\r\n?/g, '\n').replace(/\n+$/, ''), out = [];
+    const tidy = s => String(s || '').trim(), isHead = (f, b) => /^(front|term|question|word)s?$/i.test(f) && /^(back|definition|answer|meaning)s?$/i.test(b);
+    const done = list => list.map(([f, b]) => [tidy(f), tidy(b)]).filter(([f, b], i) => f && b && !(i === 0 && isHead(f, b)));
+    if (/^\s*Q(uestion)?\s*\d*\s*[:.)]/im.test(src) && /^\s*A(nswer)?\s*\d*\s*[:.)]/im.test(src)) {
+      let side = null;
+      for (const l of src.split('\n')) {
+        const m = l.match(/^\s*(Q|A)(?:uestion|nswer)?\s*\d*\s*[:.)]\s*(.*)$/i);
+        if (m) { side = m[1].toUpperCase(); if (side === 'Q') out.push([m[2], '']); else if (out.length) out.at(-1)[1] = m[2]; } else if (side && out.length && l.trim()) out.at(-1)[side === 'Q' ? 0 : 1] += '\n' + l.trim();
+      }
+      return done(out);
+    }
+    // A cell with more than one line comes in quotes: join its lines first.
+    const cells = (l, sep) => { const r = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q && ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (q ? ch === '"' : ch === '"' && !cur.trim()) { q = !q; if (q) cur = ''; } else if (ch === sep && !q) { r.push(cur); cur = ''; } else cur += ch; } r.push(cur); return q ? l.split(sep) : r; };
+    const raw = src.split('\n'), lines = [];
+    for (let i = 0; i < raw.length; i++) {
+      let l = raw[i]; const odd = s => (s.match(/"/g) || []).length % 2;
+      if (/(^|[\t,;])\s*"/.test(l) && odd(l)) { let j = i, t = l; while (j + 1 < raw.length && j - i < 60 && odd(t)) t += '\n' + raw[++j]; if (!odd(t)) { l = t; i = j; } }
+      if (l.trim()) lines.push(l);
+    }
+    const tabbed = lines.filter(l => /\S\t+\S/.test(l)), tabs = tabbed.length * 2 > lines.length || (tabbed[0] === lines[0] && tabbed.length > 0 && !lines.some(l => !l.includes('\t') && /\s[-–—→]\s|::/.test(l)));
+    for (let l of lines) {
+      if (tabs) { // a line without a tab goes on with the answer above it
+        if (l.includes('\t')) { const c = cells(l, '\t'); out.push([c[0], c.slice(1).filter(x => x.trim()).join(' ')]); } else if (out.length) out.at(-1)[1] += '\n' + l.trim();
+        continue;
+      }
+      if (l.includes('\t')) { const c = cells(l, '\t'); out.push([c[0], c.slice(1).join(' ')]); continue; }
+      if (/^\s*\|.*\|\s*$/.test(l)) { const c = l.trim().slice(1, -1).split('|').map(x => x.trim()); if (c.length > 1 && !c.every(x => /^:?-*:?$/.test(x))) out.push([c[0], c.slice(1).join(' ')]); continue; }
+      const quoted = l.match(/^\s*"(?:[^"]|"")*"\s*([,;])/);
+      if (quoted) { const c = cells(l, quoted[1]); out.push([c[0], c.slice(1).map(tidy).join(quoted[1] === ',' ? ', ' : ' ')]); continue; }
+      l = l.replace(/^\s*(?:[•●▪*]|-(?=\s)|\d{1,3}[.)](?=\s))\s*/, '');
+      const both = l.match(/^(.+?)\s*(:::?)\s*(.+)$/); if (both) { out.push([both[1], both[3]]); if (both[2] === ':::') out.push([both[3], both[1]]); continue; }
+      const cut = l.match(/^(.+?)\s+[-–—→]>?\s+(.+)$/) || l.match(/^([^,;]{1,80}?):\s+(.+)$/) || l.match(/^([^,;=]{1,80}?)\s+=\s+(.+)$/); if (cut) { out.push([cut[1], cut[2]]); continue; }
+      const sep = l.includes(';') && !l.includes(',') ? ';' : ',', c = cells(l, sep); out.push([c[0], c.slice(1).map(tidy).join(sep === ',' ? ', ' : ' ')]);
+    }
+    return done(out);
+  }
   // Ask your notes: the few sentences of a passage that answer the question (by key words), in their original order.
   function bestSentences(text, q, n = 3) {
     const want = [...new Set(keyWords(q))];
@@ -678,7 +796,7 @@
 
   // Marks on offer when the card is an exam question with a mark scheme: "[4 marks]" in the question, else the "(1)"s in the answer.
   const schemeMarks = (q, a) => Number(String(q).match(/\[(\d{1,2})\s*marks?\]/i)?.[1]) || (String(a).match(/\(\d\)/g) || []).reduce((n, m) => n + Number(m[1]), 0);
-  const api = { schemeCheck, answerScore, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, checkQuantity, position, GEN, makeQuestion, quickCheck, toSympy, plainMaths, fitFsrs, ics, specPoints, bestHours };
+  const api = { schemeCheck, answerScore, typedScore, pasteCards, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, checkQuantity, position, GEN, makeQuestion, quickCheck, toSympy, plainMaths, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

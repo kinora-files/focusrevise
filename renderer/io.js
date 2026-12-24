@@ -12,20 +12,10 @@
     ${A.cardsExport ? `<button class="btn ghost small" data-act="apkg-export" ${S.decks.length ? '' : 'disabled'}>⬇ Export to Anki (.apkg)</button>` : ''}
     <button class="btn ghost small" data-act="paste-open">📋 Paste from Quizlet or a spreadsheet</button></div>
     ${ui.paste ? `<form id="paste-form" class="card stack"><h3 style="margin:0">📋 Paste cards</h3>
-      <p class="muted" style="margin:0">In Quizlet: ⋯ → Export → Copy text. From Excel or Google Sheets: copy two columns (front, back). One card per line.</p>
+      <p class="muted" style="margin:0">In Quizlet: ⋯ → Export → Copy text. From Excel or Google Sheets: copy two columns (front, back). One card per line. Lines like "word :: meaning", "word - meaning" and "Q: … A: …" work too.</p>
       <input name="name" placeholder="Deck name" required><textarea name="text" rows="8" placeholder="photosynthesis&#9;how plants make glucose using light&#10;mitochondria&#9;where respiration happens"></textarea>
       <div class="row"><button class="btn" type="submit">Make cards</button><button class="btn ghost" type="button" data-act="paste-open">Cancel</button><span id="paste-n" class="muted"></span></div></form>` : ''}`];
-  // Tab (Quizlet, spreadsheets), then " - ", then comma or semicolon (CSV with quotes).
-  function parseCards(text) {
-    const lines = String(text).replace(/\r/g, '').split('\n').filter(l => l.trim());
-    const csv = (l, sep) => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q && ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
-    return lines.map(l => {
-      // Each line picks its own separator, so a mixed paste still works.
-      const sep = l.includes('\t') ? '\t' : /^\s*"[^"]*(""[^"]*)*"\s*[,;]/.test(l) ? l.match(/^\s*"(?:[^"]|"")*"\s*([,;])/)[1] : / - /.test(l) ? ' - ' : l.includes(';') && !l.includes(',') ? ';' : ',';
-      const p = sep === ',' || sep === ';' ? csv(l, sep) : (() => { const i = l.indexOf(sep); return [l.slice(0, i), l.slice(i + sep.length)]; })();
-      return [String(p[0] || '').trim(), p.slice(1).join(sep === ',' ? ', ' : ' ').trim()];
-    }).filter(([f, b], i) => f && b && !(i === 0 && /^(front|term|question|word)$/i.test(f) && /^(back|definition|answer|meaning)$/i.test(b)));
-  }
+  const parseCards = Logic3.pasteCards;
   view.addEventListener('input', e => { if (e.target.form?.id === 'paste-form' && e.target.name === 'text') { const n = parseCards(e.target.value).length; $('#paste-n').textContent = n ? `${n} cards found` : ''; } });
 
   // ---------- Topic checklist from the exam specification ----------

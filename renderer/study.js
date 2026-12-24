@@ -61,8 +61,8 @@
   // ---------- Planner: missed tasks move to today ----------
   // At the start, and when a new day begins with the app still open.
   const newDay = () => {
-    const r = S.settings.autoMove ? Logic2.reschedule(S.tasks, todayStr()) : {};
-    if (r.moved) { S.tasks = r.tasks; save(); setTimeout(() => toast(`${r.moved} unfinished task${r.moved === 1 ? '' : 's'} from earlier moved to today. No stress: do what you can.`), 1500); }
+    const r = S.settings.autoMove ? Logic2.reschedule(S.tasks, todayStr(), { perDay: Math.max(3, Number(S.settings.goal) || 4), exams: S.exams }) : {};
+    if (r.moved) { S.tasks = r.tasks; save(); setTimeout(() => toast(`${r.moved} unfinished task${r.moved === 1 ? '' : 's'} from earlier moved to ${r.later ? 'today and the next days, a few a day' : 'today'}. No stress: do what you can.`), 1500); }
     const active = new Set([...Object.keys(S.activity), ...Object.keys(S.focusLog), ...S.results.map(r => r.date)]);
     const f = Logic2.autoFreeze(active, S.freeze.frozen, todayStr(), S.freeze.tokens);
     if (f.used) { Object.assign(S.freeze, { frozen: f.frozen.slice(-60), tokens: f.tokens }); save(); setTimeout(() => toast('🧊 A streak freeze saved your streak for yesterday.'), 2500); }

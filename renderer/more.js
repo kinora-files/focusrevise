@@ -259,6 +259,12 @@
       '💡 Multiple choice questions you got wrong come back the next day, then after 2, 7 and 21 days. Mixed tests show which topic is weak.',
       '📈 Flashcards move to quieter days, search finds words with spelling slips and your notes, and pages fit better with big text.',
     ],
+    '1.40.0': [
+      '🃏 Anki notes with several gaps now make one card for each gap, with their tags. Cards from the same note stay apart, so one does not give away the next.',
+      '✅ Units can be written your way: kJ mol⁻¹ and kJ/mol are the same, and so are J/kg°C, N m and £3 million. Typed cards take PED for price elasticity of demand.',
+      '📋 Pasted cards can be tables, "Q: … A: …" lines, "word :: meaning" or answers over several lines.',
+      '📅 Missed tasks are shared over the next days, before your exam, not all put on today.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

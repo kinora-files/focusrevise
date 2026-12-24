@@ -2,6 +2,7 @@
 // Runs in the main process. Uses only Node built-ins (zlib for zip + zstd, node:sqlite for the collection).
 const fs = require('fs');
 const os = require('os');
+const crypto = require('node:crypto');
 const path = require('path');
 const zlib = require('zlib');
 const { decodeText } = require('./renderer/logic');
@@ -31,34 +32,60 @@ function htmlToText(s) {
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-// Cloze notes ({{c1::answer::hint}}): front hides the answers, back shows them.
-function clozeCard(text) {
-  if (!/\{\{c\d+::/.test(text)) return null;
-  const front = text.replace(/\{\{c\d+::(.*?)(?:::(.*?))?\}\}/gs, (_, a, hint) => `[${hint || '...'}]`);
-  const back = text.replace(/\{\{c\d+::(.*?)(?:::.*?)?\}\}/gs, '$1');
-  return { front, back };
+// Cloze notes ({{c1::answer::hint}}), as Anki makes them: one card for each number, with only that number's gaps hidden.
+// {{c1,2::x}} is a gap on cards 1 and 2, gaps can sit inside gaps, and "}}" inside maths may be part of the maths.
+function clozeTree(text) {
+  const root = { kids: [] }, stack = [root], nums = new Set(); let maths = '', depth = 0;
+  const add = s => { const k = stack.at(-1).kids; if (typeof k.at(-1) === 'string') k[k.length - 1] += s; else k.push(s); };
+  for (let i = 0; i < text.length;) {
+    const open = /^\{\{c([\d,]+)::/.exec(text.slice(i, i + 40)), two = text.slice(i, i + 2);
+    if (open) { const n = { nums: open[1].split(',').filter(Boolean).map(Number), kids: [], src: open[0], maths, depth }; stack.push(n); depth = 0; i += open[0].length; continue; }
+    if (!maths && (two === '\\(' || two === '\\[') && text.indexOf(two === '\\(' ? '\\)' : '\\]', i) > 0) { maths = two; depth = 0; } else if (maths && two === (maths === '\\(' ? '\\)' : '\\]')) { maths = ''; }
+    if (two === '}}' && stack.length > 1 && !(maths && depth > 0)) {
+      const n = stack.pop(); depth = n.depth; n.nums.forEach(x => nums.add(x));
+      const at = n.kids.findIndex(k => typeof k === 'string' && k.includes('::')); // the hint comes after "::"
+      if (at >= 0) { const [a, ...h] = n.kids[at].split('::'); n.hint = [h.join('::'), ...n.kids.slice(at + 1).map(k => (typeof k === 'string' ? k : ''))].join('').trim(); n.kids = [...n.kids.slice(0, at), a]; }
+      stack.at(-1).kids.push(n); i += 2; continue;
+    }
+    if (maths && text[i] === '{' && text[i - 1] !== '\\') depth++; else if (maths && text[i] === '}' && text[i - 1] !== '\\') depth = Math.max(0, depth - 1);
+    add(two === '\\(' || two === '\\)' || two === '\\[' || two === '\\]' ? two : text[i]); i += two === '\\(' || two === '\\)' || two === '\\[' || two === '\\]' ? 2 : 1;
+  }
+  while (stack.length > 1) { const n = stack.pop(); stack.at(-1).kids.push(n.src, ...n.kids); } // never closed: only text
+  return { root, nums: [...nums].sort((a, b) => a - b) };
+}
+function clozeCards(text) {
+  if (!/\{\{c[\d,]+::/.test(text)) return null;
+  const { root, nums } = clozeTree(text); if (!nums.length) return null;
+  const show = (n, hide) => (typeof n === 'string' ? n : n.nums && hide && (hide === true || n.nums.includes(hide)) ? `[${n.hint || '...'}]` : n.kids.map(k => show(k, hide)).join(''));
+  const back = show(root), all = show(root, true);
+  if (nums.length === 1) return [{ front: all, back }];
+  const note = crypto.createHash('sha1').update(text).digest('hex').slice(0, 10); // keeps the cards of one note apart in a session
+  return nums.map(n => ({ front: show(root, n), back, note, all })); // all: how versions before 1.40 imported it, as one card
 }
 
 // media(name) -> data URL or null. The first picture on a note goes on the card.
-function toCard(fields, media, plain) {
+// Returns a list: a note can make more than one card. both: Anki's "Basic (and reversed card)".
+function toCards(fields, media, plain, both) {
   const src = media && fields.map(x => String(x).match(/<img[^>]*?src=["']?([^"'>]+)/i)).find(Boolean);
   const img = src ? media(src[1]) : null;
   const f = fields.map(x => (plain ? String(x || '').trim() : htmlToText(x))).map(x => (img ? x.replace(/\s*\[picture\]\s*/g, ' ').trim() : x));
   if (media && !f[1]) f[1] = f.slice(2).find(Boolean) || ''; // a note type with an empty second box ("Hint") keeps its answer further on
   if (img) { f[0] ||= '(see picture)'; f[1] ||= '(see picture)'; }
-  const card = cardOf(f);
-  return card && img ? { ...card, img } : card;
+  const list = cardsOf(f), [card] = list;
+  if (both && card && !card.note && !img && card.front !== card.back) return [card, { front: card.back, back: card.front }];
+  return img ? list.map(c => ({ ...c, img })) : list;
 }
-function cardOf(f) {
-  const cloze = clozeCard(f[0]);
-  if (cloze) return f[1] ? { ...cloze, back: `${cloze.back}\n\n${f[1]}` } : cloze;
-  if (!f[0] || !f[1]) return null;
-  return { front: f[0], back: f[1] };
+function cardsOf(f) {
+  const cloze = clozeCards(f[0]);
+  if (cloze) return f[1] ? cloze.map(c => ({ ...c, back: `${c.back}\n\n${f[1]}` })) : cloze;
+  return f[0] && f[1] ? [{ front: f[0], back: f[1] }] : [];
 }
+const withTags = (cards, tags) => { const t = String(tags || '').split(/\s+/).filter(x => x && !/^(leech|marked)$/i.test(x)); return t.length ? cards.map(c => ({ ...c, tags: t })) : cards; };
 
 // ---------- Plain-text export ----------
 // Anki headers: #separator:Tab|Comma|Semicolon|Space|Pipe|Colon (or the character), #html:true,
 // #notetype column:N, #deck column:N, #tags column:N, #guid column:N (1-based).
+const REVERSED = /\breversed?\b/i; // the note type's name
 const SEPS = { tab: '\t', comma: ',', semicolon: ';', space: ' ', pipe: '|', colon: ':' };
 function splitLine(line, sep) {
   const out = []; let cur = '', q = false;
@@ -102,7 +129,7 @@ function parseText(text, fallbackName) {
   if (!sep) { const n = s => body.split(/\r?\n/).filter(l => l.trim() && splitLine(l, s).length > 1).length; sep = ['\t', ';', ','].reduce((a, b) => (n(b) > n(a) ? b : a)); }
   const skip = new Set(['notetype column', 'deck column', 'tags column', 'guid column']
     .map(k => Number(meta[k]) - 1).filter(n => n >= 0));
-  const deckCol = Number(meta['deck column']) - 1;
+  const deckCol = Number(meta['deck column']) - 1, tagCol = Number(meta['tags column']) - 1, typeCol = Number(meta['notetype column']) - 1;
   const decks = {}; let first = !i;
   const rows = records(body, sep).filter(r => r.trim()).map(r => splitLine(r, sep));
   // A plain "word, answer" list: a comma inside the answer belongs to the answer.
@@ -111,10 +138,10 @@ function parseText(text, fallbackName) {
     const cols = pairs && row.length > 2 ? [row[0], row.slice(1).join(sep)] : row, head = first; first = false;
     // A table's heading row ("Question, Answer") is not a card.
     if (head && /^\s*(front|question|term|word|prompt)s?\s*$/i.test(cols[0]) && /^\s*(back|answer|definition|meaning)s?\s*$/i.test(cols[1] || '')) continue;
-    const card = toCard(cols.filter((_, n) => !skip.has(n)), null, meta.html === 'false');
-    if (!card) continue;
+    const cards = toCards(cols.filter((_, n) => !skip.has(n)), null, meta.html === 'false', REVERSED.test(cols[typeCol] || meta.notetype || ''));
+    if (!cards.length) continue;
     const name = deckCol >= 0 && cols[deckCol] ? cols[deckCol].trim() : fallbackName; // keeps Anki's "Parent::Child" tree
-    (decks[name] ||= []).push(card);
+    (decks[name] ||= []).push(...withTags(cards, cols[tagCol]));
   }
   return Object.entries(decks).map(([name, cards]) => ({ name, cards }));
 }
@@ -190,13 +217,17 @@ function readCollection(db, fallbackName, media) {
     catch { // older collections keep decks as JSON in the col table
       try { for (const x of Object.values(JSON.parse(d.prepare('SELECT decks FROM col').get().decks))) deckNames[x.id] = String(x.name); } catch { /* none */ }
     }
-    const rows = d.prepare('SELECT n.flds AS flds, MIN(c.did) AS did FROM notes n LEFT JOIN cards c ON c.nid = n.id GROUP BY n.id').all();
+    const get = more => d.prepare(`SELECT n.flds AS flds, ${more} MIN(c.did) AS did FROM notes n LEFT JOIN cards c ON c.nid = n.id GROUP BY n.id`).all();
+    let rows; try { rows = get('n.tags AS tags, n.mid AS mid, MAX(c.ord) AS ord,'); } catch { rows = get(''); } // a cut-down file from another app
+    const types = {};
+    try { for (const r of d.prepare('SELECT id, name FROM notetypes').all()) types[r.id] = String(r.name); }
+    catch { try { for (const x of Object.values(JSON.parse(d.prepare('SELECT models FROM col').get().models))) types[x.id] = String(x.name); } catch { /* none */ } }
     const decks = {};
     for (const r of rows) {
-      const card = toCard(String(r.flds).split('\x1f'), media);
-      if (!card) continue;
+      const cards = toCards(String(r.flds).split('\x1f'), media, false, r.ord === 1 && REVERSED.test(types[r.mid] || ''));
+      if (!cards.length) continue;
       const name = deckNames[r.did] && deckNames[r.did] !== 'Default' ? deckNames[r.did] : fallbackName;
-      (decks[name] ||= []).push(card);
+      (decks[name] ||= []).push(...withTags(cards, r.tags));
     }
     return Object.entries(decks).map(([name, cards]) => ({ name, cards }));
   } finally { d?.close(); fs.rmSync(tmp, { force: true }); }
@@ -253,4 +284,4 @@ function looksLikeCards(file) {
     || (/\.csv$/i.test(file) && /^\W*(front|question|term|word)\W*[,;]/i.test(lines[0] || ''));
 }
 
-module.exports = { foldersOf, cardFiles, looksLikeCards, importFile, parseText, parseApkg, htmlToText, clozeCard, unzip };
+module.exports = { foldersOf, cardFiles, looksLikeCards, importFile, parseText, parseApkg, htmlToText, clozeCards, unzip };
