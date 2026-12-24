@@ -171,11 +171,18 @@ function speak(text, onEnd) {
   speechSynthesis.speak(u);
 }
 
+// Each subject has one colour everywhere (look.css has the eight colours). It is always next to the subject's name, never instead of it.
+const SUB_COLOUR = { Economics: 1, Maths: 2, Business: 3, Psychology: 4, Biology: 5, Chemistry: 6, Physics: 7, 'English Literature': 8, 'Further Maths': 7, 'English Language': 6, Geography: 5, History: 3, 'Computer Science': 1, Sociology: 8 };
+const subClass = s => `s${SUB_COLOUR[s] || Math.max(0, SUBJECTS.indexOf(s)) % 8 + 1}`;
+const subDot = s => (s ? `<i class="sub ${subClass(s)}" aria-hidden="true"></i>` : '');
+// Level and exam board hardly ever change, so they are one button until it is pressed. The lists stay in the form.
+const courseText = (level, board) => `${Logic.LEVEL_NAMES[level] || level} · ${(BOARDS.find(b => b.id === board)?.name || board).replace(/^Pearson /, '')}`;
 function ctxFields(s = state.settings) {
-  return `<div class="row">
+  return `<div class="row ctx">
     <div class="grow"><label>Subject</label><select name="subject">${opts(SUBJECTS.map(x => [x, x]), s.subject)}</select></div>
-    <div class="grow"><label>Level</label><select name="level">${opts(LEVELS, s.level)}</select></div>
-    <div class="grow"><label>Exam board</label><select name="board">${opts(BOARDS.map(b => [b.id, b.name]), s.board)}</select></div>
+    <div class="grow ctx-l"><label>Level</label><select name="level">${opts(LEVELS, s.level)}</select></div>
+    <div class="grow ctx-l"><label>Exam board</label><select name="board">${opts(BOARDS.map(b => [b.id, b.name]), s.board)}</select></div>
+    <button type="button" class="ctx-more" data-act="ctx-more" aria-label="Change the level or exam board"><span>${esc(courseText(s.level, s.board))}</span><b>Change</b></button>
   </div>`;
 }
 function readForm(form) {
@@ -516,17 +523,17 @@ const views = {
       <p class="lead">What's one thing you can do now?</p>
       ${window.todayCard()}
       <div class="tiles">
-        <button class="tile-card" data-act="go" data-view="focus">${ring((blocks / goal) * 100, blocks)}<span><b>Focus</b><span class="muted">${blocks >= goal ? 'Goal reached' : `${blocks} of ${goal} today`}</span></span></button>
-        <button class="tile-card" data-act="go" data-view="progress"><span><b>${streak} ${streak === 1 ? 'day' : 'days'} in a row</b><span class="dots" role="img" aria-label="${week.filter(did).length} of the last 7 days revised">${week.map(d => `<span class="${did(d) ? 'on' : ''}">${d.toLocaleDateString('en-GB', { weekday: 'narrow' })}</span>`).join('')}</span></span></button>
-        <button class="tile-card" data-act="go" data-view="cards"><span class="tile-n">${due > 99 ? '99+' : due}</span><span><b>Flashcards</b><span class="muted">${due ? 'ready to review' : 'nothing due'}</span></span></button>
-        <button class="tile-card" data-act="go" data-view="planner"><span class="tile-n">${next ? left : '–'}</span><span><b>${next ? esc(next.subject) : 'Next exam'}</b><span class="muted">${next ? (left === 1 ? 'day to go' : left ? 'days to go' : 'exam today') : 'add your exam dates'}</span></span></button>
+        <button class="tile-card" data-act="go" data-view="focus"><span class="tile-top">⏱️ Focus today</span><span class="tile-main"><b class="tile-n">${blocks}</b><span class="muted">${blocks >= goal ? 'blocks, goal reached' : `of ${goal} blocks`}</span></span><span class="bar"><span class="${blocks >= goal ? 'good' : ''}" style="width:${Math.min(100, (blocks / goal) * 100)}%"></span></span></button>
+        <button class="tile-card" data-act="go" data-view="progress"><span class="tile-top">🔥 In a row</span><span class="tile-main"><b class="tile-n">${streak}</b><span class="muted">${streak === 1 ? 'day' : 'days'}</span></span><span class="dots" role="img" aria-label="${week.filter(did).length} of the last 7 days revised">${week.map(d => `<span class="${did(d) ? 'on' : ''}">${d.toLocaleDateString('en-GB', { weekday: 'narrow' })}</span>`).join('')}</span></button>
+        <button class="tile-card" data-act="go" data-view="cards"><span class="tile-top">🃏 Flashcards</span><span class="tile-main"><b class="tile-n">${due > 99 ? '99+' : due}</b><span class="muted">${due ? 'ready to review' : 'due, all done'}</span></span></button>
+        <button class="tile-card" data-act="go" data-view="planner"><span class="tile-top">📅 Next exam</span>${next ? `<span class="tile-main"><b class="tile-n">${left || 'Today'}</b><span class="muted">${left === 1 ? 'day to go' : left ? 'days to go' : ''}</span></span><span class="tile-sub">${subDot(next.subject)}${esc(next.subject)}${next.paper ? ' ' + esc(next.paper) : ''}</span>` : '<span class="tile-sub">Add your exam dates</span>'}</button>
       </div>
       ${needBackup ? `<div class="card warn-box row"><span class="grow">💾 ${lastB ? `Last backup was ${-Logic.daysUntil(lastB)} days ago.` : "You haven't made a backup yet."} If this device breaks, your cards and scores are lost.</span>
           <button class="btn small" data-act="export">Save backup now</button></div>` : ''}
       <details class="card home-more" ${state.settings.homeMore ? 'open' : ''}><summary><b>More</b> <span class="muted">warm-up, level, exams and weak topics</span></summary><div class="grid">
         ${warmCard()}${slot('home')}
         <div class="card"><h3 style="margin-top:0">Exams coming up</h3>
-          ${exams.length ? exams.map(e => `<div><b>${Logic.inDays(Logic.daysUntil(e.date))}</b> · ${esc(e.subject)}${e.paper ? ' ' + esc(e.paper) : ''}</div>`).join('')
+          ${exams.length ? exams.map(e => `<div>${subDot(e.subject)}<b>${Logic.inDays(Logic.daysUntil(e.date))}</b> · ${esc(e.subject)}${e.paper ? ' ' + esc(e.paper) : ''}</div>`).join('')
           : '<p class="muted">Add exam dates in the Planner.</p>'}</div>
         <div class="card"><h3 style="margin-top:0">Revise next</h3>
           ${weak ? `<p><b>${esc(weak.topic)}</b> ${pctTag(weak.avg)}<br><span class="muted">${esc(weak.subject)}</span></p>
@@ -568,7 +575,7 @@ const views = {
       <h2>Your topics</h2>
       <p class="lead">Weakest first. Scores come from marked answers, multiple choice and "teach it back". Only your last 3 tries count, so improving shows fast.</p>
       ${rows.length ? `<div class="card">${rows.map(r => `<div class="task">
-          <span class="grow"><b>${esc(r.topic)}</b> <span class="muted">· ${esc(r.subject)} · ${r.n} ${r.n === 1 ? 'try' : 'tries'} · last ${esc(r.last)}</span>
+          <span class="grow">${subDot(r.subject)}<b>${esc(r.topic)}</b> <span class="muted">· ${esc(r.subject)} · ${r.n} ${r.n === 1 ? 'try' : 'tries'} · last ${esc(r.last)}</span>
             <span class="bar"><span style="width:${r.avg}%" class="${r.avg < 50 ? 'bad' : r.avg < 70 ? 'warn' : 'good'}"></span></span></span>
           ${window.readyTag(r)}${pctTag(r.avg)}
           <button class="btn ghost small" data-act="weak-go" data-to="explain" data-subject="${esc(r.subject)}" data-topic="${esc(r.topic)}">💡 Explain</button>
@@ -587,7 +594,7 @@ const views = {
     return `<h1>Focus timer</h1>
       <p class="lead">Short blocks are easier to start. Phone in another room helps a lot.</p>
       <div class="card timer-wrap">
-        <input id="t-intent" placeholder="The ONE thing I'm doing in this block…" value="${esc(timer.intention)}" style="max-width:560px;text-align:center">
+        <input id="t-intent" placeholder="My one thing for this block…" value="${esc(timer.intention)}" style="max-width:560px;text-align:center">
         <div class="ring">
           <svg viewBox="0 0 300 300"><circle cx="150" cy="150" r="130" fill="none" stroke="var(--line)" stroke-width="8"/>
           <circle id="t-ring" cx="150" cy="150" r="130" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="0"/></svg>
@@ -627,23 +634,23 @@ const views = {
       ${weekView()}
       <div class="card"><h2 style="margin-top:0">Add a revision task</h2>
         <form id="task-form" class="stack">
-          <div class="row"><div class="grow"><label>Subject</label><select name="subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div></div>
-          <div class="row"><div class="grow"><label>Task</label><input name="text" required placeholder="e.g. Revise cell biology for Paper 1"></div>
-          <div><label>Day (optional)</label><input name="day" type="date" value="${esc(plannerUI.day)}"></div></div>
+          <div><label>What will you do?</label><input name="text" required placeholder="e.g. 5 questions on elasticity"></div>
+          <div class="row"><div class="grow"><label>Subject</label><select name="subject">${opts(SUBJECTS.map(x => [x, x]), state.settings.subject)}</select></div>
+          <div class="grow"><label>Day (optional)</label><input name="day" type="date" value="${esc(plannerUI.day)}"></div></div>
           <div class="row"><button class="btn" type="submit">Add task</button>
           <button class="btn ghost" type="button" data-act="task-ai">✨ Add &amp; break into small steps</button></div>
         </form></div>
-      ${subjects.length ? subjects.map(sub => `<div class="card"><h2 style="margin-top:0">${esc(sub)}</h2>
+      ${subjects.length ? subjects.map(sub => `<div class="card"><h2 style="margin-top:0">${subDot(sub)}${esc(sub)} <span class="muted">${state.tasks.filter(t => t.subject === sub && !t.done).length} to do</span></h2>
         ${state.tasks.filter(t => t.subject === sub).map(t => `<div class="task ${t.done ? 'done' : ''}">
           <input type="checkbox" data-act="task-toggle" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
-          <span>${esc(t.text)}${t.day ? ` <span class="tag">${esc(dayName(t.day))}</span>` : ''}</span>
+          <span>${esc(t.text)}${t.day ? ` <span class="tag tag-day">${esc(dayName(t.day))}</span>` : ''}</span>
           ${t.done ? '' : `<button class="btn small" data-act="focus-task" data-id="${t.id}">▶ Focus</button>`}
           <button class="btn ghost small" data-act="task-del" data-id="${t.id}" aria-label="Delete">✕</button></div>`).join('')}
         <button class="link" data-act="task-clear" data-subject="${esc(sub)}">Clear finished</button></div>`).join('')
       : '<div class="card empty"><b>No tasks yet</b><p class="muted">Add one small thing above, like "Do 3 questions on waves".</p></div>'}
       <div class="card"><h2 style="margin-top:0">Exam dates</h2>
-        ${exams.map(e => `<div class="task"><span class="date-tile" aria-hidden="true"><b>${Number(e.date.slice(8))}</b>${esc(new Date(e.date + 'T12:00').toLocaleDateString('en-GB', { month: 'short' }))}</span><span><b>${esc(e.subject)}</b> ${esc(e.paper || '')} · ${esc(e.date)} ·
-          ${Logic.daysUntil(e.date) >= 0 ? Logic.inDays(Logic.daysUntil(e.date)) : 'done'}</span>
+        ${exams.map(e => `<div class="task"><span class="date-tile ${subClass(e.subject)}" aria-hidden="true"><b>${Number(e.date.slice(8))}</b>${esc(new Date(e.date + 'T12:00').toLocaleDateString('en-GB', { month: 'short' }))}</span><span><b>${esc(e.subject)}</b> ${esc(e.paper || '')} <span class="muted">· ${esc(new Date(e.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))} ·
+          ${Logic.daysUntil(e.date) >= 0 ? Logic.inDays(Logic.daysUntil(e.date)) : 'done'}</span></span>
           ${Logic.daysUntil(e.date) > 1 ? `<button class="btn ghost small" data-act="exam-plan" data-id="${e.id}" title="One task a day until the exam, weakest topics first">📅 Make a revision plan</button>` : ''}
           <button class="btn ghost small" data-act="exam-del" data-id="${e.id}" aria-label="Delete exam">✕</button></div>`).join('')}
         <form id="exam-form" class="row" style="margin-top:10px">
@@ -667,8 +674,8 @@ const views = {
         <button class="btn ghost" data-act="anki-import">⬆ Import file</button>
         <button class="btn ghost" data-act="anki-import" data-folder="1">📁 Import a folder</button>
         <button class="btn ghost" data-act="go" data-view="cardbrowse" ${state.decks.length ? '' : 'disabled'}>🔎 Browse</button></div>
-      <p class="muted">Click a deck to study it. ▸ opens a folder. ✕ deletes one. Drag decks and folders onto a folder to move them.
-        Import takes Anki packages (.apkg) and text files (front, tab, back on each line). It puts the cards in the right folders by itself: it copies Anki's folders, or the folders the file is in on your PC.</p>${slot('cards')}`;
+      <details class="hint"><summary>How decks and importing work</summary><p>Click a deck to study it. ▸ opens a folder. ✕ deletes one. Drag decks and folders onto a folder to move them.</p>
+        <p>Import takes Anki packages (.apkg) and text files (front, tab, back on each line). It puts the cards in the right folders by itself: it copies Anki's folders, or the folders the file is in on your PC.</p></details>${slot('cards')}`;
   },
 
   explain() {
@@ -745,7 +752,6 @@ const views = {
       <div id="mark-out" style="margin-top:16px">${d.bhtml || ''}</div>`;
     return `<h1>Mark my answer</h1>
       <p class="lead">Type the question, add your answer (photo or typed), and get marked like a strict real examiner.</p>${tabs}${slot('marker')}
-      <div class="card warn-box"><b>Most accurate:</b> paste the official mark scheme, and check the level bands match it. Without a mark scheme, the mark is an estimate.</div>
       <form id="mark-form" class="card stack">${ctxFields()}
         <div><label>Topic (saves your score to My progress)</label><input name="topic" placeholder="e.g. Osmosis" value="${esc(d.topic)}"></div>
         <div class="row"><div class="grow"><label>Question (type it in)</label><textarea name="question" required data-act-change="mk-sync" placeholder="Type the exact question, including the command word">${esc(d.question)}</textarea></div>
@@ -753,7 +759,8 @@ const views = {
         <div><label>Type of marking</label><select name="qtype" data-act-change="mk-sync">${opts([['auto', 'Work it out for me'], ['points', 'Point-marked (1 mark per point)'], ['calc', 'Calculation (method + answer marks)'], ['levels', 'Levels of response (extended / essay)']], d.qtype)}</select></div>
         <div id="mk-type">${markTypeBox()}</div>
         <div><label>Case study / extract / source (optional)</label><textarea name="caseText" placeholder="Paste the case study, or add photos of it below">${esc(d.caseText)}</textarea></div>
-        <div><label>Mark scheme (optional but best)</label><textarea name="scheme" placeholder="Paste or type the mark scheme, including level descriptors">${esc(d.scheme)}</textarea></div>
+        <div><label>Mark scheme (optional but best)</label><textarea name="scheme" placeholder="Paste or type the mark scheme, including level descriptors">${esc(d.scheme)}</textarea>
+          <p class="field-tip"><b>Most accurate:</b> paste the official mark scheme, and check the level bands match it. Without one, the mark is an estimate.</p></div>
         <div><div class="row"><label class="grow">Your answer</label><button type="button" class="btn ghost small" data-act="dictate" data-target="#mark-form [name=typed]">🎤 Speak my answer</button></div><textarea name="typed" rows="8" placeholder="Type your answer, or add photos below and press 'Read my handwriting'">${esc(d.typed)}</textarea>
           <p class="muted" id="wc" style="margin:4px 0 0"></p></div>
       </form>
@@ -916,22 +923,22 @@ const searchUI = { q: '' };
 const dayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); // one for all: making it anew for each task was most of the Planner's time
 const dayName = d => { const x = new Date(d + 'T12:00'); return isNaN(x) ? 'No day' : dayFormat.format(x); };
 function weekView() {
-  const days = Logic.weekDays(new Date(), plannerUI.week), today = todayStr();
+  const days = Logic.weekDays(new Date(), plannerUI.week), today = todayStr(), has = d => state.tasks.some(t => t.day === d) || state.exams.some(e => e.date === d);
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">Week of ${esc(dayName(days[0]))}</h2>
       <button class="btn ghost small" data-act="week" data-d="-1" aria-label="Previous week">◀</button>
       <button class="btn ghost small" data-act="week" data-d="0">This week</button>
       <button class="btn ghost small" data-act="week" data-d="1" aria-label="Next week">▶</button></div>
-    <div class="week">${days.map(day => `<div class="day ${day === today ? 'today' : ''}"><b>${esc(dayName(day))}</b>
+    <div class="week" style="--cols:${days.map(d => (d === today ? '1.7fr' : has(d) ? '1.35fr' : '1fr')).join(' ')}">${days.map(day => `<div class="day ${day === today ? 'today' : ''} ${has(day) ? '' : 'free'}"><b title="${esc(dayName(day))}">${esc(dayName(day).split(' ')[0])} <span>${Number(day.slice(8))}</span></b>
       ${state.exams.filter(e => e.date === day).map(e => `<div class="wk exam">📝 ${esc(e.subject)} ${esc(e.paper || '')}</div>`).join('')}
-      ${state.tasks.filter(t => t.day === day).map(t => `<div class="wk ${t.done ? 'done' : ''}">${esc(t.text)}</div>`).join('')}</div>`).join('')}</div>
-    <p class="muted" style="margin:8px 0 0">Give a task a day below to see it here.</p></div>`;
+      ${state.tasks.filter(t => t.day === day).map(t => `<div class="wk ${subClass(t.subject)} ${t.done ? 'done' : ''}" title="${esc(t.subject)}">${esc(t.text)}</div>`).join('')}${day === today && !has(day) ? '<span class="muted">Nothing planned</span>' : ''}</div>`).join('')}</div>
+    <p class="muted" style="margin:12px 0 0">Give a task a day below to see it here.</p></div>`;
 }
 const settingsUI = { providers: null, models: [] };
 // Last 7 days of focus blocks as simple bars.
 function focusWeek() {
   const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d.toLocaleDateString('en-CA'); });
   const n = days.map(d => state.focusLog[d] || 0), top = Math.max(Number(state.settings.goal) || 4, ...n);
-  return `<div class="card"><h3 style="margin-top:0">Your last 7 days</h3><div class="chart">${days.map((d, i) => `<div class="col" title="${n[i]} blocks">
+  return `<div class="card"><h3 style="margin-top:0">Your last 7 days</h3><div class="chart">${days.map((d, i) => `<div class="col ${i === 6 ? 'now' : ''}" title="${n[i]} blocks">
       <span class="num">${n[i]}</span><span class="fill" style="height:${(n[i] / top) * 100}%"></span>
       <span class="lbl">${esc(new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short' }))}</span></div>`).join('')}</div>
     <p class="muted" style="margin:8px 0 0">${n.reduce((a, b) => a + b, 0)} blocks (${focusMinutes(days)} minutes, roughly) this week.</p></div>`;
@@ -998,7 +1005,7 @@ function studyView() {
 }
 // After flipping a typed card: the AI marks it by meaning (key points got / missed); the offline word match shows until then.
 const typedResult = (typed, pct, ai, tip) => {
-  if (!typed) return '<div class="muted" style="margin-top:12px">You typed nothing.</div>';
+  if (!typed) return '';
   const marked = ai && Number.isFinite(ai.score), icon = g => (g === 'yes' ? '✅' : g === 'partly' ? '🟡' : '❌');
   const list = (title, items) => (items?.length ? `<p style="margin:8px 0 2px"><b>${title}</b></p><ul style="margin:0">${items.join('')}</ul>` : '');
   const more = marked
@@ -1768,6 +1775,7 @@ const actions = {
     cardsUI.queue = Logic.apart(Logic.shuffle(state.decks.filter(d => inFolder(d, p)).flatMap(d => d.cards.filter(c => Logic.isDue(c)))));
     render();
   },
+  'ctx-more': el => { const r = el.closest('.ctx'); r.classList.add('open'); r.querySelector('[name=level]').focus(); },
   'cards-tab': el => { cardsUI.tab = el.dataset.tab; cardsUI.open = null; render(); },
   'study-daily': el => {
     const p = el.dataset.path, r = dailyFor(p), byId = new Map(dailyCards(p).map(c => [c.id, c]));
@@ -2318,7 +2326,7 @@ function deckTree(root = '') {
   const paths = folderPaths(), closed = closedFolders();
   const kids = p => paths.filter(x => parentOf(x) === p).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
   const deckRow = (d, depth) => `<div class="dl-row drag-handle" style="--depth:${depth}" draggable="true" tabindex="0" data-drag-deck="${d.id}" data-deck-drop="${d.id}" title="Drag to move this deck" aria-label="Deck ${esc(d.name)}. Enter to study, Alt and arrow keys to move">
-      <span class="dl-tog"></span><button class="dl-name" data-act="deck-open" data-id="${d.id}">${esc(d.name)}</button>${countCells(d.cards)}<button class="dl-del" data-act="deck-del" data-id="${d.id}" title="Delete this deck" aria-label="Delete deck ${esc(d.name)}">✕</button></div>`;
+      <span class="dl-tog">${subDot(d.subject)}</span><button class="dl-name" data-act="deck-open" data-id="${d.id}" data-n="${many(d.cards.length, 'card')}">${esc(d.name)}</button>${countCells(d.cards)}<button class="dl-del" data-act="deck-del" data-id="${d.id}" title="Delete this deck" aria-label="Delete deck ${esc(d.name)}">✕</button></div>`;
   const node = (p, depth) => {
     const open = !closed.has(p), name = p.split('::').pop();
     return `<div class="dl-row dl-folder" style="--depth:${depth}" data-group-drop="${esc(p)}" draggable="true" data-drag-folder="${esc(p)}" title="Drag to move this folder into another">

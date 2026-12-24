@@ -73,8 +73,18 @@
     let i = h.firstElementChild; if (!i?.classList.contains('ic') || h.firstChild !== i && h.firstChild.textContent.trim()) i = document.querySelector(`.nav[data-view="${CSS.escape(current)}"] > .ic`)?.cloneNode();
     if (!i || current === 'home') return;
     const t = document.createElement('span'); t.className = 'tile'; t.setAttribute('aria-hidden', 'true'); t.append(i); h.prepend(t);
-    if (t.nextSibling?.nodeType === 3) t.nextSibling.data = t.nextSibling.data.trimStart();
+    while (t.nextSibling?.nodeType === 3 && !/[^\s\uFE0F]/.test(t.nextSibling.data)) t.nextSibling.remove();
+    if (t.nextSibling?.nodeType === 3) t.nextSibling.data = t.nextSibling.data.replace(/^[\s\uFE0F]+/, '');
   });
+
+  // The window's name says which page is open. An empty page shows its picture, so it doesn't look broken.
+  hooks.render.push(() => {
+    const h = view.querySelector('h1'), n = current === 'home' ? '' : [...(h?.childNodes || [])].filter(x => x.nodeType === 3).map(x => x.data).join('').trim(); document.title = n ? `${n.slice(0, 60)} · FocusRevise` : 'FocusRevise';
+    const pic = document.querySelector(`.nav[data-view="${CSS.escape(current)}"] > .ic`);
+    if (pic) view.querySelectorAll('.card.empty').forEach(e => { if (e.querySelector('.empty-pic')) return; const t = document.createElement('span'); t.className = 'empty-pic'; t.setAttribute('aria-hidden', 'true'); t.append(pic.cloneNode()); e.prepend(t); });
+  });
+  // The course button says what the two lists behind it say.
+  view.addEventListener('change', e => { const r = e.target.closest?.('.ctx'); if (r) r.querySelector('.ctx-more > span').textContent = courseText(r.querySelector('[name=level]').value, r.querySelector('[name=board]').value); });
 
   // ---------- Menu: a slim strip of icons when it is folded; names show on hover ----------
   const names = () => document.querySelectorAll('.nav, .nav-sum').forEach(b => { const n = b.querySelector('span')?.textContent.trim(); if (n) b.title = n; });
@@ -172,4 +182,5 @@
     e.preventDefault(); palette(); return true;
   });
   $('#pal-btn')?.addEventListener('click', palette);
+  $('#skip')?.addEventListener('click', () => view.focus());
 })();

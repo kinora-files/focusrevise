@@ -315,7 +315,7 @@
         ${n.typed ? `<button class="btn ghost small" data-act="note-open" data-id="${esc(n.id)}">Edit</button>` : ''}
         <button class="btn ghost small" data-act="notes-del" data-id="${esc(n.id)}" aria-label="Delete ${esc(n.name)}">✕</button></div>`).join('')}
         ${notesUI.sel.size ? `<p class="muted">${notesUI.sel.size} ticked · <button class="link" data-act="note-unsel">Untick all</button></p>` : ''}</div>`
-      : '<div class="card"><p>No notes yet. Press <b>New note</b> to write one.</p></div>'}
+      : '<div class="card empty"><b>No notes yet</b><p class="muted">Press <b>New note</b> to write one, or add a PDF from school.</p></div>'}
     ${S.notes.length ? dumpCard() : ''}
     <div id="dump-out">${dump.result ? dumpResult() : ''}</div>
     ${S.notes.length ? `<form id="notes-form" class="card stack"><label>Ask your notes</label><div class="row"><div class="grow"><input name="q" required value="${esc(notesUI.q)}" placeholder="e.g. What are the stages of mitosis?"></div>
@@ -658,7 +658,7 @@ Do not trust "I get it": ask them to say it back in their own words, or to try o
   };
 
   // ---------- Method marks: mark maths/science working step by step ----------
-  slots.marker = [...(slots.marker || []), () => `<div class="card row"><span class="grow">🧮 <b>Calculation?</b> Get your working marked line by line, with method marks (M1, A1), even if the final answer is wrong.</span>
+  slots.marker = [...(slots.marker || []), () => `<div class="card row"><span class="grow">🧮 <b>Calculation?</b> Get your working marked line by line, with method marks.</span>
     <button class="btn small" data-act="steps-mark">Mark my working</button></div><div id="steps-out"></div>`];
   actions['steps-mark'] = async el => {
     const f = $('#mark-form'); const d = f ? Object.fromEntries(new FormData(f)) : {};

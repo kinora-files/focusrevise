@@ -28,11 +28,15 @@
   window.todayCard = () => {
     const items = today(), next = items.find(i => !i.done), left = items.filter(i => !i.done), mins = left.reduce((n, i) => n + i.mins, 0);
     const goBtn = (i, big) => `<button class="btn ${big ? 'big' : 'ghost small'}" data-act="plan-go" data-id="${esc(i.id)}">▶ ${VERB[i.kind]}</button>`;
+    const subject = i => i.subject || S.tasks.find(t => t.id === i.task)?.subject || '';
+    const tick = i => `<input type="checkbox" data-act-change="plan-tick" data-id="${esc(i.id)}" ${i.done ? 'checked' : ''} aria-label="Done: ${esc(i.text)}">`;
+    const rest = items.filter(i => i !== next), done = items.length - left.length;
     return `<div class="card step today">${next ? `<h2 style="margin-top:0">Do this now</h2>
-        <p style="font-size:1.2em">${esc(next.text)} <span class="muted">· about ${next.mins} min</span></p>${goBtn(next, true)}
-        ${items.length > 1 ? `<p class="muted" style="margin:16px 0 0">Today: ${items.length - left.length} of ${items.length} done, about ${mins} min left</p>` : ''}`
+        <p style="font-size:1.2em">${esc(next.text)} <span class="muted">${subDot(subject(next))}${subject(next) ? esc(subject(next)) + ', ' : ''}about ${next.mins} min</span></p>
+        <div class="row">${goBtn(next, true)}<label class="today-done">${tick(next)}I've done it</label></div>`
       : '<h2 style="margin-top:0">🎉 All done for today</h2><p>That was the whole plan. Rest, or do a little extra below.</p>'}
-      ${items.length > 1 || !next ? `<ul>${items.map(i => `<li class="${i.done ? 'done-item' : ''}"><input type="checkbox" data-act-change="plan-tick" data-id="${esc(i.id)}" ${i.done ? 'checked' : ''} aria-label="Done: ${esc(i.text)}"><span class="grow">${esc(i.text)}</span>${i.done || i === next ? '' : goBtn(i)}</li>`).join('')}</ul>` : ''}
+      ${rest.length ? `<div class="today-rest"><h3>${next ? 'After that' : 'What you did'}</h3><span class="muted">${done} of ${items.length} done${left.length > 1 ? `, about ${mins} min left` : ''}</span></div>
+      <ul>${rest.map(i => `<li class="${i.done ? 'done-item' : ''}">${tick(i)}<span class="grow">${esc(i.text)}${subject(i) ? ` <span class="muted">${subDot(subject(i))}${esc(subject(i))}</span>` : ''}</span>${i.done ? '' : goBtn(i)}</li>`).join('')}</ul>` : ''}
       <button class="link" data-act="go" data-view="planner">Plan a task or add exam dates</button></div>`;
   };
   actions['plan-go'] = el => {
