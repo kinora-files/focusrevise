@@ -108,10 +108,18 @@
   const boldStart = word => { const n = word.length <= 3 ? 1 : Math.ceil(word.length * 0.45); return [word.slice(0, n), word.slice(n)]; };
 
   // ---------- Planner: missed tasks move to today ----------
-  function reschedule(tasks, todayISO) {
-    let n = 0;
-    const out = tasks.map(t => (!t.done && t.day && t.day < todayISO ? (n++, { ...t, day: todayISO, moved: (t.moved || 0) + 1 }) : t));
-    return { tasks: out, moved: n };
+  // After a week away they don't all land on one day: "perDay" a day, oldest first, and never past the subject's exam.
+  function reschedule(tasks, todayISO, { perDay = Infinity, exams = [] } = {}) {
+    const load = {}; let later = 0;
+    tasks.forEach(t => { if (!t.done && t.day >= todayISO) load[t.day] = (load[t.day] || 0) + 1; });
+    const late = tasks.filter(t => !t.done && t.day && t.day < todayISO).sort((a, b) => a.day.localeCompare(b.day)), to = new Map();
+    for (const t of late) {
+      const end = (exams || []).filter(e => e.subject === t.subject && e.date > todayISO).map(e => addDays(e.date, -1)).sort()[0];
+      let day = todayISO; while ((load[day] || 0) >= perDay && (!end || day < end)) day = addDays(day, 1);
+      if ((load[day] || 0) >= perDay) day = todayISO; // no room before the exam
+      load[day] = (load[day] || 0) + 1; if (day !== todayISO) later++; to.set(t, day);
+    }
+    return { tasks: tasks.map(t => (to.has(t) ? { ...t, day: to.get(t), moved: (t.moved || 0) + 1 } : t)), moved: late.length, later };
   }
 
   // ---------- Time blindness: guessed vs real time ----------
