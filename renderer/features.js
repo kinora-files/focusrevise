@@ -697,16 +697,16 @@ function heatCard() {
 function weekCard() {
   const w = Logic.weekSummary({ focusLog: state.focusLog, activity: state.activity, results: state.results, exams: state.exams, red: redTopics() }, todayStr());
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">📅 Your last 7 days</h2>${speakBtn}</div>
-    <div class="grid" style="margin-top:10px">
-      <div><div class="big-num">${w.activeDays} / 7</div>days you revised</div>
-      <div><div class="big-num">${w.blocks}</div>focus blocks (about ${focusMinutes(w.days)} minutes)</div>
-      <div><div class="big-num">${w.actions}</div>revision actions</div>
-      <div><div class="big-num">${w.avg === null ? '–' : w.avg + '%'}</div>average score (${w.scores} scored)</div></div>
-    ${w.weak.length ? `<p><b>Weakest topics:</b> ${w.weak.map(t => `${esc(t.topic)} ${pctTag(t.avg)}`).join(' · ')}</p>` : ''}
-    <h3>Plan for the next 7 days</h3>${list(w.plan)}
-    <div class="row"><button class="btn small" data-act="week-plan">Add this plan to my planner</button></div>
-    <div class="row" style="margin-top:10px"><div class="grow"><input id="report-name" placeholder="Name on the report (optional)" aria-label="Name on the report"></div>
-      <button class="btn ghost small" data-act="report">📄 Report for a parent or teacher (PDF)</button></div></div>`;
+    <div class="stats">
+      <div><span>Days revised</span><b class="big-num">${w.activeDays} <small>of 7</small></b></div>
+      <div><span>Focus blocks</span><b class="big-num">${w.blocks}</b><span>about ${focusMinutes(w.days)} minutes</span></div>
+      <div><span>Things done</span><b class="big-num">${w.actions}</b><span>cards, answers, tasks</span></div>
+      <div><span>Average score</span><b class="big-num">${w.avg === null ? '–' : w.avg + '%'}</b><span>${w.scores ? `from ${w.scores} ${w.scores === 1 ? 'score' : 'scores'}` : 'no scores yet'}</span></div></div>
+    ${w.weak.length ? `<h3>Weakest topics</h3><div class="chips">${w.weak.map(t => `<button class="chip" data-act="weak-go" data-to="practice" data-subject="${esc(t.subject)}" data-topic="${esc(t.topic)}" title="Practise this">${subDot(t.subject)}${esc(t.topic)} ${pctTag(t.avg)}</button>`).join('')}</div>` : ''}
+    <h3>Plan for the next 7 days</h3><ol class="plan-list">${w.plan.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+    <button class="btn" data-act="week-plan">Add this plan to my planner</button>
+    <details class="hint"><summary>📄 Report for a parent or teacher</summary><div class="row"><div class="grow"><input id="report-name" placeholder="Name on the report (optional)" aria-label="Name on the report"></div>
+      <button class="btn ghost" data-act="report">Save as PDF</button></div></details></div>`;
 }
 actions['week-plan'] = () => {
   const w = Logic.weekSummary({ focusLog: state.focusLog, activity: state.activity, results: state.results, exams: state.exams, red: redTopics() }, todayStr());

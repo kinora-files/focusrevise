@@ -22,6 +22,11 @@ for (const [name, own] of [['cream', {}], ...tints]) {
     ...['good', 'bad', 'warn'].flatMap(k => [[k + ' on panel', c[k], c.panel], [k + ' on its soft', c[k], c[k + '-soft']], ['text on ' + k + '-soft', c.text, c[k + '-soft']], ['muted on ' + k + '-soft', c.muted, c[k + '-soft']]]),
     ...['accent', 'good', 'bad'].map(k => ['words on a ' + k + ' button', c['on-strong'], c[k]]),
   ];
+  // The eight subject colours: each can be seen on cards, the page and the quiet grey, and the four main subjects never look alike.
+  const s = Object.fromEntries([...(dark ? css.match(/body\.tint-dark, body\.tint-night \{ (--s1[^}]*)\}/) : css.match(/:root \{ (--s1[^}]*)\}/))[1].matchAll(/--s(\d): (#\w{6})/g)].map(m => [m[1], rgb(m[2])]));
+  assert.strictEqual(Object.keys(s).length, 8);
+  for (const k in s) for (const [n, b] of [['panel', c.panel], ['bg', c.bg], ['quiet', quiet], ['accent-soft', c['accent-soft']]]) assert(contrast(s[k], b) >= 3, `${name}: subject colour ${k} is faint on ${n}: ${contrast(s[k], b).toFixed(2)}`);
+  for (const i of [1, 2, 3, 4]) for (let j = i + 1; j < 5; j++) assert(Math.hypot(...s[i].map((v, x) => v - s[j][x])) > 45, `${name}: subject colours ${i} and ${j} look alike`);
   for (const [what, a, b] of pairs) assert(contrast(a, b) >= 4.5, `${name}: ${what} is only ${contrast(a, b).toFixed(2)}:1`);
 }
 
@@ -34,4 +39,9 @@ for (const f of ['index.html', ...fs.readdirSync(path.join(__dirname, '..', 'ren
 assert.deepStrictEqual([...missing], []);
 // Options keep words and maths in one column: loose text next to a maths piece gets split up by the flex layout.
 for (const f of ['app.js', 'features.js']) assert.ok(!/LETTERS\[j\]\}<\/b> \$\{/.test(fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8')), 'option text needs its own span: ' + f);
+// Every subject has a colour, and the four main ones have different ones.
+const app = read('app.js'), SUBJECTS = new Function('window', read('data.js') + '; return window.SUBJECTS')({});
+const subClass = new Function('SUBJECTS', app.match(/const SUB_COLOUR = .*;/)[0] + app.match(/const subClass = .*;/)[0] + 'return subClass')(SUBJECTS);
+for (const x of [...SUBJECTS, 'Something else', '']) assert.match(subClass(x), /^s[1-8]$/, x);
+assert.strictEqual(new Set(['Economics', 'Maths', 'Business', 'Psychology'].map(subClass)).size, 4);
 console.log('look-test: all passed');

@@ -271,6 +271,12 @@
       '📈 Graphs take more formulas: |x|, sin 2x, cos²x, log_2(x), sec x and √x. Coloured syllables are right more often.',
       '🗣️ The voice tutor stays kind but does not agree with a wrong idea. Search no longer mixes up opposites such as inflation and deflation.',
     ],
+    '1.42.0': [
+      '✨ A calmer look. Home shows the one thing to do now, then what comes after that. On a wide screen your progress sits beside it.',
+      '📅 Each subject has its own quiet colour in the planner, decks, exams and progress. The week is easier to read and dates are in words.',
+      '📝 Shorter forms: your level and exam board are one line. Press Change to pick another.',
+      '📱 Better on small phones: more room for the words, and Start on the focus timer shows without scrolling.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });
