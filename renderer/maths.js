@@ -207,7 +207,7 @@
     const p = P();
     return `${oldSci()}
     <div class="card stack"><h2 style="margin-top:0">⚖️ Balance an equation</h2>
-      <div class="row"><div class="grow"><input id="bal-in" placeholder="e.g. CH4 + O2 -> CO2 + H2O"></div><button class="btn" data-act="bal">Balance</button></div><div id="bal-out"></div></div>
+      <div class="row"><div class="grow"><input id="bal-in" placeholder="e.g. CH4 + O2 -> CO2 + H2O, or Fe2+ + Cl2 -> Fe3+ + Cl-"></div><button class="btn" data-act="bal">Balance</button></div><div id="bal-out"></div></div>
     <div class="card stack"><h2 style="margin-top:0">📏 Check units and significant figures</h2>
       <div class="row"><div class="grow"><input id="u-a" placeholder="My answer, e.g. 2500 J"></div><div class="grow"><input id="u-b" placeholder="Correct answer, e.g. 2.5 kJ"></div>
         <label>Sig figs <input id="u-sf" type="number" min="1" max="6" style="width:70px" placeholder="any"></label><button class="btn" data-act="units">Check</button></div><div id="u-out"></div></div>
@@ -223,7 +223,7 @@
   Object.assign(actions, {
     bal: () => {
       const out = $('#bal-out');
-      try { const r = L3.balance($('#bal-in').value); out.innerHTML = r ? `<p style="font-size:1.2em"><b>${esc(r.text)}</b></p><p class="muted">Check: count each atom on both sides; they match.</p>` : '<p>Couldn\'t balance that. Check the formulas (capital letter for each element, e.g. Co is cobalt, CO is carbon monoxide).</p>'; }
+      try { const r = L3.balance($('#bal-in').value); out.innerHTML = r ? `<p style="font-size:1.2em"><b>${esc(r.text)}</b></p><p class="muted">Check: count each atom${r.charged ? ' and the total charge' : ''} on both sides; they match.</p>` : '<p>Couldn\'t balance that. Check the formulas (capital letter for each element, e.g. Co is cobalt, CO is carbon monoxide).</p>'; }
       catch (e) { out.innerHTML = `<p>${esc(e.message)}</p>`; }
     },
     units: () => {

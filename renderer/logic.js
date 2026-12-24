@@ -1080,19 +1080,111 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     // Leftover $ signs from the AI (e.g. "\(x^2$\)" or an unpaired $): drop them; "$5" (money) stays.
     return out.map(s => (s.tex !== undefined ? { ...s, tex: plain(s.tex).replace(/(?<!\\)\$/g, '') } : { text: plain(s.text).replace(/\$(?!\d)/g, '') })).flatMap(s => (s.tex !== undefined ? [s] : bareMath(s.text)));
   }
-  // LaTeX -> words for read-aloud.
+  // LaTeX -> words for read-aloud. Every fraction, root or power with more than one thing in it gets a spoken end:
+  // "1 over x plus 1" could be two different sums.
+  const SAY = { approx: 'is about', simeq: 'is about', times: 'times', cdot: 'times', ast: 'times', div: 'divided by', pm: 'plus or minus', mp: 'minus or plus', le: 'is less than or equal to', leq: 'is less than or equal to', leqslant: 'is less than or equal to', ge: 'is greater than or equal to', geq: 'is greater than or equal to', geqslant: 'is greater than or equal to',
+    lt: 'is less than', gt: 'is greater than', ll: 'is much less than', gg: 'is much greater than', ne: 'is not equal to', neq: 'is not equal to', equiv: 'is identical to', propto: 'is proportional to', sim: 'is distributed as', infty: 'infinity', to: 'tends to', rightarrow: 'goes to', longrightarrow: 'goes to', leftarrow: 'comes from', leftrightarrow: 'goes both ways to', rightleftharpoons: 'is in equilibrium with',
+    Rightarrow: 'which means', implies: 'which means', iff: 'if and only if', Leftrightarrow: 'if and only if', therefore: 'therefore', because: 'because', in: 'is in', notin: 'is not in', subset: 'is a subset of', cap: 'intersection', cup: 'union', emptyset: 'the empty set', varnothing: 'the empty set', mid: 'given', perp: 'is perpendicular to', parallel: 'is parallel to', angle: 'angle', triangle: 'triangle', circ: 'of',
+    ldots: 'and so on', cdots: 'and so on', dots: 'and so on', vdots: 'and so on', partial: 'partial', nabla: 'del', forall: 'for all', exists: 'there exists', uparrow: 'up', downarrow: 'down', varepsilon: 'epsilon', varphi: 'phi', vartheta: 'theta', prime: 'dash', degree: 'degrees', pounds: '£', bullet: '', square: '' };
+  const TRIG = { sin: 'sine', cos: 'cosine', tan: 'tan', sec: 'sec', cosec: 'cosec', csc: 'cosec', cot: 'cot', sinh: 'shine', cosh: 'cosh', tanh: 'tanch', arcsin: 'inverse sine', arccos: 'inverse cosine', arctan: 'inverse tan' };
+  const PARTS = ['', '', 'half', 'third', 'quarter', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'], ROOTS = { 2: 'square', 3: 'cube', 4: 'fourth', 5: 'fifth', 6: 'sixth', n: 'n-th' };
+  const UP = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ', DOWN = '₀₁₂₃₄₅₆₇₈₉₊₋', SIGN = { '×': '\\times ', '÷': '\\div ', '−': '-', '–': '-', '≤': '\\le ', '≥': '\\ge ', '≠': '\\ne ', '≈': '\\approx ', '±': '\\pm ', '∞': '\\infty ', '→': '\\to ', '√': '\\sqrt ', 'π': '\\pi ', 'θ': '\\theta ', '°': '^\\circ ', '·': '\\cdot ', '∫': '\\int ', '∑': '\\sum ', '∴': '\\therefore ', '∈': '\\in ', '∩': '\\cap ', '∪': '\\cup ' };
   function speakTex(tex) {
-    let t = String(tex).replace(/\^\{?\\circ\}?/g, ' degrees ').replace(/\\(int|sum)(?:\\limits)?_(\{[^{}]*\}|[^\s{}\\^])\^(\{[^{}]*\}|[^\s{}\\]|\\infty)/g, (m, k, a, b) => ` ${k === 'int' ? 'integral' : 'sum'} from ${a.replace(/[{}]/g, '')} to ${b.replace(/[{}]/g, '')} of `);
-    // From the inside out: the power in the top of a fraction first, then the fraction.
-    for (let i = 0; i < 6; i++) t = t.replace(/\^(?:2|\{2\})/g, ' squared ').replace(/\^(?:3|\{3\})/g, ' cubed ').replace(/\^\{([^{}]*)\}|\^(-?\w)/g, ' to the power $1$2 ').replace(/_\{([^{}]*)\}|_(\w)/g, ' $1$2 ')
-      .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, ' $1 over $2 ').replace(/\\sqrt\[3\]\{([^{}]*)\}/g, ' cube root of $1 ').replace(/\\sqrt\{([^{}]*)\}/g, ' root of $1 ');
-    return t.replace(/\\approx/g, ' is about ')
-      .replace(/\\(times|cdot)/g, ' times ').replace(/\\div/g, ' divided by ').replace(/\\pm/g, ' plus or minus ').replace(/\\(leq?|le)\b/g, ' less than or equal to ')
-      .replace(/\\(geq?|ge)\b/g, ' greater than or equal to ').replace(/\\neq?/g, ' not equal to ').replace(/\\int/g, ' integral of ').replace(/\\sum/g, ' sum of ')
-      .replace(/\\infty/g, ' infinity ').replace(/\\(left|right|displaystyle|,|;|!|quad)/g, ' ').replace(/\\([a-zA-Z]+)/g, ' $1 ')
-      .replace(/-/g, ' minus ').replace(/[+]/g, ' plus ').replace(/=/g, ' equals ').replace(/[{}]/g, ' ').replace(/\s+/g, ' ').trim();
+    const src = String(tex).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ]+/g, m => `^{${[...m].map(c => '0123456789+-n'[UP.indexOf(c)]).join('')}}`).replace(/[₀-₉₊₋]+/g, m => `_{${[...m].map(c => '0123456789+-'[DOWN.indexOf(c)]).join('')}}`).replace(/[×÷−–≤≥≠≈±∞→√πθ°·∫∑∴∈∩∪]/g, c => SIGN[c])
+      .replace(/\{,\}|(?<=\d),(?=\d{3}(?!\d))/g, '').replace(/\\(?:left|right|big|Big|bigg|Bigg)(?=[^a-zA-Z])|\\(?:left|right|big|Big|bigg|Bigg)(?=\\)|\\(?:displaystyle|textstyle|limits|nolimits|quad|qquad|hspace\{[^}]*\})|\\[,;:! ]|~|&(?!=)/g, ' ').replace(/&/g, '').replace(/\\lvert|\\rvert|\\vert/g, '|').replace(/\\(?:lbrace|rbrace)/g, m => (m[1] === 'l' ? '\\{' : '\\}'));
+    const t = src.match(/\\[a-zA-Z]+|\\[\s\S]|\d+(?:\.\d+)?|\.\d+|\s+|[\s\S]/g) || [];
+    let i = 0, bars = 0, prob = 0;
+    const gap = () => { while (/^\s+$/.test(t[i] || '')) i++; }, words = s => s.trim().split(/\s+/).filter(Boolean);
+    // One thing: a group, a command or a single letter or number. In "x^23" only the 2 is the power, as LaTeX prints it.
+    const arg = () => { gap(); if (t[i] === '{') { i++; const s = run('}'); i++; return s; } if (/^\d{2,}$/.test(t[i] || '')) { const d = t[i]; t[i] = d.slice(1); return d[0]; } return one(); };
+    const raw = () => { gap(); if (t[i] !== '{') return t[i++] || ''; let d = 0, s = ''; do { if (t[i] === '{') d++; if (t[i] === '}') d--; s += t[i++]; } while (d && i < t.length); return s.slice(1, -1); };
+    const small = s => words(s).length === 1 || /^(minus )?[\w.]+( [\w.]+)?$/.test(s) && !/\b(plus|times|over|to|of)\b/.test(s) || /^\w+ (squared|cubed)$/.test(s);
+    const lift = s => { // a power, read after its base
+      const p = s.trim(); if (p === '2') return ' squared '; if (p === '3') return ' cubed '; if (/^degrees|^of$/.test(p)) return ' degrees ';
+      if (/^(dash ?)+$/.test(p)) return ` ${p} `; if (/^[+]$|^plus$/.test(p)) return ' plus '; if (p === 'minus') return ' minus ';
+      return small(p) ? ` to the power ${p} ` : ` to the power ${p}, end power, `;
+    };
+    const dash = () => { let n = 0; while (t[i] === "'" || t[i] === '’') { n++; i++; } return n ? [' ', ' dash ', ' double dash ', ' triple dash '][Math.min(n, 3)] : ''; };
+    // What a function works on: "f of x", "sine of 2x". Brackets are said only round more than one thing.
+    const of = () => { gap(); if (t[i] !== '(') return ' '; i++; const was = bars; bars = 0; const s = run(')').trim(); i++; bars = was; return /^[\w.]+$|^minus [\w.]+$/.test(s) ? ` of ${s} ` : ` of open bracket, ${s}, close bracket, `; };
+    function one() {
+      gap(); const k = t[i++]; if (k === undefined) return '';
+      if (k === '{') { const s = run('}'); i++; return s; }
+      if (/^[\d.]+$/.test(k)) return k;
+      if (k[0] === '\\') {
+        const c = k.slice(1);
+        if (/^[dt]?frac$|^cfrac$/.test(c)) {
+          const at = i, A = raw().trim(), B = raw().trim(), d = A.match(/^(?:d|\\mathrm\{d\})(?:\^\{?(\w)\}?)?\s*(\\?[a-zA-Z]*|[a-zA-Z]\(.*\))$/), e = B.match(/^(?:d|\\mathrm\{d\})\s*(\\?[a-zA-Z]+)(?:\^\{?(\w)\}?)?$/);
+          if (d && e) return `d ${d[1] ? lift(d[1]) : ''} ${speakTex(d[2])} by d ${speakTex(e[1])} ${e[2] ? lift(e[2]) : ''}`.replace(/\s+/g, ' ');
+          if (/^\d{1,2}$/.test(A) && +A < 20 && +A > 0 && /^(?:[2-9]|10)$/.test(B)) return `${A} ${B === '2' && +A > 1 ? 'halves' : PARTS[+B] + (+A > 1 ? 's' : '')}`;
+          i = at; const a = arg().trim(), b = arg().trim();
+          return small(a) && small(b) ? `${a} over ${b}` : `the fraction, ${a}, over ${b}, end fraction,`;
+        }
+        if (c === 'sqrt') {
+          gap(); let n = ''; if (t[i] === '[') { i++; while (t[i] !== undefined && t[i] !== ']') n += t[i++]; i++; }
+          const s = arg().trim(), name = n.trim() && n.trim() !== '2' ? `the ${ROOTS[n.trim()] || `${speakTex(n)}-th`} root of` : 'the square root of';
+          return small(s) ? `${name} ${s}` : `${name} ${s}, end root,`;
+        }
+        if (TRIG[c]) {
+          gap(); let p = ''; if (t[i] === '^') { i++; p = arg().trim(); }
+          const name = p === 'minus 1' ? `inverse ${TRIG[c]}` : `${TRIG[c]}${p ? lift(p) : ''}`; gap(); return t[i] === '(' ? name + of() : name;
+        }
+        if (/^(log|ln|exp|lg)$/.test(c)) { gap(); let b = ''; if (t[i] === '_') { i++; b = arg().trim(); } const name = b ? `log base ${b}` : c === 'exp' ? 'e to the' : c; gap(); return t[i] === '(' ? name + of() : b ? `${name} of` : name; }
+        if (/^(int|iint|oint|sum|prod)$/.test(c)) {
+          let a = '', b = ''; for (let n = 0; n < 2; n++) { gap(); if (t[i] === '_') { i++; a = arg().trim(); } else if (t[i] === '^') { i++; b = arg().trim(); } }
+          return `the ${{ sum: 'sum', prod: 'product' }[c] || 'integral'}${a ? (b ? ` from ${a} to ${b}` : ` over ${a}`) : ''} of`;
+        }
+        if (/^(lim|max|min)$/.test(c)) { gap(); let a = ''; if (t[i] === '_') { i++; a = arg().trim(); } return c === 'lim' ? `the limit${a ? ` as ${a}` : ''} of` : `${c === 'max' ? 'maximum' : 'minimum'}${a ? ` ${a}` : ''}`; }
+        if (/^(vec|overrightarrow|underline)$/.test(c)) return `vector ${arg().trim()}`;
+        if (/^(hat|bar|overline|tilde|dot|ddot)$/.test(c)) return `${arg().trim()} ${{ overline: 'bar', ddot: 'double dot' }[c] || c}`;
+        if (/^(text|textbf|textit|textrm|mbox)$/.test(c)) return ` ${plainSay(raw())} `;
+        if (c === 'mathbb') { const s = raw().trim(); return { R: 'the real numbers', Z: 'the integers', N: 'the natural numbers', Q: 'the rational numbers', C: 'the complex numbers' }[s] || s; }
+        if (/^(mathbf|mathrm|mathit|mathcal|mathsf|boldsymbol|bm|operatorname|boxed|cancel|ce)$/.test(c)) return arg().trim();
+        if (/^[dt]?binom$/.test(c)) return `${arg().trim()} choose ${arg().trim()}`;
+        if (/^(overset|underset|stackrel|color|textcolor)$/.test(c)) { raw(); return arg(); }
+        if (c === 'begin') {
+          const env = raw(); let body = '', d = 1; if (/array|tabular/.test(env)) raw();
+          while (i < t.length) { if (t[i] === '\\begin') d++; if (t[i] === '\\end' && !--d) { i++; raw(); break; } body += t[i++]; }
+          const rows = body.replace(/\\hline/g, '').split(/\\\\/).map(r => r.trim()).filter(Boolean).map(r => r.split(/\s{2,}|&/).map(x => speakTex(x)).filter(Boolean));
+          if (/matrix/.test(env)) return rows.every(r => r.length < 2) ? `the column vector ${rows.map(r => r[0]).join(', ')},` : `the matrix, ${rows.map((r, n) => `row ${n + 1}: ${r.join(', ')}`).join('; ')}, end matrix,`;
+          return rows.map(r => r.join(' ')).join(env === 'cases' ? '; or ' : '; ');
+        }
+        if (c === '%') return 'percent'; if (c === '{') return 'the set'; if (c === '}') return ''; if (c === '\\') return ','; if (/^[$£#&_]$/.test(c)) return c === '_' ? ' ' : c; if (c === '|') return '';
+        return Object.hasOwn(SAY, c) ? SAY[c] : /^[a-zA-Z]+$/.test(c) ? c : '';
+      }
+      if (k === '(' || k === '[') { const was = bars; bars = 0; const s = run(k === '(' ? ')' : ']').trim(); i++; bars = was; return `open bracket ${s} close bracket`; }
+      if (k === '|') { if (prob) return 'given'; if (!t.slice(i).includes('|')) return 'given'; bars++; const s = run('|').trim(); i++; bars--; return `the modulus of ${s}${small(s) ? '' : ', end modulus,'}`; }
+      if (k === '<') return t[i] === '=' ? (i++, SAY.le) : SAY.lt; if (k === '>') return t[i] === '=' ? (i++, SAY.ge) : SAY.gt;
+      if (/^[A-Za-z]$/.test(k)) {
+        if (/[a-z]/.test(k) && !(k === 'd' && /^[a-z]$/.test(t[i] || ''))) { const f = dash(); gap(); if (/^[fghuvy]$/.test(k) && t[i] === '^' && /^\^\{?-1\}?/.test(t.slice(i, i + 5).join(''))) { i++; arg(); return `${k} inverse${of()}`; } return t[i] === '(' && /^[fgh]$/.test(k) ? `${k}${f}${of()}` : k + f; }
+        if (k === 'd') return 'd';
+        let s = k; while (/^[A-Z]$/.test(t[i] || '')) s += t[i++];
+        s += dash(); const f = i; gap(); if (/^(P|E|F|Var)$/.test(s) && t[i] === '(') { prob++; const o = of(); prob--; return s + o; } i = f; return s;
+      }
+      return { '+': 'plus', '-': 'minus', '=': 'equals', '*': 'times', '/': 'over', '!': 'factorial', '%': 'percent', ',': ',', ';': ';', ':': ':', "'": 'dash' }[k] ?? (/^[)\]}|]$/.test(k) ? '' : k);
+    }
+    function run(end) {
+      const out = [];
+      while (i < t.length) {
+        gap(); if (t[i] === undefined || t[i] === end) break;
+        if (t[i] === '^') { i++; out.push(lift(arg())); continue; }
+        if (t[i] === '_') { i++; const s = arg().trim(); out.push(/^[\w.]+$/.test(s) ? s : `sub ${s}, end sub,`); continue; }
+        const before = i, tight = i && !/^\s/.test(t[i - 1] || ''), num = /^[\d.]+$/.test(t[i - 1] || ''), s = one();
+        if (t[before] === ':' ) { out.push(num && /^\s*[\d.]+$/.test(t[i] || '') ? 'to' : ','); continue; }
+        // "2x" is said as it is written.
+        if (tight && num && /^[a-zA-Z]$/.test(t[before]) && /^[a-z]$/i.test(s) && out.length) out[out.length - 1] += s; else out.push(s);
+      }
+      return out.join(' ').replace(/\s+/g, ' ');
+    }
+    let out = ''; while (i < t.length) { out += ` ${run('')}`; if (i < t.length) i++; }
+    return out.replace(/£ ?([\d.]+)/g, '£$1').replace(/\s+/g, ' ').replace(/ ([,;:])/g, '$1').replace(/([,;:])(?:\s*,)+/g, '$1').replace(/[,\s]+$/, '').trim();
   }
-  const speakable = text => mathSegments(String(text || '')).map(s => s.tex !== undefined ? ` ${speakTex(s.tex)} ` : s.text).join('');
+  // Signs in ordinary text that a voice skips or gets wrong.
+  const plainSay = s => String(s).replace(/\*\*(.+?)\*\*/g, '$1').replace(/^\s*#+\s+/gm, '').replace(/(?<=[\w)])([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?![⁺⁻])/g, (_, p) => { const n = [...p].map(c => '0123456789+-'[UP.indexOf(c)]).join(''); return n === '2' ? ' squared' : n === '3' ? ' cubed' : ` to the power ${n.replace('-', 'minus ')}`; })
+    .replace(/(?<=\b[a-z]|\d|\))\^\(?(-?\w+)\)?/g, (_, n) => (n === '2' ? ' squared' : n === '3' ? ' cubed' : ` to the power ${n.replace('-', 'minus ')}`)).replace(/⁺/g, ' plus').replace(/⁻/g, ' minus').replace(/[₀-₉]/g, c => DOWN.indexOf(c))
+    .replace(/\s*×\s*/g, ' times ').replace(/\s*÷\s*/g, ' divided by ').replace(/\s*≤\s*/g, ' is less than or equal to ').replace(/\s*≥\s*/g, ' is greater than or equal to ').replace(/\s*≠\s*/g, ' is not equal to ').replace(/\s*≈\s*/g, ' is about ').replace(/\s*±\s*/g, ' plus or minus ')
+    .replace(/[ \t]*(→|⟶|⇒)[ \t]*/g, ', then ').replace(/\s*⇌\s*/g, ' is in equilibrium with ').replace(/↑/g, ' rises').replace(/↓/g, ' falls').replace(/√\s*/g, ' the square root of ').replace(/−\s*(?=[\d£$.])/g, 'minus ').replace(/ − /g, ' minus ').replace(/ {2,}/g, ' ');
+  const speakable = text => mathSegments(String(text || '')).map(s => s.tex !== undefined ? ` ${speakTex(s.tex)} ` : plainSay(s.text)).join('');
 
   // ---------- Multiple choice ----------
   const fromMCQ = (m, i) => ({ id: 'm' + i, subject: m.s, level: m.l, topic: m.t, data: m.c || '', graph: m.g || null, question: m.q, options: m.o, answer: m.a, why: m.why, source: 'bank', ...(m.ch ? { chapters: [m.ch] } : {}) });

@@ -6,8 +6,31 @@
 
   // ---------- Chemistry: balance an equation ----------
   // "Fe + O2 -> Fe2O3" -> { left: [[4,'Fe'],[3,'O2']], right: [[2,'Fe2O3']], text: '4Fe + 3O2 → 2Fe2O3' }
+  // "SO4^2-", "SO₄²⁻", "SO42-", "Fe3+", "[Cu(NH3)4]2+", "e-" -> { f: 'SO4', q: -2 }.
+  // Typed with no ^: one digit before the sign is the charge on a lone element (Fe3+) or after a bracket, and part of the formula in NO3-.
+  const SUBS = '₀₁₂₃₄₅₆₇₈₉', SUPS = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻';
+  function ion(str) {
+    const s = String(str).trim().replace(/[−–]/g, '-').replace(/[₀-₉]/g, c => SUBS.indexOf(c)).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+/g, m => '^' + [...m].map(c => '0123456789+-'[SUPS.indexOf(c)]).join('')).replace(/\^?\{([\d+-]+)\}/g, '^$1').replace(/\s+(?=\d?[+-]$)/, '^');
+    const m = s.match(/^(.*?)\^?([+-])(\d*)$/) , up = s.match(/^(.+)\^(?:(\d*)([+-])|([+-])(\d+))$/);
+    if (up) return { f: up[1], q: Number(up[2] || up[5] || 1) * ((up[3] || up[4]) === '-' ? -1 : 1) };
+    if (!m || m[3]) return { f: s, q: 0 };
+    const sign = m[2] === '-' ? -1 : 1, d = m[1].match(/^(.*?)(\d+)$/);
+    if (!d) return { f: m[1], q: sign };
+    if (/^[A-Z][a-z]?$/.test(d[1]) && d[2].length === 1 || /\]$/.test(d[1])) return { f: d[1], q: sign * Number(d[2]) };
+    return d[2].length > 1 ? { f: d[1] + d[2].slice(0, -1), q: sign * Number(d[2].slice(-1)) } : { f: m[1], q: sign };
+  }
+  // The substances on one side. A "+" with another "+", a state symbol or nothing after it is a charge: "Ag+ + Cl-".
+  function species(side) {
+    const s = String(side).replace(/\{([\d+-]+)\}/g, '$1').replace(/\((s|l|g|aq)\)/g, ' ~ '), out = ['']; // ~ : a state symbol was here
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== '+') { out[out.length - 1] += s[i]; continue; }
+      const after = s.slice(i + 1).trimStart(), stuck = /[\w)\]^]/.test(s[i - 1] || '');
+      if (stuck && (/\^\d*$/.test(s.slice(0, i)) || after === '' || after[0] === '+' || after[0] === '~')) out[out.length - 1] += '+'; else out.push('');
+    }
+    return out.map(x => x.replace(/~/g, '').trim().replace(/^\d+\s*/, '')).filter(Boolean);
+  }
   function atoms(formula) {
-    const s = String(formula).replace(/\s+/g, '').replace(/^\d+/, '');
+    const s = String(formula).replace(/[₀-₉]/g, c => SUBS.indexOf(c)).replace(/\s+/g, '').replace(/^\d+/, '');
     const parts = s.split(/[·.*](?=\d*[A-Z(])/); // hydrates: CuSO4·5H2O
     const total = {};
     for (const part of parts) {
@@ -35,9 +58,9 @@
   function balance(eq) {
     const [l, r, extra] = String(eq).replace(/<=>|<->|⇌|→|=>|⟶|=/g, '->').split('->');
     if (!r || extra !== undefined) throw new Error('Write it like: H2 + O2 -> H2O');
-    const side = s => s.split('+').map(x => x.trim().replace(/^\d+\s*/, '').replace(/\s*\((s|l|g|aq)\)$/, '')).filter(Boolean); // state symbols don't change the balancing
-    const L = side(l), R = side(r), all = [...L, ...R];
-    const counts = all.map(atoms);
+    const L = species(l), R = species(r), all = [...L, ...R], ions = all.map(ion);
+    const counts = ions.map(x => (/^e$/.test(x.f) ? {} : atoms(x.f))), charged = ions.some(x => x.q);
+    if (charged) ions.forEach((x, i) => { counts[i] = { ...counts[i], charge: x.q }; });
     const els = [...new Set(counts.flatMap(Object.keys))];
     // Matrix: one row per element, one column per substance (products negative). Find the integer null space.
     const m = els.map(e => all.map((_, j) => BigInt((counts[j][e] || 0) * (j < L.length ? 1 : -1))));
@@ -65,8 +88,9 @@
     if (x.some(v => v < 0n)) x.forEach((v, i) => { x[i] = -v; });
     if (x.some(v => v <= 0n)) throw new Error("This can't be balanced. Check the formulas.");
     const g = x.reduce((a, v) => gcd(a, v), 0n); const k = x.map(v => Number(v / g));
-    const fmt = (list, off) => list.map((s, i) => `${k[i + off] === 1 ? '' : k[i + off]}${s}`).join(' + ');
-    return { left: L.map((s, i) => [k[i], s]), right: R.map((s, i) => [k[i + L.length], s]), text: `${fmt(L, 0)} → ${fmt(R, L.length)}` };
+    const show = (s, x) => (x.q ? `${x.f}${Math.abs(x.q) > 1 ? SUPS[Math.abs(x.q)] : ''}${x.q > 0 ? '⁺' : '⁻'}` : s);
+    const fmt = (list, off) => list.map((s, i) => `${k[i + off] === 1 ? '' : k[i + off]}${show(s, ions[i + off])}`).join(' + ');
+    return { left: L.map((s, i) => [k[i], s]), right: R.map((s, i) => [k[i + L.length], s]), charged, text: `${fmt(L, 0)} → ${fmt(R, L.length)}` };
   }
 
   // ---------- Significant figures and units ----------
@@ -607,7 +631,9 @@
 
   // ---------- Calendar file (.ics) ----------
   const icsDate = d => String(d).replace(/-/g, '');
-  const icsText = s => String(s || '').slice(0, 250).replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n'); // cut first: never through a "\,"
+  const icsText = s => String(s || '').slice(0, 250).replace(/[\uD800-\uDBFF]$/, '').replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n'); // cut first: never through a "\,"
+  // The calendar standard: no line over 75 bytes; a longer one goes on after a space on the next line. Never cut inside a letter like "é".
+  const fold = line => { let out = '', n = 0; for (const c of line) { const b = new TextEncoder().encode(c).length; if (n + b > 75) { out += '\r\n '; n = 1; } out += c; n += b; } return out; };
   function ics(events, now = new Date()) {
     const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     const next = d => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
@@ -615,7 +641,7 @@
       'BEGIN:VEVENT', `UID:focusrevise-${String(e.id || `${icsDate(e.date)}-${i}`).replace(/[^\w-]/g, '')}@focusrevise`, `DTSTAMP:${stamp}`, // the same item keeps its name, so a second export updates it
       `DTSTART;VALUE=DATE:${icsDate(e.date)}`, `DTEND;VALUE=DATE:${icsDate(next(e.date))}`, `SUMMARY:${icsText(e.title)}`,
       ...(e.note ? [`DESCRIPTION:${icsText(e.note)}`] : []), 'END:VEVENT'].join('\r\n'));
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//FocusRevise//EN', 'CALSCALE:GREGORIAN', ...body, 'END:VCALENDAR', ''].join('\r\n');
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//FocusRevise//EN', 'CALSCALE:GREGORIAN', ...body, 'END:VCALENDAR', ''].join('\r\n').split('\r\n').map(fold).join('\r\n');
   }
 
   // ---------- Spec points from an exam board specification ----------

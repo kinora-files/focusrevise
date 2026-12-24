@@ -58,11 +58,11 @@ t('AI replies with a comma too many', () => {
   assert.deepStrictEqual(L.extractJson('{"a":[1,2,],}'), { a: [1, 2] }); assert.deepStrictEqual(L.extractJson('{"a":"x,]"}'), { a: 'x,]' });
 });
 t('maths read aloud', () => {
-  assert.strictEqual(L.speakTex('\\frac{x^2}{3}'), 'x squared over 3'); assert.strictEqual(L.speakTex('\\sqrt[3]{8}'), 'cube root of 8'); assert.strictEqual(L.speakTex('\\int_0^1 x'), 'integral from 0 to 1 of x'); assert.strictEqual(L.speakTex('30^\\circ'), '30 degrees'); assert.strictEqual(L.speakTex('x^{20}'), 'x to the power 20');
+  assert.strictEqual(L.speakTex('\\frac{x^2}{3}'), 'x squared over 3'); assert.strictEqual(L.speakTex('\\sqrt[3]{8}'), 'the cube root of 8'); assert.strictEqual(L.speakTex('\\int_0^1 x'), 'the integral from 0 to 1 of x'); assert.strictEqual(L.speakTex('30^\\circ'), '30 degrees'); assert.strictEqual(L.speakTex('x^{20}'), 'x to the power 20');
 });
 t('graphs', () => {
   const near = (s, x, y) => assert(Math.abs(G.compileFn(s)(x) - y) < 1e-9, s);
-  near('xe^x', 1, Math.E); near('sin^2(x)', 1, Math.sin(1) ** 2); near('xsin(2(x+1))', 1, Math.sin(4)); assert.strictEqual(G.compileFn('foo(x)'), null); assert.strictEqual(G.compileFn('sin^-1(x)'), null);
+  near('xe^x', 1, Math.E); near('sin^2(x)', 1, Math.sin(1) ** 2); near('xsin(2(x+1))', 1, Math.sin(4)); assert.strictEqual(G.compileFn('foo(x)'), null); near('sin^-1(x)', 0.5, Math.asin(0.5));
   const { y } = G.clean({ points: [{ x: 1, y: -2 }, { x: 2, y: -10 }] }); assert(y[0] < -10 && y[1] >= -2);
 });
 assert.deepStrictEqual(bad, []);

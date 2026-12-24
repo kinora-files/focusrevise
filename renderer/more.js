@@ -265,6 +265,12 @@
       '📋 Pasted cards can be tables, "Q: … A: …" lines, "word :: meaning" or answers over several lines.',
       '📅 Missed tasks are shared over the next days, before your exam, not all put on today.',
     ],
+    '1.41.0': [
+      '🔊 Maths is read aloud clearly: you hear where each fraction, root and power ends. Signs such as x², ≤ and CO₂ are read properly too.',
+      '🧪 The equation balancer now does ions and electrons, such as Fe2+ + Cl2 -> Fe3+ + Cl-, and checks the charge.',
+      '📈 Graphs take more formulas: |x|, sin 2x, cos²x, log_2(x), sec x and √x. Coloured syllables are right more often.',
+      '🗣️ The voice tutor stays kind but does not agree with a wrong idea. Search no longer mixes up opposites such as inflation and deflation.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

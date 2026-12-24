@@ -23,7 +23,7 @@ const { extractJson } = require('../renderer/logic.js');
   assert.deepStrictEqual(segs.filter(s => s.tex).map(s => s.tex), ['\\frac{2x^3}{x-2}', 'A', 'x^2', 'y=1']);
   assert(segs.some(s => s.text && s.text.includes('Costs $5 and $10')));
   assert.strictEqual(L.mathSegments('\x0crac{1}{2} in $\x0crac{1}{2}$').filter(s => s.tex)[0].tex, '\\frac{1}{2}');
-  assert.strictEqual(L.speakable('$Ax^2 + B$'), ' Ax squared plus B '); }
+  assert.strictEqual(L.speakable('$Ax^2 + B$'), ' A x squared plus B '); }
 { const { fixTexEscapes } = require('../renderer/logic.js');
   assert.deepStrictEqual(JSON.parse(fixTexEscapes('{"q":"\\frac{1}{2} \\times \\(x\\) \\sqrt{2} \\neq"}')).q, '\\frac{1}{2} \\times \\(x\\) \\sqrt{2} \\neq');
   assert.strictEqual(JSON.parse(fixTexEscapes('{"q":"a\\nb \\"c\\" \\\\frac \\u00e9"}')).q, 'a\nb "c" \\frac é'); }
