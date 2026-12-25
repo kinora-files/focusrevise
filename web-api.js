@@ -67,7 +67,7 @@
     });
     const run = (mode, f) => new Promise((ok, no) => { const t = db.transaction('kv', mode), q = f(t.objectStore('kv')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); });
     const copies = async () => (await run('readonly', k => k.getAllKeys())).filter(k => /^copy-/.test(k)).sort().reverse();
-    let text = await run('readonly', k => k.get('data')), copied = (await copies())[0] === `copy-${day()}`;
+    let text = await run('readonly', k => k.get('data')), copied = (await copies())[0]; // the newest daily copy
     if (!good(text)) { // damaged or gone: use the newest daily copy that opens
       if (text) { note('store: damaged data'); await run('readwrite', k => k.put(text, 'damaged')); text = null; }
       for (const c of await copies()) { const t = await run('readonly', k => k.get(c)); if (good(t)) { text = t; break; } }
@@ -82,7 +82,8 @@
     const put = async (t, before) => {
       try {
         // The day's first save keeps the work as it was before it (the last 7 days with changes).
-        if (before && !copied) { copied = true; await run('readwrite', k => k.put(before, `copy-${day()}`)); for (const c of (await copies()).slice(7)) await run('readwrite', k => k.delete(c)); }
+        const today = `copy-${day()}`; // asked each time: the app can stay open for days
+        if (before && copied !== today) { await run('readwrite', k => k.put(before, today)); copied = today; for (const c of (await copies()).slice(7)) await run('readwrite', k => k.delete(c)); }
         await run('readwrite', k => k.put(t, 'data'));
         tabs?.postMessage(1);
         return true;

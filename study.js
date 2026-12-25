@@ -126,7 +126,7 @@
       if (card.querySelector('.qtimer')) return;
       const head = card.querySelector('.row'); const marks = Number((card.querySelector('.tag')?.textContent.match(/\d+/) || [0])[0]);
       if (!head || !marks) return;
-      const q = qList(card.dataset.src)[card.dataset.i], mins = Math.ceil(Logic.mockMinutes(marks, q?.level || S.settings.level) * (1 + (Number(S.settings.accessExtra) || 0) / 100)); // the question's own level, and the student's extra time
+      const q = qList(card.dataset.src)[card.dataset.i], mins = extraTime(Logic.mockMinutes(marks, q?.level || S.settings.level)); // the question's own level, and the student's extra time
       const key = card.dataset.src + card.dataset.i + (q?.id || ''); // a new question must not take over the old one's time
       head.insertAdjacentHTML('beforeend', `<button class="btn ghost small qtimer" data-act="qt-go" data-k="${key}" data-mins="${mins}">⏱️ ${mins} min</button>`);
       if (qt[key]) qtDraw(key);
@@ -293,7 +293,7 @@
     el.innerHTML = '<button class="btn ghost small kara-x" title="Stop">✕</button><div class="kara-text"></div>';
     const box = el.querySelector('.kara-text');
     parts.forEach(p => { const s = document.createElement('span'); s.textContent = p; s.dataset.at = pos; pos += p.length; box.append(s); if (p.trim()) spans.push(s); });
-    el.querySelector('.kara-x').onclick = () => { speechSynthesis.cancel(); el.remove(); };
+    el.querySelector('.kara-x').onclick = () => { if ($('[data-act=listen-stop]')) actions['listen-stop'](); actions['lesson-stop']?.(); speechSynthesis.cancel(); el.remove(); };
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(said);
     u.rate = S.settings.voiceRate;
@@ -304,7 +304,8 @@
       spans.forEach(s => s.classList.toggle('now', s === hit));
       hit?.scrollIntoView({ block: 'nearest' });
     };
-    u.onend = u.onerror = () => { if (u.ended) return; u.ended = true; if (speak.now === u) el.remove(); onEnd?.(); };
+    // Stopped on purpose, or something else is read now: what came next (the lesson's next part, the next card) must not start and talk over it.
+    u.onend = u.onerror = e => { if (u.ended) return; u.ended = true; if (speak.now === u) el.remove(); if (!['canceled', 'interrupted'].includes(e?.error)) onEnd?.(); };
     speak.now = u; // also keeps it in memory: Chrome may forget it, and then onend never comes
     speechSynthesis.speak(u);
   };

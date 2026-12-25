@@ -549,7 +549,7 @@ const views = {
     // Every word typed must be there, in any order; a word with a slip in it still counts if nothing matches exactly.
     const typed = q.split(/\s+/), find = slip => (...xs) => { const t = xs.join(' ').toLowerCase(); return t.includes(q) || typed.every(w => t.includes(w)) || (slip && typed.every(w => t.includes(w) || t.split(/[^a-z]+/).some(x => Logic2.closeWord(w, x)))); };
     let has = find(false);
-    if (![...state.decks.flatMap(d => [d.name, ...d.cards.flatMap(c => [c.front, c.back])]), ...state.tasks.map(t => t.text), ...state.papers.map(p => p.original), ...(state.notes || []).map(n => n.name), ...state.results.map(r => r.topic)].some(x => has(x))) has = find(true);
+    if (![...state.decks.flatMap(d => [d.name, ...d.cards.flatMap(c => [c.front, c.back])]), ...state.tasks.map(t => t.text), ...state.papers.map(p => p.original), ...(state.notes || []).flatMap(n => [n.name, ...(n.chunks || []).map(c => c.text)]), ...state.results.map(r => r.topic)].some(x => has(x))) has = find(true);
     const pages = [...document.querySelectorAll('.nav')].filter(b => has(b.textContent)).map(b =>
       `<div class="task"><span>${esc(b.textContent.trim())}</span><button class="btn small" data-act="go" data-view="${b.dataset.view}">Open</button></div>`);
     const tasks = state.tasks.filter(t => has(t.text, t.subject)).map(t =>
@@ -716,6 +716,7 @@ const views = {
 
   mcq() {
     const m = mcqUI, s = state.settings;
+    if (m.ready) { const begin = m.ready; m.ready = null; if (m.phase !== 'test') begin(); }
     if (m.phase === 'test') return mcqTestView();
     if (m.phase === 'done') return mcqDoneView();
     const banked = Logic.mcqMatch(mcqPool(), { subject: s.subject, level: s.level, topic: '' }).length;
@@ -1123,6 +1124,8 @@ function render() {
 }
 // Reading a photo replaces the answer box: ask first if something else is typed there.
 const keepTyped = () => !String(markerUI.typed || '').trim() || confirm('Replace what is in the answer box with the words from the photo?');
+// Another question takes the place of an answer that was never marked: ask first.
+window.dropTyped = () => { const M = markerUI; return !!M.html || !(String(M.typed || '').trim() || M.answer.length) || confirm('Your last answer in "Mark my answer" is not marked yet. Replace it with this question?'); };
 function syncMarkerForm() {
   const b = $('#bulk-form');
   if (b) { const d = new FormData(b); Object.assign(markerUI, { bq: d.get('bq'), ba: d.get('ba'), bs: d.get('bs') }); return; }
@@ -1187,11 +1190,13 @@ function renderExplain(r) {
 }
 
 // Timed mini-mock: a countdown (about 1 min per mark) that hides mark schemes until time is up.
+// Minutes with the student's own extra time (Settings of the mock exam page).
+const extraTime = mins => Math.ceil(mins * (1 + (Number(state.settings.accessExtra) || 0) / 100));
 function mockBar() {
   const qs = practiceUI.data?.questions;
   if (!qs?.length) return '';
   const marks = qs.reduce((n, q) => n + (Number(q.marks) || 0), 0);
-  const mins = Logic.mockMinutes(marks, practiceUI.ctx?.level);
+  const mins = extraTime(Logic.mockMinutes(marks, practiceUI.ctx?.level));
   return practiceUI.mockEnd
     ? `<div class="card warn-box row mock-bar"><b class="grow">⏱️ Mini-mock: <span id="mock-left">${fmt(Math.max(0, Math.round((practiceUI.mockEnd - Date.now()) / 1000)))}</span> left. Write your answers on paper.</b>
         <button class="btn small" data-act="mock-stop">I've finished</button></div>`
@@ -1473,7 +1478,7 @@ function addCards(name, subject, cards) {
 // ---------- Multiple choice ----------
 const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
 // About a minute a question, plus the student's own extra time (more.js).
-const mcqEnd = (n, level) => Date.now() + Math.ceil(n * (level === 'alevel' ? 1.25 : 1) * (1 + (Number(state.settings.accessExtra) || 0) / 100)) * 60000;
+const mcqEnd = (n, level) => Date.now() + extraTime(n * (level === 'alevel' ? 1.25 : 1)) * 60000;
 const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...MathsBook.mcqs(), ...SubjectBook.mcqs(), ...state.mcqBank];
 const LETTERS = ['A', 'B', 'C', 'D'];
 function mcqTestView() {
@@ -1522,7 +1527,13 @@ function mcqDoneView() {
       <p>Your answer: <b>${p == null ? 'none' : LETTERS[p] + ' ' + esc(q.options[p])}</b>${ok ? '' : `<br>Right answer: <b>${LETTERS[q.answer]} ${esc(q.options[q.answer])}</b>`}</p>
       <p class="muted">${esc(q.why)}</p></div>`; }).join('')}`;
 }
+// The AI can take a minute. If the student is on another page by then, the test (and its clock) waits until they come back.
+function startTest(ui, from, what, begin) {
+  if (current === from) { begin(); render(); view.scrollTop = 0; return; }
+  ui.ready = begin; toast(`${what} is ready. It starts when you open the page.`, 6000);
+}
 async function mcqStart(ctx, btn) {
+  const from = current;
   const pool = Logic2.wrongFirst(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), state.mcqWrong, todayStr(), ctx.count);
   let qs = Logic.spread(pool, ctx.topic, ctx.count);
   // Up to 2 rounds: some AI questions fail the checks (wrong working, off topic), so top up what's missing.
@@ -1545,9 +1556,7 @@ async function mcqStart(ctx, btn) {
   }
   if (qs.length && qs.length < ctx.count) toast(`${qs.length} of ${ctx.count} questions ready (some the AI wrote failed the accuracy checks).`);
   if (!qs.length) { toast('No questions found. Try another topic or leave the topic empty.'); return; }
-  Object.assign(mcqUI, { phase: 'test', again: false, qs: qs.map(q => Logic.shuffleOptions(q)), i: 0, picks: [], ctx,
-    ends: mcqEnd(qs.length, ctx.level) });
-  render();
+  startTest(mcqUI, from, 'Your multiple-choice test', () => Object.assign(mcqUI, { phase: 'test', again: false, qs: qs.map(q => Logic.shuffleOptions(q)), i: 0, picks: [], ctx, ends: mcqEnd(qs.length, ctx.level) }));
 }
 
 // ---------- Actions ----------
@@ -1876,6 +1885,8 @@ const actions = {
   'mock-stop': () => { practiceUI.mockEnd = 0; render(); toast('Well done! Now mark each answer.'); },
   'q-mark': el => {
     const box = el.closest('[data-src]'), q = qList(box.dataset.src)[box.dataset.i];
+    if (markerUI.fromQ === q && markerUI.question === q.question && !markerUI.html && !markerUI.bulk) { go('marker'); return; } // the same one again: what was typed stays
+    if (!window.dropTyped()) return;
     const bands = q.type === 'levels' ? Logic.schemeBands(q.mark_scheme, q.marks) : null;
     Object.assign(markerUI, { topic: q.topic, question: q.question, marks: q.marks, qtype: q.type || 'auto', bands: bands ? Logic.bandsText(bands) : '',
       caseText: q.case_study || '', scheme: (q.mark_scheme || []).join('\n'), typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', fromQ: q });
@@ -1954,7 +1965,9 @@ const actions = {
   'bank-del': el => {
     if (!confirm('Remove this question from your bank?')) return;
     const gone = state.bank.find(q => q.id === el.dataset.id);
-    state.bank = state.bank.filter(q => q !== gone); state.redo = state.redo.filter(q => q.question !== gone?.question); save(); render();
+    state.bank = state.bank.filter(q => q !== gone); state.redo = state.redo.filter(q => q.question !== gone?.question);
+    if (practiceUI.data) { practiceUI.data.questions = practiceUI.data.questions.filter(q => q.id !== el.dataset.id); if (!practiceUI.data.questions.length) practiceUI.data = null; }
+    save(); render(); toast('Removed from your bank.');
   },
 
   // marker
@@ -2212,6 +2225,7 @@ view.addEventListener('change', e => {
 });
 view.addEventListener('input', e => {
   if (e.target.id === 't-intent') timer.intention = e.target.value;
+  if (e.target.name === 'said' && e.target.form?.id === 'teach-form') explainUI.said = e.target.value; // stays when the page is left
 });
 // Anki-style counts: New = never studied, Due = studied before and due today.
 const cardCounts = cards => ({ nw: cards.filter(c => !c.susp && !c.due).length, due: cards.filter(c => c.due && Logic.isDue(c)).length });
@@ -2254,16 +2268,16 @@ function dailyView() {
 }
 // A deck's own page (Anki's deck overview): counts, Study now, then folds for adding cards, the card list and options.
 function deckPage(d) {
-  const { nw, due } = cardCounts(d.cards), tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
+  const { nw, due } = cardCounts(d.cards), live = d.cards.filter(c => !c.susp), tricky = live.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
   return `<button class="link" data-act="deck-back">‹ Decks</button>
     <h1>${esc(d.name)}</h1><p class="muted">${d.group ? `📁 ${esc(d.group.split('::').join(' › '))} · ` : ''}${esc(d.subject)} · ${many(d.cards.length, 'card')}</p>
     <div class="card deck-over" data-deck-drop="${d.id}">
       <div class="over-counts"><span>New <b class="dl-new">${nw}</b></span><span>Due <b class="dl-due">${due}</b></span></div>
       ${nw + due ? `<button class="btn big" data-act="study" data-id="${d.id}">Study now</button>` : `<p><b>🎉 Done for today.</b> Nothing is due in this deck.</p>`}
       <div class="row" style="justify-content:center;margin-top:12px">
-        <button class="btn ghost small" data-act="study" data-cram="1" data-id="${d.id}" ${d.cards.length ? '' : 'disabled'} title="Go through every card. Doesn't change when they come back.">Practise all</button>
+        <button class="btn ghost small" data-act="study" data-cram="1" data-id="${d.id}" ${live.length ? '' : 'disabled'} title="Go through every card. Doesn't change when they come back.">Practise all</button>
         ${tricky ? `<button class="btn ghost small" data-act="study" data-cram="tricky" data-id="${d.id}">Tricky ${tricky}</button>` : ''}
-        <button class="btn ghost small" data-act="listen" data-id="${d.id}" ${d.cards.length ? '' : 'disabled'} title="Hands-free: hear each card and its answer">🎧 Listen</button></div></div>
+        <button class="btn ghost small" data-act="listen" data-id="${d.id}" ${live.length ? '' : 'disabled'} title="Hands-free: hear each card and its answer">🎧 Listen</button></div></div>
     ${panel('add', '➕ Add cards', `
       <form class="stack add-card" data-id="${d.id}" style="margin-top:10px">
         <div class="row"><div class="grow"><input name="front" required placeholder="Front: a question, or a sentence with a {{gap}}"></div>
@@ -2515,7 +2529,8 @@ view.addEventListener('submit', async e => {
     $('#teach-out').innerHTML = '<div class="card"><span class="spinner"></span>Checking…</div>';
     try {
       const r = await askAI(Logic.PROMPTS.teachback(ctx.topic, ctx.subject, ctx.level, ctx.board, said), { btn });
-      const score = Math.max(0, Math.min(10, Number(r.score) || 0));
+      const n = parseFloat(r.score); if (!Number.isFinite(n)) throw new Error('The AI sent no score. Press the button again.'); // not a 0 in My progress
+      const score = Math.max(0, Math.min(10, n));
       record(ctx.subject, ctx.topic, score * 10, 'teach');
       explainUI.teachHtml = `<div class="card ${score >= 7 ? 'good-box' : score < 4 ? 'bad-box' : 'warn-box'}">
           <div class="row"><div class="score">${score} / 10</div><div class="grow"></div>${speakBtn}</div>

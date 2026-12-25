@@ -231,7 +231,7 @@
     },
     pt: el => { sci.el = Number(el.dataset.z); $('#pt-info').innerHTML = elInfo(); },
     'prac-mark': () => {
-      const q = sci.pracD; if (!q) return;
+      const q = sci.pracD; if (!q || !window.dropTyped()) return;
       Object.assign(markerUI, { topic: q.topic, question: q.question, marks: q.marks, qtype: 'auto', bands: '', caseText: '', scheme: q.scheme, typed: '', answer: [], diagramImg: [], caseImg: [], schemeImg: [], html: '', fromQ: null });
       if (SUBJECTS.includes(q.subject)) S.settings.subject = q.subject;
       S.settings.level = 'gcse'; save(); go('marker');

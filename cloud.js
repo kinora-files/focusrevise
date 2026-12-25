@@ -176,14 +176,15 @@
     S.gone ||= {};
     for (const [o, deck, k] of items(S)) {
       const h = `${k}|${itemHash(o, deck)}`;
-      if (seen[o.id] !== h) { const u = first ? o.u || 1 : now; if (o.u !== u) { o.u = u; changed = true; } }
-      next[o.id] = h;
+      // Always later than the copy it changes, also when that came from a device whose clock is ahead (its time is kept in seen for a later delete).
+      if (seen[o.id]?.split('@')[0] !== h) { const u = first ? o.u || 1 : Logic3.laterThan(o.u, S.gone[o.id]); if (o.u !== u) { o.u = u; changed = true; } }
+      next[o.id] = mark(h, o);
     }
     // Gone = its list is still a proper list (or empty) and the id is no longer in it. A list that stopped looking
     // like a list (e.g. one odd entry) never counts as everything deleted.
     if (!first) for (const [id, v] of Object.entries(seen)) {
       const k = v.split('|')[0], list = S[k];
-      if (!(id in next) && Array.isArray(list) && (!list.length || isList(list))) { S.gone[id] = now; changed = true; }
+      if (!(id in next) && Array.isArray(list) && (!list.length || isList(list))) { S.gone[id] = Math.max(now, Number(v.split('@')[1]) || 0); changed = true; }
     }
     for (const [id, t] of Object.entries(S.gone)) if (now - t > 120 * 864e5) delete S.gone[id];
     keepSeen(next);
@@ -191,8 +192,9 @@
   }
   // This device's storage is full: what was seen is kept in memory until the app closes, so new changes still win. The sync goes on.
   let lastSeen = null;
+  const mark = (h, o) => (o.u > Date.now() ? `${h}@${o.u}` : h);
   const keepSeen = next => { try { localStorage.setItem(SEEN, JSON.stringify(next)); lastSeen = null; } catch { localStorage.removeItem(SEEN); lastSeen = next; } };
-  function remember() { const next = {}; for (const [o, deck, k] of items(S)) next[o.id] = `${k}|${itemHash(o, deck)}`; keepSeen(next); }
+  function remember() { const next = {}; for (const [o, deck, k] of items(S)) next[o.id] = mark(`${k}|${itemHash(o, deck)}`, o); keepSeen(next); }
   // Newest of each id; ids deleted after their last change are left out.
   function mergeList(mine = [], theirs = [], gone) {
     const byId = new Map(mine.map(o => [o.id, o])), other = new Map(theirs.map(o => [o.id, o])), out = [];
@@ -202,10 +204,8 @@
     return out.filter(keep);
   }
   function merge(r) {
-    const gone = { ...S.gone }, now = Date.now(), cleared = { ...S.cleared };
-    // A device whose clock is set ahead must not win every time: nothing changed later than now.
-    for (const [o] of items(r)) if (o.u > now) o.u = now;
-    for (const [id, t] of Object.entries(r.gone || {})) if (!(gone[id] >= t)) gone[id] = Math.min(t, now);
+    const gone = { ...S.gone }, cleared = { ...S.cleared };
+    for (const [id, t] of Object.entries(r.gone || {})) if (!(gone[id] >= t)) gone[id] = t;
     for (const k of Object.keys(r)) {
       if (['settings', 'gone', 'cleared', 'aiCache', 'dataCache', 'markQueue', 'day'].includes(k)) continue;
       let a = S[k], b = r[k];

@@ -86,9 +86,10 @@
         <button class="btn ghost small" data-act="q-explain" data-id="${q.id}">💡 Explain it</button><button class="btn ghost small" data-act="q-del" data-id="${q.id}" aria-label="Delete quote">🗑</button>
         ${q.note ? `<div class="case">${q.note}</div>` : ''}</li>`).join('') || '<li class="muted">No quotes yet.</li>'}</ul></div>`;
   }
+  const other = (list, last) => { const l = list.length > 1 ? list.filter(x => x !== last) : list; return l[Math.floor(Math.random() * l.length)]; }; // not the same one twice in a row
   function quoteQuiz(list) {
     if (!list.length) { ui.quiz = null; return; }
-    const q = list[Math.floor(Math.random() * list.length)], words = q.text.split(/\s+/);
+    const q = other(list, ui.quiz?.q), words = q.text.split(/\s+/);
     const best = words.map((w, i) => [(w.match(/[\p{L}'’-]+/gu) || []).sort((a, b) => b.length - a.length)[0] || '', i]).filter(([w]) => w).sort((a, b) => b[0].length - a[0].length).slice(0, 2);
     const idx = best[Math.floor(Math.random() * best.filter(([w]) => w.length > 3).length)] || best[0] || [words[0], 0]; // one of the two longest words
     ui.quiz = { kind: 'quote', q, want: idx[0], shown: words.map((w, i) => (i === idx[1] ? w.replace(idx[0], '_'.repeat(Math.max(4, idx[0].length))) : w)).join(' ') };
@@ -385,7 +386,7 @@
       } catch (e) { toast(e.message); }
     },
     'def-del': el => { S.defs = S.defs.filter(d => d.id !== el.dataset.id); save(); render(); },
-    'def-quiz': () => { const l = S.defs.filter(d => !ui.defSub || d.subject === ui.defSub); ui.quiz = l.length ? { kind: 'def', d: l[Math.floor(Math.random() * l.length)] } : null; render(); $('#def-quiz input')?.focus(); },
+    'def-quiz': () => { const l = S.defs.filter(d => !ui.defSub || d.subject === ui.defSub); ui.quiz = l.length ? { kind: 'def', d: other(l, ui.quiz?.d) } : null; render(); $('#def-quiz input')?.focus(); },
     'def-cards': () => { const l = S.defs.filter(d => !ui.defSub || d.subject === ui.defSub); toCards(`Definitions${ui.defSub ? `: ${ui.defSub}` : ''}`, l.map(d => [`Define: ${d.term}`, d.def])); },
   });
   changeActions.en = el => { ui[el.name] = el.value; ui.quiz = null; render(); };

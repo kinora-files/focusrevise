@@ -829,15 +829,18 @@
   }
   // Notes sync: newest edit of each note wins; deleted notes travel as { id, deleted: true, updated }.
   // A time in the future (a device with a wrong clock) counts as now, or that copy would win for ever.
-  function mergeNotes(a, b, now = Date.now()) {
+  // A clock that is ahead: the times stay as they are, and every edit is later than the note it changes (laterThan). Cutting the
+  // time to now, as before, let the same old note win again at every sync.
+  const laterThan = (...times) => Math.max(Date.now(), ...times.map(t => (Number(t) || 0) + 1));
+  function mergeNotes(a, b) {
     const m = new Map();
-    for (let n of [...(a || []), ...(b || [])]) { if (!n || !n.id) continue; if (Number(n.updated) > now) n = { ...n, updated: now }; const o = m.get(n.id); if (!o || (Number(n.updated) || 0) > (Number(o.updated) || 0)) m.set(n.id, n); }
+    for (const n of [...(a || []), ...(b || [])]) { if (!n || !n.id) continue; const o = m.get(n.id); if (!o || (Number(n.updated) || 0) > (Number(o.updated) || 0)) m.set(n.id, n); }
     return [...m.values()];
   }
 
   // Marks on offer when the card is an exam question with a mark scheme: "[4 marks]" in the question, else the "(1)"s in the answer.
   const schemeMarks = (q, a) => Number(String(q).match(/\[(\d{1,2})\s*marks?\]/i)?.[1]) || (String(a).match(/\(\d\)/g) || []).reduce((n, m) => n + Number(m[1]), 0);
-  const api = { schemeCheck, answerScore, typedScore, pasteCards, cardScore, schemeMarks, dumpCheck, mergeNotes, bestSentences, keyWords, atoms, balance, sigFigs, checkQuantity, position, GEN, makeQuestion, quickCheck, toSympy, plainMaths, fitFsrs, ics, specPoints, bestHours };
+  const api = { schemeCheck, answerScore, typedScore, pasteCards, cardScore, schemeMarks, dumpCheck, mergeNotes, laterThan, bestSentences, keyWords, atoms, balance, sigFigs, checkQuantity, position, GEN, makeQuestion, quickCheck, toSympy, plainMaths, fitFsrs, ics, specPoints, bestHours };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic3 = api;
 })(typeof window !== 'undefined' ? window : globalThis);

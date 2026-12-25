@@ -52,8 +52,6 @@
       if (pct()) { mockUI.ends += mockUI.mins * 60000 * pct() / 100; mockUI.mins = Math.round(mockUI.mins * (1 + pct() / 100)); render(); return; }
     }
   });
-  const oldMini = actions['mock-start'];
-  actions['mock-start'] = el => { if (pct()) el.dataset.mins = String(Math.round(Number(el.dataset.mins) * (1 + pct() / 100))); oldMini(el); };
   // Rest break: the clock stops while the student rests.
   let rest = 0;
   actions['acc-rest'] = () => {
@@ -282,6 +280,12 @@
       '🔎 A second opinion on your mark now always comes from a different AI.',
       '🃏 Safer cards: picture cards are kept when you import from Anki, line breaks stay when you edit, and tags go with your deck when you export.',
       '🔧 Many small fixes to past papers, learn mode, the planner, backups and keyboard shortcuts.',
+    ],
+    '1.44.0': [
+      '📝 Your typing is safer. Answers you have not marked yet, "Teach it back" and essay plans are no longer cleared without asking.',
+      '🔎 Fairer scores. A missing score from the AI is never saved as 0, and a test waits for you to open its page before the clock starts.',
+      '🃏 Review on my phone now shows maths properly, and quick search opens the deck you pick.',
+      '🔧 Many small fixes to sync, extra time, reading aloud and search. Please update all your devices.',
     ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).

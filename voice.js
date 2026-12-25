@@ -119,7 +119,9 @@
       <button class="btn ghost" data-act="tutor-type">⌨️ Type instead</button><button class="btn ghost" data-act="tutor-end">End and save</button></div>
       <p class="muted" style="margin:0">It stops listening by itself when you go quiet.</p></div>` : ''}`;
   async function tutorSay(text) {
-    tutor.log.push({ who: 'ai', text }); tutor.state = 'speaking'; render();
+    tutor.log.push({ who: 'ai', text });
+    if (current !== 'tutor') { tutor.state = 'idle'; return; } // the student is on another page: no voice out of nowhere, and nothing redrawn there
+    tutor.state = 'speaking'; render();
     await new Promise(ok => speak(text, ok));
     if (tutor.state === 'speaking') { tutor.state = 'idle'; if (current === 'tutor') render(); }
   }
@@ -133,7 +135,7 @@
       if (tutor.msgs !== msgs) return; // the chat was ended meanwhile
       tutor.msgs.push({ role: 'assistant', content: reply }); logActivity();
       await tutorSay(reply);
-    } catch (e) { if (tutor.msgs !== msgs) return; tutor.state = 'idle'; render(); toast(e.message); }
+    } catch (e) { if (tutor.msgs !== msgs) return; tutor.state = 'idle'; if (current === 'tutor') render(); toast(e.message); }
   }
   async function tutorListen() {
     if (tutor.rec) { tutor.rec.stop(); return; }
@@ -193,7 +195,7 @@
   const dump = { topic: '', end: 0, text: '', result: null, ctx: null, notes: '', names: [] };
   const notesUI = { q: '', answer: null, hits: [], sel: new Set(), edit: null, filter: '' };
   const noteText = n => (n.typed ? n.text : n.pages.join('\n\n')) || '';
-  const touch = n => { n.updated = Date.now(); n.pages = [n.text]; n.chunks = Logic2.chunkPages(n.pages); };
+  const touch = n => { n.updated = Logic3.laterThan(S.notes.find(x => x.id === n.id)?.updated); n.pages = [n.text]; n.chunks = Logic2.chunkPages(n.pages); };
   views.dump = () => views.notes();
 
   // Typed notes are rich text: pasted tables and pictures stay. Anything pasted or synced in is cleaned first:
@@ -369,7 +371,7 @@
       text = hits.map(h => h.text).join('\n'); names = [...new Set(hits.map(h => h.name))];
     }
     if (text.length > NOTES_MAX) toast('Those notes are very long: only the first part is checked. Tick fewer notes for a full check.');
-    Object.assign(dump, { topic: d.topic.trim() || names.join(', ').slice(0, 80), ctx: d, end: Date.now() + 300000, text: '', result: null, notes: text.slice(0, NOTES_MAX), names });
+    Object.assign(dump, { again: false, topic: d.topic.trim() || names.join(', ').slice(0, 80), ctx: d, end: Date.now() + 300000, text: '', result: null, notes: text.slice(0, NOTES_MAX), names });
     // The checklist of key points is made while the student writes (and kept, so every try is marked on the same list).
     dump.points = keyPoints(dump.notes).catch(() => null);
     render(); $('#dump-text')?.focus();
@@ -391,7 +393,7 @@ NOTES:
     'dump-check': async el => {
       dump.text = $('#dump-text').value.trim();
       if (dump.text.length < 10) { toast('Write a little more first.'); return; }
-      const c = dump.ctx;
+      const c = dump.ctx, run = dump.end, topic = dump.topic; // stopped, or a new one started, while this one is checked: it does not count
       try {
         const old = el.innerHTML; el.disabled = true; el.innerHTML = '<span class="spinner"></span>Checking every key point…';
         let sections;
@@ -407,18 +409,20 @@ ${flat.map((p, i) => `${i + 1}. ${p}`).join('\n')}
 
 BRAIN DUMP:
 """${dump.text.slice(0, 8000)}"""` }], { btn: el });
-        const got = new Map((r.marks || []).map(m => [Number(m.n), ['yes', 'partly', 'no'].includes(m.got) ? m.got : 'no']));
+        if (dump.end !== run) return;
+        if (!Array.isArray(r.marks) || !r.marks.length) throw new Error('no marks'); // not a 0: checked on this device instead
+        const got = new Map(r.marks.map(m => [Number(m.n), ['yes', 'partly', 'no'].includes(m.got) ? m.got : 'no']));
         let i = 0;
         const marked = sections.map(s => ({ heading: s.heading, points: s.points.map(p => ({ point: p, got: got.get(++i) || 'no' })) }));
         const all = marked.flatMap(s => s.points);
         dump.result = { sections: marked, wrong: (r.wrong || []).map(str).filter(Boolean), missed: all.filter(p => p.got !== 'yes').map(p => p.point),
           score: Math.round((all.reduce((n, p) => n + (p.got === 'yes' ? 1 : p.got === 'partly' ? 0.5 : 0), 0) / all.length) * 100) };
       } catch (e) {
-        if (e.cancelled) return;
+        if (e.cancelled || dump.end !== run) return;
         dump.result = { ...Logic3.dumpCheck(dump.notes, dump.text), offline: true };
       }
-      record(c.subject, dump.topic, Number(dump.result.score) || 0, 'dump');
-      dump.end = 0; render();
+      if (dump.again) logActivity(); else record(c.subject, topic, Number(dump.result.score) || 0, 'dump'); // straight after reading the answers it is practice, not a score
+      dump.end = 0; if (current === 'notes') render(); else toast('Your brain dump is checked. Open Notes to see it.');
     },
     'dump-stop': () => { dump.end = 0; render(); },
     'dump-cards': () => {
@@ -426,7 +430,7 @@ BRAIN DUMP:
       if (!missed.length) { toast('Nothing missed. Well done!'); return; }
       addCards(`Brain dump: ${dump.topic}`.slice(0, 60), dump.ctx.subject, missed.map(m => ({ front: `${dump.topic}: what's the key point about "${m.split(/\s+/).slice(0, 4).join(' ')}…"?`, back: m })));
     },
-    'dump-again': () => { Object.assign(dump, { result: null, text: '', end: Date.now() + 300000 }); render(); },
+    'dump-again': () => { Object.assign(dump, { again: true, result: null, text: '', end: Date.now() + 300000 }); render(); },
     'note-new': () => { notesUI.edit = { id: uid(), name: '', text: '', subject: S.settings.subject, typed: true, isNew: true }; render(); $('#note-edit input')?.focus(); },
     'note-open': el => { const n = S.notes.find(x => x.id === el.dataset.id); if (n) { notesUI.edit = { ...n }; render(); } },
     'note-cancel': () => { if (storeNote(false) || confirm('Close without saving the last changes?')) { notesUI.edit = null; render(); } },
@@ -446,7 +450,7 @@ BRAIN DUMP:
       const n = S.notes.find(x => x.id === el.dataset.id);
       if (!n || !confirm(`Delete "${n.name}"?`)) return;
       S.notes = S.notes.filter(x => x.id !== n.id); notesUI.sel.delete(n.id);
-      if (n.typed) S.noteTomb = [...S.noteTomb.filter(t => t.id !== n.id), { id: n.id, deleted: true, updated: Date.now() }].slice(-500);
+      if (n.typed) S.noteTomb = [...S.noteTomb.filter(t => t.id !== n.id), { id: n.id, deleted: true, updated: Logic3.laterThan(n.updated) }].slice(-500);
       save(); render(); window.noteSync?.();
     },
   });
@@ -544,7 +548,7 @@ Do not trust "I get it": ask them to say it back in their own words, or to try o
         if (tutor.msgs !== msgs) return; // ended before the tutor answered
         tutor.msgs.push({ role: 'user', content: 'Start the session.' }, { role: 'assistant', content: first });
         await tutorSay(first);
-      } catch (err) { if (tutor.msgs !== msgs) return; tutor.msgs = []; tutor.state = 'idle'; render(); toast(err.message); }
+      } catch (err) { if (tutor.msgs !== msgs) return; tutor.msgs = []; tutor.state = 'idle'; if (current === 'tutor') render(); toast(err.message); }
     } else if (f.id === 'dump-form') {
       await startDump(readForm(f));
     } else if (f.id === 'yt-form') {
