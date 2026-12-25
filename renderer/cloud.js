@@ -235,6 +235,16 @@
       } else if (['activity', 'focusLog', 'focusMins'].includes(k) && a && b && typeof b === 'object') {
         // Work per day: the busier device counts, so the streak is the same on both.
         for (const [d, n] of Object.entries(b)) if (Number(n) > (Number(a[d]) || 0)) a[d] = Number(n);
+      } else if (k === 'warmups' && a && b && typeof b === 'object') S[k] = { ...b, ...a };
+      else if (k === 'checklist' && a && b && typeof b === 'object') {
+        // A list this device does not have comes over; in one that both have, ratings fill the topics not rated here.
+        // shortcut: topics have no ids, so a topic added to a list that both have stays on its device; give them ids if students ask.
+        for (const [c, l] of Object.entries(b)) {
+          if (!Array.isArray(l)) continue;
+          if (!a[c]) { a[c] = l; continue; }
+          const rag = new Map(l.map(t => [String(t?.t).toLowerCase(), t?.rag]));
+          a[c].forEach(t => { if (!t.rag) t.rag = rag.get(String(t.t).toLowerCase()) || ''; });
+        }
       } else if (a == null) S[k] = b;
     }
     S.gone = gone; if (Object.keys(cleared).length) S.cleared = cleared;

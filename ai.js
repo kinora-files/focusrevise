@@ -106,11 +106,13 @@ async function post(url, key, body, { signal, onToken } = {}) {
       return { ok: res.ok, status: res.status, text, wait: waitFor(res, text) };
     }
     const reader = res.body.getReader(), dec = new TextDecoder();
-    let rest = '', all = '', bad = null;
+    let rest = '', all = '', bad = null, ended = false;
     const line = l => {
-      if (!l.startsWith('data:') || l.includes('[DONE]')) return;
+      if (!l.startsWith('data:')) return;
+      if (l.slice(5).trim() === '[DONE]') { ended = true; return; }
       let d; try { d = JSON.parse(l.slice(5)); } catch { return; }
       if (d.error) bad ||= { ok: false, status: Number(d.error.code) || 503, text: JSON.stringify(d), wait: 0 }; // it broke off half way
+      if (d.choices?.[0]?.finish_reason) ended = true;
       const t = d.choices?.[0]?.delta?.content;
       if (t) { all += t; onToken(all); }
     };
@@ -124,6 +126,7 @@ async function post(url, key, body, { signal, onToken } = {}) {
     }
     line(rest); // the last line may have no line break
     if (bad) return bad;
+    if (!ended) return { ok: false, status: 503, text: 'The reply stopped half way.', wait: 0 }; // half an answer is not an answer: the backup AI takes over
     return { ok: true, status: 200, text: JSON.stringify({ choices: [{ message: { content: all } }] }), wait: 0 };
   } catch (e) {
     if (signal?.aborted) throw cancelled();

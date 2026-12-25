@@ -52,13 +52,13 @@ function setup({ file, client, safeStorage, openUrl, log = () => {} }) {
           const j = await tokenCall({ code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: `http://127.0.0.1:${server.address().port}` });
           if (!j.refresh_token) throw new Error('Google did not allow staying signed in. Try again.');
           // The student can untick the Drive box on Google's page: every backup would then fail.
-          if (j.scope && !j.scope.includes('drive.appdata')) { access = null; throw new Error('FocusRevise needs the Google Drive box ticked to keep your backup. Sign in again and leave it ticked.'); }
+          if (j.scope && !j.scope.includes('drive.appdata')) throw new Error('FocusRevise needs the Google Drive box ticked to keep your backup. Sign in again and leave it ticked.');
           let email = '';
           try { email = JSON.parse(Buffer.from(j.id_token.split('.')[1], 'base64').toString()).email || ''; } catch { /* no email */ }
           write({ rt: safeStorage.encryptString(j.refresh_token).toString('base64'), email }); turn++;
           page('✅ Signed in to FocusRevise.');
           end({ ok: true, email });
-        } catch (e) { log('google sign-in:', e.message); page('Sign-in failed. Try again from the app.'); end({ ok: false, error: e.message }); }
+        } catch (e) { access = null; /* it may be the new account's pass while the old one is still signed in */ log('google sign-in:', e.message); page('Sign-in failed. Try again from the app.'); end({ ok: false, error: e.message }); }
       });
       const timer = setTimeout(() => end({ ok: false, error: 'Sign-in timed out. Try again.' }), 5 * 60 * 1000);
       server.on('error', e => { log('google sign-in:', e.message); end({ ok: false, error: 'Could not start the sign-in. Try again.' }); });

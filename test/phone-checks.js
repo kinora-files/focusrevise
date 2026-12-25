@@ -346,6 +346,45 @@
     window.confirm = was; window.api.chat = chat;
   }
 
+  // ---------- The 1.45 audit ----------
+  {
+    const was = window.confirm, chat = window.api.chat; window.confirm = () => true;
+    const q45 = (id, more = {}) => ({ id, question: 'Q ' + id, marks: 4, topic: 'PED', subject: 'Economics', level: 'alevel', mark_scheme: ['a'], model_answer: 'm', ...more });
+    const late = () => { let go1; window.api.chat = () => new Promise(r => { go1 = r; }); return d => go1({ ok: true, data: d }); };
+    const marked = n => ({ points: [{ point: 'p' + n, evidence: '', awarded: true, marks: n, lost: 'none' }, { point: 'gap', evidence: '', awarded: false, marks: 4 - n, lost: 'knowledge' }], mark_scheme_used: 'estimated', confidence: 'high', diagram: '', strengths: [], missing: [], next_steps: [], model_answer: 'm', examiner_comment: 'c' });
+    // A mark that comes late does not land on the question that is open by now, but it is kept.
+    state.marked = []; state.results = []; state.settings.secondOpinion = false; state.settings.autoFix = false;
+    const put = (question, typed) => { go('home'); Object.assign(markerUI, { bulk: false, topic: 'PED', question, marks: 4, qtype: 'points', scheme: '', typed, answer: [], html: '', fromQ: null }); go('marker'); };
+    put('First question?', 'my answer'); let send = late(); click('[data-act=mark-go]'); await wait(60);
+    put('Second question?', 'x'); send(marked(3)); await until(() => state.marked.length); await wait(60);
+    ok('a late mark lands on another question', !markerUI.html && !/p3/.test(document.querySelector('#mark-out')?.innerHTML || '')); ok('a late mark is lost', state.marked[0]?.awarded === 3 && state.marked[0].question === 'First question?');
+    // The same for an explanation.
+    explainUI.data = null; explainUI.html = ''; explainUI.said = 'old words'; explainUI.teachHtml = 'old score'; explainUI.topic = 'Oligopoly'; go('explain'); const ef = document.querySelector('#explain-form'); ef.querySelector('[name=topic]').value = 'Monopoly'; send = late(); submit('#explain-form'); await wait(60);
+    ok('an old teach-it-back score stays for a new topic', !explainUI.teachHtml && !explainUI.said); actions['weak-go']({ dataset: { to: 'explain', topic: 'Inflation' } });
+    send({ title: 'Monopoly', big_idea: 'b', steps: [], key_terms: [], exam_tips: [], common_mistakes: [], check_questions: [] }); await wait(80); ok('a late explanation shows under another topic', explainUI.topic === 'Inflation' && !explainUI.data);
+    // A running test is never replaced, and one with no answers is not a 0.
+    const qs = [{ id: 'm1', question: 'a?', options: ['x', 'y', 'z', 'w'], answer: 0, topic: 'PED' }, { id: 'm2', question: 'b?', options: ['x', 'y', 'z', 'w'], answer: 1, topic: 'PED' }];
+    Object.assign(mcqUI, { phase: 'test', qs, i: 1, picks: [2], mode: 'exam', ctx: { subject: 'Economics', topic: 'PED', level: 'alevel' }, ends: Date.now() + 6e5, again: false });
+    startTest(mcqUI, 'home', 'Your test', () => { mcqUI.qs = []; }); ok('a running test is replaced', mcqUI.qs.length === 2);
+    // Closing the app: a test, a typed answer and the timer come back.
+    put('Typed question?', 'half an answer'); Object.assign(timer, { phase: 'work', total: 1500, left: 900, intention: 'PED notes', running: false });
+    window.dispatchEvent(new Event('pagehide')); Object.assign(mcqUI, { phase: 'setup', qs: [], picks: [] }); markerUI.typed = ''; markerUI.question = ''; timer.left = timer.total;
+    const page = window.carryOn(); ok('the test is gone after a restart: ' + page, page === 'mcq' && mcqUI.phase === 'test' && mcqUI.picks[0] === 2 && mcqUI.i === 1);
+    ok('a typed answer is gone after a restart', markerUI.typed === 'half an answer' && markerUI.question === 'Typed question?'); ok('the timer is gone after a restart', timer.left === 900 && timer.intention === 'PED notes');
+    // A test that ran out while closed does not come back.
+    mcqUI.ends = Date.now() - 1000; window.dispatchEvent(new Event('pagehide')); mcqUI.phase = 'setup'; window.carryOn(); ok('an old test comes back', mcqUI.phase === 'setup');
+    state.results = []; Object.assign(mcqUI, { phase: 'test', qs, i: 0, picks: [], mode: 'exam', ends: Date.now() + 6e5, again: false }); go('mcq'); actions['mcq-finish'](); ok('no answers at all is saved as 0%', !state.results.length); mcqUI.phase = 'setup';
+    // Minutes of a block that is stopped early count.
+    state.focusMins = {}; state.focusLog = {}; Object.assign(timer, { phase: 'work', total: 1500, left: 900, running: false }); go('focus'); actions['t-reset'](); ok('minutes of a stopped block are lost', state.focusMins[todayStr()] === 10); actions['t-reset'](); ok('minutes count twice', state.focusMins[todayStr()] === 10);
+    // "I disagree" in a whole set puts the total right.
+    const row = (n, a) => ({ n, question: 'Q' + n, awarded: a, max: 4, marks: 4, html: 'h' + n, ctx: window.keepMark({ msgs: [], r: { ...marked(a), type: 'points', awarded: a, max: 4 }, marks: 4, type: 'points', bands: [], question: 'Q' + n, topic: 'PED', subject: 'Economics' }) });
+    markerUI.rows = [row('1', 1), row('2', 2)]; markerUI.bulk = true; markerUI.bhtml = renderBulk(markerUI.rows, true); state.marked = [{ id: 'set', date: todayStr(), subject: 'Economics', topic: 'Set', question: 'Set', awarded: 3, max: 8, html: renderBulk(markerUI.rows) }]; go('marker'); render();
+    window.api.chat = async () => ({ ok: true, data: marked(4) }); const db = document.createElement('div'); db.innerHTML = window.disagreeBtn(markerUI.rows[0].ctx); view.append(db); actions.disagree(db.querySelector('button')); await until(() => document.querySelector('.overlay input')); if (document.querySelector('.overlay input')) { document.querySelector('.overlay input').value = 'It is there'; submit('.overlay form'); }
+    await until(() => state.marked[0].awarded === 6); ok('the total of a set stays wrong: ' + state.marked[0].awarded, state.marked[0].awarded === 6 && /6 \/ 8/.test(document.querySelector('#mark-out')?.textContent || '')); markerUI.bulk = false; markerUI.rows = null; markerUI.bhtml = markerUI.bq = markerUI.ba = markerUI.bs = '';
+    put('', ''); go('home'); mcqUI.phase = 'setup'; practiceUI.data = null; explainUI.said = ''; timerReset('work'); window.dispatchEvent(new Event('pagehide')); ok('the safety copy stays when nothing is open', !(localStorage.getItem('fr-open') || sessionStorage.getItem('fr-open')));
+    window.confirm = was; window.api.chat = chat;
+  }
+
   // Put everything back for the checks that follow.
   window.api.chat = real; const back0 = JSON.parse(keepState); Object.keys(state).forEach(k => delete state[k]); Object.assign(state, back0); applySettings(); save(); go('home');
   return out;

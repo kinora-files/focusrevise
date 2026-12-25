@@ -60,7 +60,7 @@ const L = require('../renderer/logic.js'), L2 = require('../renderer/logic2.js')
   const piece = t => `data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`;
   try {
     let seen = '';
-    globalThis.fetch = async () => stream(piece('one ') + piece('two').trimEnd());
+    globalThis.fetch = async () => stream(piece('one ') + `data: ${JSON.stringify({ choices: [{ delta: { content: 'two' }, finish_reason: 'stop' }] })}`);
     const r = await A.chat({ provider: 'gemini', key: 'k' }, [{ role: 'user', content: 'hi' }], { onToken: t => { seen = t; } });
     assert.strictEqual(r, 'one two', 'the last line counts without a line break'); assert.strictEqual(seen, 'one two');
   } finally { globalThis.fetch = old; }

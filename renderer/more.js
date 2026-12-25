@@ -287,6 +287,12 @@
       '🃏 Review on my phone now shows maths properly, and quick search opens the deck you pick.',
       '🔧 Many small fixes to sync, extra time, reading aloud and search. Please update all your devices.',
     ],
+    '1.45.0': [
+      '📝 Pick up where you left off. If the app closes, your running test, typed answer and focus timer come back when you open it.',
+      '🔎 Fairer scores. "I disagree" now corrects the total of a whole set, a test with no answers is not saved as 0, and your first mark counts in a past paper.',
+      '🃏 A mark or explanation that comes late never lands on another question. English set texts are now kept on the phone and the web.',
+      '🔧 Many small fixes to Google backup, sync, the voice tutor and the study room. Please update all your devices.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

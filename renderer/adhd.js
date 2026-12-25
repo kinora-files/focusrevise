@@ -1,4 +1,4 @@
-/* global state, save, render, toast, esc, opts, actions, slots, hooks, current, go, timer, timerToggle, timerReset, fmt, dueCount, todayStr, Logic3, $ */
+/* global state, save, render, toast, esc, opts, actions, slots, hooks, current, go, timer, timerToggle, timerReset, fmt, dueCount, todayStr, Logic3, uid, $ */
 'use strict';
 // v1.6 focus and reading help: "Just start", distraction nudge (which app is in front, checked on this PC only),
 // study together on the same Wi-Fi, hyperfocus guard, best focus times, reward menu, taskbar buttons,
@@ -92,7 +92,8 @@
   // ---------- Study together (same Wi-Fi) ----------
   const room = { host: null, join: null, peers: [], hostInfo: null, err: '' };
   const friend = `Friend ${Math.floor(10 + Math.random() * 90)}`; // two people who typed no name must not look like one
-  const me = () => ({ name: (S.settings.roomName || friend).slice(0, 30), doing: timer.running ? `${timer.phase === 'work' ? '🎯 Focusing' : '☕ On a break'} · ${fmt(Math.max(0, timer.left))} left${timer.intention ? ` · ${timer.intention}` : ''}` : '⏸ Not started' });
+  const myId = uid(); // two friends can have the same name
+  const me = () => ({ id: myId, name: (S.settings.roomName || friend).slice(0, 30), doing: timer.running ? `${timer.phase === 'work' ? '🎯 Focusing' : '☕ On a break'} · ${fmt(Math.max(0, timer.left))} left${timer.intention ? ` · ${timer.intention}` : ''}` : '⏸ Not started' });
   const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName); // a redraw would close or empty it
   LAN?.onPeer(p => {
     if (p.stopped && room.host) { clearInterval(roomTimer); Object.assign(room, { host: null, peers: [] }); toast('The room was closed: too many wrong codes were tried. Start it again for a new code.'); if (current === 'focus') render(); }
@@ -104,7 +105,7 @@
     if (room.join) {
       const at = room.join, r = await LAN.pull(at.address, ['/room', { code: at.code, ...me() }]);
       if (room.join !== at) return; // left (or joined another room) meanwhile
-      if (r.ok) { room.hostInfo = r.data.host; room.peers = r.data.peers.filter(p => p.name !== me().name); room.err = ''; } else room.err = r.error;
+      if (r.ok) { room.hostInfo = r.data.host; room.peers = r.data.peers.filter(p => (p.id ? p.id !== myId : p.name !== me().name)); room.err = ''; } else room.err = r.error;
     }
     if (current === 'focus' && !typing()) render();
   }

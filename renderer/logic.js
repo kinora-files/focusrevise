@@ -1396,7 +1396,12 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     });
   }
 
-  const api = { questionKey, apart, onlyAnswer, wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
+  // "Teach it back" that is copied from the page: most of its runs of six words are in the text it explains.
+  function copied(said, source) {
+    const w = s => String(s || '').toLowerCase().match(/[a-z0-9]+/g) || [], a = w(said), b = ` ${w(source).join(' ')} `, runs = a.slice(5).map((_, i) => ` ${a.slice(i, i + 6).join(' ')} `);
+    return runs.length > 5 && runs.filter(r => b.includes(r)).length / runs.length > 0.7;
+  }
+  const api = { copied, questionKey, apart, onlyAnswer, wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

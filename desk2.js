@@ -132,7 +132,7 @@ $n=''; try { $n=(Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
           try {
             const me = JSON.parse(body || '{}');
             lan.peers.forEach((p, k) => { if (Date.now() - p.t > 30000) lan.peers.delete(k); }); // gone home
-            if (me.name) { lan.peers.set(String(me.name).slice(0, 30), { name: String(me.name).slice(0, 30), doing: String(me.doing || '').slice(0, 80), t: Date.now() }); send('lan:peer', { peers: [...lan.peers.values()] }); }
+            if (me.name) { const id = String(me.id || me.name).slice(0, 30); lan.peers.set(id, { id: me.id ? id : undefined, name: String(me.name).slice(0, 30), doing: String(me.doing || '').slice(0, 80), t: Date.now() }); send('lan:peer', { peers: [...lan.peers.values()] }); }
           } catch { /* ignore bad body */ }
           res.writeHead(200, head); res.end(JSON.stringify({ host: lan.payload, peers: [...lan.peers.values()] }));
         });

@@ -25,7 +25,8 @@ function setup(dir, log = () => {}) {
     }
   }
   const copyName = () => `FocusRevise-backup-${day()}.json`;
-  const copies = folder => { try { return fs.readdirSync(folder).filter(f => /^FocusRevise-backup-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse(); } catch { return []; } };
+  // Newest first. A copy from a day still to come was made while the PC's clock was wrong: it is not the newest, so it goes last.
+  const copies = folder => { try { const late = f => f.slice(19, 29) > day(); return fs.readdirSync(folder).filter(f => /^FocusRevise-backup-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse().sort((a, b) => late(a) - late(b)); } catch { return []; } };
   function keepCopies(folder, text, max) {
     try {
       fs.mkdirSync(folder, { recursive: true });

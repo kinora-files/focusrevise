@@ -144,7 +144,7 @@ Object.assign(actions, {
   },
   'mockx-finish': () => mockFinish(false),
   'mockx-quit': () => { if (confirm('Stop this mock exam? Your answers will be lost.')) { mockUI.phase = 'setup'; render(); } },
-  'mockx-new': () => { mockUI.phase = 'setup'; render(); },
+  'mockx-new': () => { if (!mockUI.saved && !confirm('This mock exam is not marked yet, so its score is not saved. Start a new one anyway?')) return; mockUI.phase = 'setup'; render(); },
   'mockx-ai': el => {
     const i = Number(el.closest('[data-src]').dataset.i), typed = mockUI.answers[i] || '';
     actions['q-mark'](el);
@@ -279,7 +279,7 @@ views.checklist = () => {
 Object.assign(actions, {
   'ck-rag': el => { const t = state.checklist[ckKey()]?.[el.dataset.i]; if (!t) { render(); return; } t.rag = t.rag === el.dataset.c ? '' : el.dataset.c; save(); render(); },
   'ck-del': el => { state.checklist[ckKey()]?.splice(Number(el.dataset.i), 1); save(); render(); },
-  'ck-clear': () => { if (confirm('Remove every topic from this checklist?')) { delete state.checklist[ckKey()]; save(); render(); } },
+  'ck-clear': () => { if (confirm('Remove every topic from this checklist?')) { state.checklist[ckKey()] = []; save(); render(); /* empty, not gone: sync would bring a missing list back */ } },
   'ck-bank': () => { const s = state.settings, n = addTopics(ckKey(), bankTopics(s.subject, s.level)); render(); toast(n ? `Added ${n} topics.` : 'No new topics for this subject.'); },
   'ck-ai': async el => {
     const s = state.settings, key = ckKey(); // the subject can be changed while the AI writes
@@ -631,7 +631,7 @@ function frDo(a) {
 hooks.key.push(e => {
   if (!$('#focus-read')) return false;
   const a = { ArrowRight: 'next', ' ': 'next', ArrowLeft: 'back', Escape: 'close' }[e.key];
-  if (!a) return false;
+  if (!a || (e.key === ' ' && document.activeElement?.matches('#focus-read button:not([data-fr=next])'))) return false; // Space on another button presses that button
   e.preventDefault(); frDo(a); return true;
 });
 

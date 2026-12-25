@@ -11,7 +11,9 @@
   window.logMistakes = (r, { subject, topic, question }) => {
     const found = Logic.mistakesIn(r); if (!found.length) return;
     // Into the mistake notebook on My progress (study.js), next to the multiple-choice ones.
-    S.mistakes = [...found.map(m => ({ id: uid(), date: todayStr(), subject, topic: topic || '', question: `${m.point} (${question.slice(0, 80)})`, why: m.type })), ...S.mistakes].slice(0, 300);
+    // The same set marked again today (some of it could not be marked the first time) must not write them down twice.
+    const text = m => `${m.point} (${question.slice(0, 80)})`, had = new Set(S.mistakes.filter(m => m.date === todayStr()).map(m => m.question));
+    S.mistakes = [...found.filter(m => !had.has(text(m))).map(m => ({ id: uid(), date: todayStr(), subject, topic: topic || '', question: text(m), why: m.type })), ...S.mistakes].slice(0, 300);
     if (S.settings.autoFix) {
       const q = question.length > 160 ? `${question.slice(0, 157)}…` : question, name = `Fix: ${topic || subject}`;
       const points = (r.type === 'levels' ? (r.missing || []).filter(x => typeof x === 'string') : found.map(m => m.point)).slice(0, 6);
@@ -43,7 +45,20 @@ Reply with the same JSON. In "examiner_comment", answer their point directly and
         const last = S.results.findLast(x => x.kind === 'mark' && x.topic === c.topic && x.subject === c.subject && x.pct === Math.round(c.r.awarded / c.r.max * 100)); // that answer's score, not a later one's
         if (last) last.pct = Math.round(r.awarded / r.max * 100);
       }
-      if (d) { const m = c.question && S.marked.find(x => x.question === c.question.slice(0, 400) && x.awarded === c.r.awarded); if (m) Object.assign(m, { awarded: r.awarded, html: renderMark(r, c.bands) }); save(); }
+      if (d && c.fromQ) { // the question it came from: the list of hard ones, and a mock exam's total
+        const q = c.fromQ; trackRedo(q, r.awarded / r.max * 100);
+        if (mockUI.phase === 'done' && !mockUI.saved && mockUI.written.includes(q)) { q.got = Math.round(r.awarded / r.max * Number(q.marks)); mockScored(); }
+      }
+      const row = markerUI.bulk && markerUI.rows?.find(x => x.ctx === el.dataset.id);
+      if (d && row) { // the total of the whole set changes with it
+        const note = `<p><b>Second check: ${c.r.awarded} → ${r.awarded} out of ${r.max}.</b> ${esc(r.examiner_comment)}</p>`, was = S.marked.find(x => x.html === renderBulk(markerUI.rows));
+        Object.assign(row, { awarded: r.awarded, html: note + renderMark(r, c.bands), ctx: null });
+        if (was) Object.assign(was, { awarded: markerUI.rows.reduce((n, x) => n + (x.error ? 0 : x.awarded), 0), html: renderBulk(markerUI.rows) });
+        markerUI.bhtml = renderBulk(markerUI.rows, true); save();
+        const page = $('#mark-out'); if (page && current === 'marker') page.innerHTML = markerUI.bhtml;
+        toast(`Changed to ${r.awarded} out of ${r.max}. The total is put right too.`); return;
+      }
+      if (d) { const m = S.marked.find(x => c.k && x.k === c.k) || c.question && S.marked.find(x => x.question === c.question.slice(0, 400) && x.awarded === c.r.awarded); if (m) Object.assign(m, { awarded: r.awarded, html: renderMark(r, c.bands) }); save(); }
       const out = $('#mark-out'); if (out && current === 'marker') markerUI[markerUI.bulk ? 'bhtml' : 'html'] = out.innerHTML;
     } catch (e) { if (!e.cancelled) toast(e.message); }
   };

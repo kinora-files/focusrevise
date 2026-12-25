@@ -39,7 +39,7 @@
     $('#mark-out')?.append(box);
     try {
       const r = await window.api.chat({ provider: S.settings.provider, model: '' }, [...msgs], { json: true, alt: true, not: msgs.by, schema: msgs.schema, effort: msgs.effort });
-      if (markerUI.last?.r !== first) { box.remove(); return; } // a newer answer was marked meanwhile
+      if (markerUI.last?.r !== first || !markerUI.html) { box.remove(); return; } // a newer answer was marked meanwhile
       if (!r.ok) { box.remove(); return; }
       const a1 = Number(first.awarded) || 0, a2 = Logic.cleanMark({ ...r.data, type }, marks, bands).awarded;
       const gap = Math.abs(a1 - a2), big = gap >= Math.max(2, Math.ceil((Number(marks) || 0) * 0.25));
