@@ -233,10 +233,10 @@
     });
     end(); return out;
   }
-  // Essay subjects: a plain number wrapped in maths, "\\(50000\\)", is shown as normal text with commas.
   // Maths the AI sent with no \\( \\) round it would show as code. Only a line that is all maths is wrapped.
   const readJson = s => { const t = fixTexEscapes(s); try { return JSON.parse(t); } catch (e) { try { return JSON.parse(t.replace(/,(?=\s*[}\]])/g, '')); } catch { throw e; } } }; // small models leave a comma after the last item
   const wrapTex = s => { const t = String(s ?? ''); return /\\[a-zA-Z]{2,}|\^\{?[\w(-]/.test(t) && !/\\\(|\\\[|\$/.test(t) && !/[a-z]{3,}/i.test(t.replace(/\\[a-zA-Z]+/g, ' ')) ? `\\(${t.trim()}\\)` : t; };
+  // Essay subjects: a plain number wrapped in maths, "\\(50000\\)", is shown as normal text with commas.
   const plainNumbers = t => String(t || '').replace(/\\\(\s*([£$€]?)(-?\d+)(\.\d+)?\s*(?:\\?(%))?\s*\\\)/g, (m, c, n, d = '', p = '') => c + (Math.abs(n) >= 10000 ? n.replace(/\B(?=(\d{3})+$)/g, ',') : n) + d + p)
     .split(/(\\\([\s\S]*?\\\))/).map((x, i) => (i % 2 ? x : x.replace(/\\([%£$])/g, '$1'))).join('');
   const fixBreaks = t => {
@@ -314,7 +314,6 @@ Solve every part yourself and check the numbers work before you reply. Before yo
     if (Math.min(x.size, y.size) * 3 < Math.max(x.size, y.size)) return false; // a short question inside a long one is not a copy
     return overlap(x, y) >= 0.7 || (Math.min(x.size, y.size) >= 25 && overlap(grams(a, true), grams(b, true)) >= 0.85);
   }
-  // 1-5 stars. Questions without a rating (the built-in bank, the student's own) get an estimate from their marks and level.
   // The AI changed its mind half way through the answer: such a question can't be trusted.
   const muddled = q => /\bwait\b[,.:]|let (me|us) (re-?|check again|try again|correct|fix)|\bre-?(calculat|writ|check|evaluat)e? (the )?(part|question|this|properly)|\b(oops|scrap that|change part|properly:)/i.test([q.model_answer, q.why, ...(Array.isArray(q.mark_scheme) ? q.mark_scheme : [])].join(' '));
   // "Figure 1 is not drawn accurately" with no figure: that sentence goes. A question that still points at a picture can't be
@@ -339,6 +338,7 @@ Solve every part yourself and check the numbers work before you reply. Before yo
       return { ...q, checked: true, ...(theirs ? { stars: mine && !mine.about ? Math.floor((mine.n + theirs.n) / 2) : theirs.n } : {}) };
     }).filter(Boolean);
   }
+  // 1-5 stars. Questions without a rating (the built-in bank, the student's own) get an estimate from their marks and level.
   function stars(q) {
     const n = Math.round(Number(q.stars));
     if (n >= 1 && n <= 5) return { n, about: false };
@@ -807,14 +807,18 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
       caseStudy: txt(q.case), scheme: txt(q.scheme), answer: txt(q.answer), drawn: yes(q.drawn) }));
   }
   // Questions read from a past paper. Pieces of a long paper overlap a little: the longest copy of each question is kept.
+  // The number of a question as one key: "Q1 (a)", "1a" and "1.a" are the same, "1.1" and "11" are not, "0 1 . 1" is "01.1".
+  const questionKey = n => String(n ?? '').toLowerCase().replace(/^\s*q(uestion)?\s*/, '').replace(/\s+/g, '').replace(/(\d)[^a-z0-9]+(?=\d)/g, '$1_').replace(/[^a-z0-9_]/g, '');
   function cleanPaper(list) {
     const txt = x => (typeof x === 'string' ? x.trim() : ''), by = new Map();
     for (const q of Array.isArray(list) ? list : []) {
       const question = txt(q?.question), n = txt(q?.n).replace(/^q(uestion)?\s*/i, '').slice(0, 20); if (!question) continue;
       const scheme = (Array.isArray(q.scheme) ? q.scheme : []).map(txt).filter(Boolean).slice(0, 40), given = Math.round(Number(q.marks) || 0);
       const marks = given >= 1 && given <= 40 ? given : Math.min(40, Math.max(1, scheme.length));
-      const o = { n: n || String(by.size + 1), question: question.slice(0, 4000), marks, guessed: marks !== given, case: txt(q.case).slice(0, 8000), scheme, type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : 'points', topic: txt(q.topic).slice(0, 80) };
-      const key = o.n.toLowerCase().replace(/[^a-z0-9]/g, ''), old = by.get(key);
+      let next = by.size + 1; while (!n && by.has(String(next))) next++;
+      if (!n && [...by.values()].some(o => o.question === question.slice(0, 4000))) continue; // read twice, where two pieces of the paper meet
+      const o = { n: n || String(next), question: question.slice(0, 4000), marks, guessed: marks !== given, case: txt(q.case).slice(0, 8000), scheme, type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : 'points', topic: txt(q.topic).slice(0, 80) };
+      const key = questionKey(o.n), old = by.get(key);
       if (!old) by.set(key, o);
       else if (o.question.length > old.question.length) by.set(key, { ...o, scheme: o.scheme.length ? o.scheme : old.scheme, case: o.case || old.case });
       else { if (!old.scheme.length) old.scheme = o.scheme; old.case ||= o.case; }
@@ -1016,6 +1020,8 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
         marks, type: ['points', 'calc', 'levels'].includes(q.type) ? q.type : 'points', question: txt(q.question, 2000),
         case_study: txt(q.case_study, 3000), mark_scheme: (Array.isArray(q.mark_scheme) ? q.mark_scheme : []).map(x => txt(x, 600)).filter(Boolean).slice(0, 40),
         model_answer: txt(q.model_answer, 3000), source: 'mine',
+        ...(q.stars >= 1 && q.stars <= 5 ? { stars: Math.round(q.stars) } : {}), ...Object.fromEntries(['topics', 'chapters'].map(k => [k, (Array.isArray(q[k]) ? q[k] : []).map(x => txt(x, 80)).filter(Boolean).slice(0, 5)]).filter(([, v]) => v.length)),
+        ...Object.fromEntries(['graph', 'answer_graph'].filter(k => q[k] && typeof q[k] === 'object' && !Array.isArray(q[k])).map(k => [k, q[k]])),
       };
       if (!out.subject || !out.level || !out.question || !(marks >= 1 && marks <= 40) || !out.mark_scheme.length) return null;
       const ok = out.type === 'levels' ? schemeBands(out.mark_scheme, marks) : schemePoints(out.mark_scheme).points.length;
@@ -1390,7 +1396,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     });
   }
 
-  const api = { apart, onlyAnswer, wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
+  const api = { questionKey, apart, onlyAnswer, wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

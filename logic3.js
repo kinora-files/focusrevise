@@ -176,6 +176,7 @@
     const num = { value, sf: frac ? null : sigFigs(m[1]), sfMax: frac ? null : mostFigs(m[1]) };
     if (cur) { const k = raw ? MONEY[raw.toLowerCase()] : 1; return { ...num, si: k ? value * k : null, unit: cur[2] + (raw && !k ? raw : ''), kind: k ? 'money' : '?' }; }
     if (!raw) return { ...num, si: value, unit: '', kind: '' };
+    if (/^(p|pence)$/.test(raw)) return { ...num, si: value / 100, unit: '£', kind: 'money' };
     if (/^(%|per ?cent)$/i.test(raw)) return { ...num, si: value / 100, unit: '%', kind: 'percentage' };
     const ways = unitReadings(raw), unit = raw.replace(/\s+/g, ' ');
     if (!ways.length) return { ...num, si: null, unit, kind: '?' };
@@ -194,6 +195,7 @@
     if (fit) { const v = b.ways.find(x => x.d === fit.d && Math.abs(x.f / fit.f - 1) < 1e-6) || b.ways.find(x => x.d === fit.d); a.si = a.value * fit.f + a.shift; b.si = b.value * v.f + b.shift; a.kind = b.kind; }
     const bare = u => String(u).replace(/[\s^·*.]/g, '');
     if (b.unit && !a.unit) { ok = false; notes.push('Add the unit: answers without units usually lose a mark.'); }
+    else if (a.kind === 'money' && b.kind === 'money' && a.unit !== b.unit) { ok = false; notes.push(`The answer is in ${b.unit}, not ${a.unit}.`); }
     else if (b.kind === '?' && b.unit && bare(a.unit) !== bare(b.unit)) { ok = false; notes.push(`The unit should be ${b.unit}, not ${a.unit}.`); }
     else if ((a.ways?.length && b.ways?.length ? !fit : a.kind !== b.kind) && b.unit) { ok = false; notes.push(a.unit.toLowerCase() === b.unit.toLowerCase() ? `Check the capital letters in the unit: ${b.unit}, not ${a.unit}.` : `Wrong kind of unit: ${a.unit || 'none'} ${b.kind === 'this quantity' ? `can't be turned into ${b.unit}` : `is not a unit of ${b.kind}`}.`); }
     const alike = a.unit === b.unit && !(a.kind === 'money'), av = alike ? a.value : a.si ?? a.value, bv = alike ? b.value : b.si ?? b.value;
@@ -452,25 +454,32 @@
     .replace(/(-?\d+(?:\.\d+)?)\s*(?:[×*x]|\\times)\s*10\s*\^\s*[({]?\s*(-?\d+)\s*[)}]?/gi, (m, a, b) => `${Number(`${a}e${b}`)}`)
     .replace(/(-?)(?<![\d.])(\d+)\s+(\d+)\/(\d+)/g, (m, sign, a, b, c) => `${sign}${a * c + Number(b)}/${c}`);
   const numbersIn = s => (plainNums(s).replace(/\\[dt]?frac\{(-?\d+)\}\{(\d+)\}/g, '$1/$2').replace(/([a-z])_?\{?\d\}?(?=\s*=)/gi, '$1').match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || []).map(t => (t.includes('/') ? Number(t.split('/')[0]) / Number(t.split('/')[1]) : Number(t)));
+  const Graph3 = () => (typeof module !== 'undefined' && module.exports ? require('./graph.js') : root.Graph);
   // Checks that don't need the algebra engine. Returns true/false, or null when the algebra engine must decide.
   function quickCheck(q, answer) {
     if (q.kind === 'number') {
       // The answer is what comes after the last "=" ("3x = 15, x = 5"). "4 or 5" is a guess, not an answer.
       const s = String(answer).replace(/(\d),(?=\d{3}(?!\d))/g, '$1'), last = numbersIn(s.split('=').pop()), n = (last.length ? last : numbersIn(s))[0];
       if (/\bor\b/i.test(s) && new Set(numbersIn(s)).size > 1) return false;
+      const end = plainNums(s.split('=').pop().replace(/\\[()]|[$£€]/g, '').replace(/(\d)e([-+]?\d+)\b/gi, '$1*10^($2)')).trim().replace(/[.,;]$/, '');
+      // "5, 6" and "5 and 6" are two answers. "1.234, 3 d.p." is one.
+      const two = end.match(/^(-?[\d./]+)(?:\s*[,;&]\s*|\s+and\s+|\s+)(-?[\d./]+)(?!\s*(?:d\.?\s?p|s\.?\s?f|dec|sig))(?![\d.])/i);
+      if (two && numbersIn(two[1])[0] !== numbersIn(two[2])[0]) return false;
+      // A sum ("√25", "2 + 3", "5²") is worked out: its first number is not the answer.
+      if (/^(?:[\d.\s+\-*/^!()√{}π×÷]|\\?(?:sqrt|pi)|\\(?:[dt]?frac|cdot|times|left|right))+$/.test(end)) { const f = Graph3().compileFn(end), v = f ? f(0) : NaN; return Math.abs(v - q.value) <= (q.tol || 1e-9) + 1e-9; }
       return n != null && Math.abs(n - q.value) <= (q.tol || 1e-9) + 1e-9;
     }
-    if (q.kind === 'set') { const ns = numbersIn(answer); return ns.length === q.values.length && [...ns].sort((a, b) => a - b).every((v, i) => Math.abs(v - [...q.values].sort((a, b) => a - b)[i]) < 1e-9); }
+    if (q.kind === 'set') { const ns = [...new Set(numbersIn(answer))]; return ns.length === q.values.length && [...ns].sort((a, b) => a - b).every((v, i) => Math.abs(v - [...q.values].sort((a, b) => a - b)[i]) < 1e-9); }
     if (q.kind === 'pair') {
       const s = plainNums(String(answer).replace(/\\[()]/g, '')), num = '(-?\\d+(?:\\.\\d+)?(?:/\\d+)?)', is = (t, v) => Math.abs(numbersIn(t)[0] - v) < 1e-9;
       const at = s.replace(/\s+/g, '').match(new RegExp(`^\\(?${num},${num}\\)?$`)); // "(2, -3)"
       if (at) return is(at[1], q.values.x) && is(at[2], q.values.y);
-      const x = s.match(new RegExp(`x\\s*[=:]\\s*${num}`)), y = s.match(new RegExp(`y\\s*[=:]\\s*${num}`));
-      return !!(x && y && is(x[1], q.values.x) && is(y[1], q.values.y));
+      return ['x', 'y'].every(k => { const all = [...s.matchAll(new RegExp(`${k}\\s*[=:]\\s*${num}`, 'gi'))]; return all.length > 0 && all.every(m => is(m[1], q.values[k])); }); // "y = -3, y = 4" is a guess
     }
     if (q.kind === 'ineq') {
       // The answer is tried on numbers below, between and above the two roots, so "2 > x > 5" and "x > 2 or x < 5" are wrong.
-      const s = String(answer).replace(/\\[()]/g, '').replace(/\$/g, '').replace(/[−–]/g, '-').replace(/(^|[<>=]|\bor\b|\band\b|,)\s*-\s+(?=[\d.])/gi, '$1 -').replace(/\\lt\b/g, '<').replace(/\\gt\b/g, '>'), [p, r] = q.values;
+      const typed = String(answer).replace(/\\[()]/g, '').replace(/\$/g, '').replace(/\bx in\b/i, 'x ∈').replace(/^\s*(?=\([^(),]+,[^(),]+\)\s*(?:$|∪|\\cup))/, 'x ∈ '); // the set notation of A-level: "x ∈ (2, 5)"
+      const s = ranges(typed).replace(/[−–]/g, '-').replace(/(^|[<>=]|\bor\b|\band\b|,)\s*-\s+(?=[\d.])/gi, '$1 -').replace(/\\lt\b/g, '<').replace(/\\gt\b/g, '>'), [p, r] = q.values;
       const all = /\band\b|&/i.test(s) || (q.inside && !/\bor\b|∪/i.test(s)), parts = s.split(/\bor\b|\band\b|[∪,&]/i).map(t => t.trim().match(/^(-?[\d.]+|x)\s*([<>])\s*(-?[\d.]+|x)(?:\s*([<>])\s*(-?[\d.]+|x))?$/i));
       if (parts.some(m => !m)) return false;
       const holds = x => { const v = t => (/x/i.test(t) ? x : Number(t)), ok = (a, op, b) => (op === '<' ? v(a) < v(b) : v(a) > v(b)), one = m => ok(m[1], m[2], m[3]) && (!m[4] || ok(m[3], m[4], m[5])); return all ? parts.every(one) : parts.some(one); };
@@ -675,12 +684,13 @@
   const stem = w => w.replace(/(ies)$/, 'y').replace(/(?<=^.{2,})(ing|ed|es|ly|s)$/, ''); // "PED" is not "p"
   // Numbers are one value however they are written: "1,000", "50%" and "0.50" match "1000", "50" and ".5". "-5" is not 5.
   const NUM = { two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12' };
-  const figure = w => { if (Object.hasOwn(NUM, w)) return NUM[w]; const m = w.match(/^(neg)?(\d*\.?\d+)%?$/); return m ? (m[1] || '') + Number(m[2]) : w; };
+  const NTH = { '1st': 'first', '2nd': 'second', '3rd': 'third' };
+  const figure = w => { if (Object.hasOwn(NTH, w)) return NTH[w]; if (Object.hasOwn(NUM, w)) return NUM[w]; const m = w.match(/^(neg)?(\d*\.?\d+)%?$/); return m ? (m[1] || '') + Number(m[2]) : w; };
   // Different everyday words for one idea: "goes up" is "rises", "given up" is "forgone".
   const SAME_WORDS = [[/\b(go(es)?|going|went|gone) up\b|\b(increas(e|es|ed|ing)|rises?|rising|rose|risen|grows?|growing|grew)\b/g, 'rise'], [/\b(go(es)?|going|went|gone) down\b|\b(decreas(e|es|ed|ing)|falls?|falling|fell|fallen|drops?|dropp(ed|ing)|declin(e|es|ed|ing)|reduc(e|es|ed|ing)|lower(s|ed|ing))\b/g, 'fall'],
     [/\b(gives?|given|giving|gave) up\b|\bfore?gone\b|\bsacrific(e|es|ed|ing)\b/g, 'forgone'], [/\b(do(es)?|did|has|have|is|are)( not|n['’]t) chang(e|ed|ing)\b|\b(stay|remain|keep)s? (the same|constant|unchanged)\b|\bunchanged\b/g, 'unchanged']];
   const sameWords = s => SAME_WORDS.reduce((t, [re, w]) => t.replace(re, w), String(s || '').toLowerCase());
-  const keyWords = s => sameWords(s).replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(^|[\s(=£$])[-−–](?=[£$]?\.?\d)/g, '$1neg').replace(/neg[£$]/g, 'neg').replace(/[^a-z0-9.%\s-]+/g, ' ').split(/[\s-]+/).map(w => figure(w.replace(/\.$/, ''))).filter(w => w && !STOP.has(w)).map(w => (/^\d/.test(w) ? w : stem(w))).filter(w => w.length > 1 || /\d/.test(w));
+  const keyWords = s => sameWords(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(^|[\s(=£$])[-−–](?=[£$]?\.?\d)/g, '$1neg').replace(/neg[£$]/g, 'neg').replace(/[^a-z0-9.%\s-]+/g, ' ').split(/[\s-]+/).map(w => figure(w.replace(/\.$/, ''))).filter(w => w && !STOP.has(w)).map(w => (/^\d/.test(w) ? w : stem(w))).filter(w => w.length > 1 || /\d/.test(w));
   function near(a, b) {
     if (a === b) return true;
     if (/\d/.test(a) || /\d/.test(b) || Math.min(a.length, b.length) < 4) return false;
@@ -725,13 +735,18 @@
     if (!want.length) return String(typed).trim().toLowerCase() === String(answer).trim().toLowerCase() ? 100 : 0;
     const hit = want.filter(w => got.some(g => near(g, w))), pct = Math.round((hit.length / want.length) * 100);
     // "X is not Y" has all the words of "X is Y" but says the opposite: never "Knew it". "Shifts left" for "shifts right" is just wrong.
-    if (isOpposite(typed, answer) || otherSign(typed, answer) || (want.length <= 5 && otherNumber(typed, answer))) return Math.min(pct, 35);
+    if (isOpposite(typed, answer) || hedged(typed, answer) || otherSign(typed, answer) || (want.length <= 5 && otherNumber(typed, answer))) return Math.min(pct, 35);
     return isNot(sameWords(typed)) !== isNot(sameWords(answer)) || turned(typed, answer) ? Math.min(pct, 55) : pct;
   }
   // "Price falls" for "price rises": every other word fits, but it is the opposite. Only when each side has just one of the two.
   const PAIRS = [[/\b(ris(e|es|ing)|rose|increas\w*|grows?|goes up)\b/i, /\b(falls?|falling|fell|decreas\w*|drops?|goes down)\b/i], [/\b(high|higher)\b/i, /\b(low|lower)\b/i], [/\b(more|greater)\b/i, /\b(less|fewer)\b/i],
     [/\bleft\b/i, /\bright\b/i], [/\bpositive\b/i, /\bnegative\b/i], [/\belastic\b/i, /\binelastic\b/i], [/\binternal\b/i, /\bexternal\b/i], [/\bbelow\b/i, /\babove\b/i], [/\bexports?\b/i, /\bimports?\b/i], [/\bappreciat\w*/i, /\bdepreciat\w*/i]];
   const isOpposite = (a, b) => PAIRS.some(([x, y]) => (x.test(a) && !y.test(a) && y.test(b) && !x.test(b)) || (y.test(a) && !x.test(a) && x.test(b) && !y.test(b)));
+  // "Rises or falls" where the answer is one of them: a guess that is always half right.
+  const hedged = (a, b) => sameWords(a).split(/[.;!?\n]+/).some(s => {
+    const w = s.split(/[^a-z0-9]+/).filter(x => x && !/^(or|and)$/.test(x));
+    return PAIRS.some(([x, y]) => x.test(b) !== y.test(b) && w.some((p, i) => w[i + 1] && ((x.test(p) && y.test(w[i + 1])) || (y.test(p) && x.test(w[i + 1])))));
+  });
   // The same in a longer answer that has both words: "lower interest rates" where the answer says "higher interest rates".
   function turned(a, b) {
     const sides = s => {
@@ -768,7 +783,7 @@
   // Cards pasted from Quizlet, a spreadsheet, a notes app or a chat -> [[front, back]].
   // One a line: tab, "::" (":::" makes both ways round), a table row, " - ", " → ", comma, semicolon, ": " or " = ". Or "Q: ..." and "A: ..." lines.
   function pasteCards(text) {
-    const src = String(text).replace(/\r\n?/g, '\n').replace(/\n+$/, ''), out = [];
+    const src = String(text).replace(/\r\n?/g, '\n').replace(/\n+$/, '').replace(/^(\s*Q(?:uestion)?\s*\d*\s*[:.)].*?\S)[ \t]+(?=A(?:nswer)?\s*\d*\s*:)/gim, '$1\n'), out = []; // "Q: … A: …" on one line too
     const tidy = s => String(s || '').trim(), isHead = (f, b) => /^(front|term|question|word)s?$/i.test(f) && /^(back|definition|answer|meaning)s?$/i.test(b);
     const done = list => list.map(([f, b]) => [tidy(f), tidy(b)]).filter(([f, b], i) => f && b && !(i === 0 && isHead(f, b)));
     if (/^\s*Q(uestion)?\s*\d*\s*[:.)]/im.test(src) && /^\s*A(nswer)?\s*\d*\s*[:.)]/im.test(src)) {

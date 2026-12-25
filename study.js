@@ -269,10 +269,11 @@
       ${r ? `<p class="muted" style="margin:0">On average things take you <b>${r}×</b> your guess${r > 1.2 ? ': plan extra time.' : r < 0.8 ? ': you are quicker than you think!' : ': good guessing.'}</p>` : '<p class="muted" style="margin:0">Guessing and checking helps with time blindness.</p>'}</div>`;
   }];
   Object.assign(actions, {
-    'tt-go': () => { Object.assign(tt, { start: Date.now(), est: Number($('#tt-est').value) || 20, what: $('#tt-what').value.trim() }); render(); },
+    'tt-go': () => { Object.assign(tt, { start: Date.now(), est: Math.max(1, Math.min(300, Math.round(Number($('#tt-est').value)) || 20)), what: $('#tt-what').value.trim() }); render(); },
     'tt-cancel': () => { tt.start = 0; render(); },
     'tt-done': () => {
       const actual = Math.max(1, Math.round((Date.now() - tt.start) / 60000));
+      if (actual > 600) { tt.start = 0; toast('That was started too long ago to count. Start it again next time.'); render(); return; } // the app was left open overnight
       S.timeLog = [...S.timeLog, { est: tt.est, actual, date: todayStr() }].slice(-50); tt.start = 0; save(); logActivity();
       toast(`Took ${actual} min (you guessed ${tt.est}).`); render();
     },

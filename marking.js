@@ -109,7 +109,7 @@ Reply with the same JSON. In "examiner_comment", answer their point directly and
     const ask = async only => Logic.cleanSplit(await askAI(build('bulkSplit', only), { job, cache: true, check }));
     if (size < 12000 && photos <= 6) return ask();
     const r = await askAI(build('bulkNumbers'), { job, cache: true, effort: 'low', check: x => Array.isArray(x?.numbers) && x.numbers.length });
-    const id = n => String(n).toLowerCase().replace(/^q(uestion)?\s*/, '').replace(/[^a-z0-9]/g, '');
+    const id = Logic.questionKey;
     const ns = [...new Map((r?.numbers || []).filter(n => id(n)).map(n => [id(n), String(n)])).values()].slice(0, 80);
     if (ns.length < 9) return ask();
     const found = new Map();

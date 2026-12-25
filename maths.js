@@ -106,7 +106,7 @@
     if (ok === null) {
       const a = L3.toSympy(ans);
       ok = q.kind === 'antideriv' ? (await math('antideriv', { a, b: q.integrand })).equal : (await math('check', { a, b: q.answer })).equal;
-      if (ok && q.kind === 'antideriv' && !/\+\s*c\b/i.test(ans)) return { ok, note: 'Right, but remember the <b>+ c</b>: you lose a mark without it.' };
+      if (ok && q.kind === 'antideriv' && !/(?<![a-z\\])[ck](?![a-z])/i.test(ans)) return { ok, note: 'Right, but remember the <b>+ c</b>: you lose a mark without it.' };
     }
     return { ok };
   }
@@ -174,8 +174,7 @@
     if (el.name === 'kind' || el.name === 'lvl') newQ();
     render();
   };
-  // Warm the checker in the background the first time the lab opens.
-  let warmed = false;
+  let warmed = false; // the checker is warmed up in the background the first time the lab opens
   const nav = document.querySelector('.nav[data-view=sci]');
   nav?.insertAdjacentHTML('beforebegin', '<button class="nav" data-view="maths">➗ <span>Maths lab</span></button>');
   document.addEventListener('click', e => { if (!warmed && e.target.closest?.('[data-view=maths]')) { warmed = true; M('warm', {}).catch(() => {}); } }, true);

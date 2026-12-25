@@ -277,6 +277,12 @@
       '📝 Shorter forms: your level and exam board are one line. Press Change to pick another.',
       '📱 Better on small phones: more room for the words, and Start on the focus timer shows without scrolling.',
     ],
+    '1.43.0': [
+      '📝 Fairer marking of short answers. Listing two answers or writing "rises or falls" no longer gets full marks, and right answers such as √25 for 5 are accepted.',
+      '🔎 A second opinion on your mark now always comes from a different AI.',
+      '🃏 Safer cards: picture cards are kept when you import from Anki, line breaks stay when you edit, and tags go with your deck when you export.',
+      '🔧 Many small fixes to past papers, learn mode, the planner, backups and keyboard shortcuts.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

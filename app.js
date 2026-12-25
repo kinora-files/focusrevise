@@ -222,7 +222,7 @@ const stopped = () => Object.assign(new Error('Stopped.'), { cancelled: true });
 async function askAI(messages, { json = true, btn, cache = false, light = false, alt = false, check = () => true, schema = messages.schema, effort = messages.effort || (light ? 'low' : undefined), job, live } = {}) {
   const s = state.settings;
   const key = cache && `${s.provider}:${cacheKey(messages)}`;
-  if (key && state.aiCache[key]) return state.aiCache[key].data;
+  if (key && state.aiCache[key]) { messages.by = state.aiCache[key].by; return state.aiCache[key].data; }
   // No internet: the offline tutor on this PC answers instead (if the student downloaded it).
   if (!navigator.onLine && s.provider !== 'ollama' && !alt && window.localAsk?.ready()) return window.localAsk(messages, { json, btn });
   if (!navigator.onLine && s.provider !== 'ollama') throw new Error("You're offline. Flashcards, the question bank, multiple choice and marking it yourself still work without internet.");
@@ -241,11 +241,12 @@ async function askAI(messages, { json = true, btn, cache = false, light = false,
     // Daily limit reached or the AI services are down: fall back to the offline tutor when it is downloaded.
     if (!r.ok && !alt && window.localAsk?.ready() && (r.limit || /internet|down|busy|too long/i.test(r.error || ''))) return await window.localAsk(messages, { json, btn, note: true });
     if (!r.ok) throw Object.assign(new Error(r.error), { limit: r.limit });
+    messages.by = r.by; // which AI answered: the second opinion asks a different one
     // Count uses (last 30 days only) so students on the shared key know when to get their own.
     state.aiUse = Object.fromEntries(Object.entries(state.aiUse).filter(([d]) => Logic.daysUntil(d) > -30));
     state.aiUse[todayStr()] = aiToday() + 1;
     if (key && check(r.data)) {
-      state.aiCache[key] = { t: Date.now(), data: r.data };
+      state.aiCache[key] = { t: Date.now(), data: r.data, ...(r.by ? { by: r.by } : {}) };
       // Keep the 300 newest (saved to a file now, so there is room).
       state.aiCache = Object.fromEntries(Object.entries(state.aiCache).sort((x, y) => y[1].t - x[1].t).slice(0, 300));
     }
@@ -310,7 +311,7 @@ function record(subject, topic, pct, kind) {
 }
 // Hard questions go on the redo list; doing them well takes them off.
 function trackRedo(q, pct) {
-  if (!q?.question) return;
+  if (!q?.question || !Number.isFinite(pct)) return;
   state.redo = state.redo.filter(x => x.question !== q.question);
   if (pct < 50) state.redo.unshift({ ...q, id: q.id || uid() });
   state.redo = state.redo.slice(0, 40); save();
@@ -960,7 +961,7 @@ function dayLoad(card, now) {
 }
 // Days until the next exam in the card's subject (after today), or undefined.
 function examIn(card) {
-  const s = state.exams.length && state.decks.find(d => d.cards.includes(card))?.subject;
+  const s = state.exams.length && deckOf(card.id)?.subject;
   return s ? state.exams.filter(e => e.subject === s).map(e => Logic.daysUntil(e.date)).filter(n => n > 0).sort((a, b) => a - b)[0] : undefined;
 }
 function when(card, g) {
@@ -1560,6 +1561,7 @@ const actions = {
     const m = mcqUI, done = m.qs.filter((q, i) => m.picks[i] != null);
     if (m.mode !== 'learn' && done.length && !confirm('Stop this test? It is not marked or saved.')) return;
     if (!m.again) mcqNote(m.qs, m.picks);
+    if (m.mode === 'learn' && done.length) logActivity(); // answered and read: it counts towards the streak
     state.mcqSeen = [...new Set([...done.map(q => q.id), ...state.mcqSeen])].slice(0, 2000); save(); // or the same questions come first next time
     m.phase = 'setup'; render();
   },
@@ -1699,9 +1701,11 @@ const actions = {
   },
   'card-edit': el => {
     const c = deckFor(el.dataset.deck)?.cards.find(x => x.id === el.dataset.id); if (!c) return;
+    // A one-line box would lose the line breaks of a longer side.
+    const side = (k, v, must) => { const more = `name="${k}" ${must ? 'required' : ''} aria-label="${k === 'front' ? 'Front' : 'Back'}"`; return String(v).includes('\n') ? `<textarea rows="${Math.min(8, String(v).split('\n').length + 1)}" ${more}>\n${esc(v)}</textarea>` : `<input ${more} value="${esc(v)}">`; };
     el.closest('.task').outerHTML = `<form class="row edit-card task" data-deck="${esc(el.dataset.deck)}" data-id="${esc(c.id)}">
-      <div class="grow"><input name="front" required value="${esc(c.front)}" aria-label="Front"></div>
-      <div class="grow"><input name="back" ${Logic.isCloze(c.front) ? '' : 'required'} value="${esc(c.back)}" aria-label="Back"></div>
+      <div class="grow">${side('front', c.front, true)}</div>
+      <div class="grow">${side('back', c.back, !Logic.isCloze(c.front))}</div>
       <div><input name="tags" value="${esc((c.tags || []).join(' '))}" placeholder="Tags, e.g. paper1 hard" aria-label="Tags" style="width:170px"></div>
       ${c.img ? '<label class="muted"><input type="checkbox" name="noimg"> Remove picture</label>' : ''}
       ${state.decks.length > 1 ? `<label>Deck <select name="deck">${opts(state.decks.map(x => [x.id, x.name]), el.dataset.deck)}</select></label>` : ''}
@@ -1720,7 +1724,7 @@ const actions = {
   }),
   'anki-import': async el => {
     el.disabled = true;
-    const r = await window.api.cardsImport(!!el.dataset.folder);
+    const r = await window.api.cardsImport(!!el.dataset.folder).catch(e => ({ ok: false, error: `The file could not be read (${e.message}).` }));
     el.disabled = false;
     if (!r.ok) { toast(r.error); return; }
     let n = 0, pics = 0, had = 0, moved = 0; const added = [], went = new Set(); // the cards that came in now
@@ -1735,7 +1739,9 @@ const actions = {
         || state.decks.find(x => x.name === name && x.cards.length && x.cards.filter(c => sides.has(`${c.front}\n${c.back}`)).length >= x.cards.length / 2);
       if (old && !old.group && group) { old.group = group; moved++; }
       went.add((old || { group }).group || '');
-      const known = new Set((old?.cards || []).map(c => `${c.front}\n${c.back}`));
+      // Cards that are only a picture all say the same: the picture's file name tells them apart. Cards from before 1.43 have no name: each stands for one.
+      const base = c => `${c.front}\n${c.back}`, keyOf = c => base(c) + (c.pic ? `\n${c.pic}` : '');
+      const known = new Set((old?.cards || []).map(keyOf)), unnamed = Map.groupBy((old?.cards || []).filter(c => !c.pic), base);
       const cards = [];
       // Before 1.40 a note with several gaps came in as one card with all of them hidden. Not studied yet: the new cards take its place. Else it stays.
       const whole = new Map((old?.cards || []).map(c => [`${c.front}\n${c.back}`, c]));
@@ -1743,9 +1749,11 @@ const actions = {
         const was = c.all && whole.get(`${c.all}\n${c.back}`);
         if (was && (was.due || was.hist)) { had++; continue; }
         if (was) old.cards = old.cards.filter(x => x !== was);
-        if (known.has(`${c.front}\n${c.back}`)) { had++; continue; }
-        known.add(`${c.front}\n${c.back}`);
-        const card = { id: uid(), front: c.front, back: c.back, box: 1, ...(c.note ? { note: c.note } : {}) }, tags = cardTags((c.tags || []).join(' '));
+        if (known.has(keyOf(c))) { had++; continue; }
+        const same = c.pic && unnamed.get(base(c))?.shift();
+        if (same) { same.pic = c.pic; known.add(keyOf(c)); had++; continue; }
+        known.add(keyOf(c));
+        const card = { id: uid(), front: c.front, back: c.back, box: 1, ...(c.pic ? { pic: c.pic } : {}), ...(c.note ? { note: c.note } : {}) }, tags = cardTags((c.tags || []).join(' '));
         if (tags.length) card.tags = tags;
         // Pictures are shrunk to keep within the app's storage.
         if (c.img) { try { card.img = await shrink(c.img, 700); pics++; } catch { /* skip unreadable picture */ } }
@@ -1821,7 +1829,7 @@ const actions = {
   },
   'folder-del': el => {
     const p = el.dataset.path, up = parentOf(p), n = state.decks.filter(d => inFolder(d, p)).length;
-    if (!confirm(`Delete the folder "${p.split('::').pop()}"?${n ? ` Its ${n} deck(s) move ${up ? 'up into "' + up.split('::').pop() + '"' : 'out of folders'}. No cards are deleted.` : ''}`)) return;
+    if (!confirm(`Delete the folder "${p.split('::').pop()}"?${n ? ` Its ${many(n, 'deck')} ${n === 1 ? 'moves' : 'move'} ${up ? 'up into "' + up.split('::').pop() + '"' : 'out of folders'}. No cards are deleted.` : ''}`)) return;
     state.decks.forEach(d => { if (inFolder(d, p)) d.group = up; });
     state.folders = folderPaths().filter(x => x !== p && !x.startsWith(p + '::'));
     for (const k in state.daily || {}) if (k === p || k.startsWith(p + '::')) delete state.daily[k]; // a new folder with this name starts fresh
@@ -2248,7 +2256,7 @@ function dailyView() {
 function deckPage(d) {
   const { nw, due } = cardCounts(d.cards), tricky = d.cards.filter(c => (c.lapses || 0) >= Logic.TRICKY).length;
   return `<button class="link" data-act="deck-back">‹ Decks</button>
-    <h1>${esc(d.name)}</h1><p class="muted">${d.group ? `📁 ${esc(d.group.split('::').join(' › '))} · ` : ''}${esc(d.subject)} · ${d.cards.length} cards</p>
+    <h1>${esc(d.name)}</h1><p class="muted">${d.group ? `📁 ${esc(d.group.split('::').join(' › '))} · ` : ''}${esc(d.subject)} · ${many(d.cards.length, 'card')}</p>
     <div class="card deck-over" data-deck-drop="${d.id}">
       <div class="over-counts"><span>New <b class="dl-new">${nw}</b></span><span>Due <b class="dl-due">${due}</b></span></div>
       ${nw + due ? `<button class="btn big" data-act="study" data-id="${d.id}">Study now</button>` : `<p><b>🎉 Done for today.</b> Nothing is due in this deck.</p>`}
@@ -2567,7 +2575,9 @@ document.addEventListener('keydown', e => {
   if ($('.overlay, #tour, #calm, #quick, #snip, #cw')) return; // a box is open on top: its keys are not for the page behind
   // A button reached with Tab: Space and Enter press that button.
   if ((e.code === 'Space' || e.key === 'Enter') && view.contains(at) && at.closest('button, a, summary')) return;
-  if ((e.ctrlKey || e.metaKey || e.altKey) && !(e.ctrlKey && e.key === 'z')) return; // Ctrl+C must copy, not pick answer C
+  const key = e.key.toLowerCase(); // with Caps Lock on, "u" comes as "U"
+  if ((e.ctrlKey || e.metaKey || e.altKey) && !(e.ctrlKey && key === 'z')) return; // Ctrl+C must copy, not pick answer C
+  if (e.repeat && ['focus', 'mcq', 'cards'].includes(current)) { if (e.code === 'Space') e.preventDefault(); return; } // a key held down must not skip questions or cards
   if (current === 'focus' && e.code === 'Space') { e.preventDefault(); actions['t-toggle'](); }
   if (current === 'mcq' && mcqUI.phase === 'test') {
     const j = '1234'.indexOf(e.key) >= 0 ? '1234'.indexOf(e.key) : 'abcd'.indexOf(e.key.toLowerCase());
@@ -2575,7 +2585,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Enter') { const b = $('[data-act="mcq-move"][data-d="1"],[data-act="mcq-finish"]'); if (b) { e.preventDefault(); b.click(); } return; }
   }
   if (current === 'cards' && cardsUI.studying) {
-    if ((e.key === 'u' || (e.ctrlKey && e.key === 'z')) && cardsUI.history.length) { e.preventDefault(); actions['card-undo'](); return; }
+    if ((key === 'u' || (e.ctrlKey && key === 'z')) && cardsUI.history.length) { e.preventDefault(); actions['card-undo'](); return; }
     if (!cardsUI.queue.length) return;
     if (e.code === 'Space') { e.preventDefault(); actions.flip(); }
     if (cardsUI.flipped && ['1', '2', '3'].includes(e.key)) actions.grade({ dataset: { g: ['again', 'hard', 'good'][e.key - 1] } });
