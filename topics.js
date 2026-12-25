@@ -77,7 +77,7 @@
   view.addEventListener('click', e => {
     const f = e.target.closest('form'); if (!f) return;
     const box = f.querySelector('.tp-box'), inp = f.querySelector('input[name=topic]');
-    if (e.target.closest('.tp-btn')) { box.hidden = !box.hidden; e.target.setAttribute('aria-expanded', !box.hidden); if (!box.hidden) { drawBox(f); box.querySelector('.tp-q')?.focus(); } }
+    if (e.target.closest('.tp-btn')) { box.hidden = !box.hidden; e.target.closest('.tp-btn').setAttribute('aria-expanded', !box.hidden); if (!box.hidden) { drawBox(f); box.querySelector('.tp-q')?.focus(); } }
     else if (e.target.closest('.tp-done')) { box.hidden = true; inp.focus(); }
     else if (e.target.closest('.tp-clear')) { inp.value = ''; drawBox(f); }
   });

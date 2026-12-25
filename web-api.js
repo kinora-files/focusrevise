@@ -66,7 +66,7 @@
       r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
     });
     const run = (mode, f) => new Promise((ok, no) => { const t = db.transaction('kv', mode), q = f(t.objectStore('kv')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); });
-    const copies = async () => (await run('readonly', k => k.getAllKeys())).filter(k => /^copy-/.test(k)).sort().reverse();
+    const copies = async () => (await run('readonly', k => k.getAllKeys())).filter(k => /^copy-/.test(k)).sort().reverse().sort((a, b) => (a.slice(5) > day()) - (b.slice(5) > day())); // a day still to come: the clock was wrong
     let text = await run('readonly', k => k.get('data')), copied = (await copies())[0]; // the newest daily copy
     if (!good(text)) { // damaged or gone: use the newest daily copy that opens
       if (text) { note('store: damaged data'); await run('readwrite', k => k.put(text, 'damaged')); text = null; }

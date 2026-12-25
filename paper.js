@@ -8,7 +8,8 @@
   // Photos stay in memory only: they would make the saved data very big.
   const P = { run: null, i: 0, paper: [], scheme: [], paperImg: [], schemeImg: [], img: {}, names: {}, err: '' };
   const run = () => S.paperRuns.find(r => r.id === P.run);
-  const total = r => { const d = r.qs.filter(q => q.awarded != null); return { done: d.length, got: d.reduce((n, q) => n + q.awarded, 0), max: d.reduce((n, q) => n + q.marks, 0), all: r.qs.reduce((n, q) => n + q.marks, 0) }; };
+  // The first mark counts: an answer put right after reading the feedback is good practice, not a better paper.
+  const total = r => { const d = r.qs.filter(q => q.awarded != null); return { done: d.length, got: d.reduce((n, q) => n + (q.first ?? q.awarded), 0), max: d.reduce((n, q) => n + q.marks, 0), all: r.qs.reduce((n, q) => n + q.marks, 0) }; };
   slots.practice = [() => '<div class="card row"><span class="grow">📄 <b>Do a past paper</b>: add the paper and its mark scheme. Answer one question at a time and get each one marked.</span><button class="btn small" data-act="go" data-view="paper">Open</button></div>', ...(slots.practice || [])];
 
   const addRow = (key, label) => {
@@ -121,8 +122,11 @@
     if (imgs.length) msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...photos(imgs, "Photo of the student's handwritten answer:")];
     const here = () => current === 'paper' && P.run === r.id && P.i === i;
     try {
-      const m = await markAnswer(msgs, q.marks, q.type, bands, { btn: f.querySelector('[type=submit]'), answer: typed }), again = q.awarded != null;
-      Object.assign(q, { awarded: m.awarded, html: renderMark(m, bands) }); r.saved = false;
+      const m = await markAnswer(msgs, q.marks, q.type, bands, { btn: f.querySelector('[type=submit]'), answer: typed }), again = q.awarded != null, work = `${imgs.length}|${typed}`;
+      if (!again) q.work = work;
+      const first = !again || q.work === work ? m.awarded : q.first ?? q.awarded; // the very same work marked again: the newest mark
+      if (first !== (q.first ?? q.awarded)) r.saved = false;
+      Object.assign(q, { first, awarded: m.awarded, html: `${again && first !== m.awarded ? `<p class="muted">Your first mark, ${first} out of ${q.marks}, still counts in the paper's score.</p>` : ''}${renderMark(m, bands)}` });
       if (!again) { record(r.subject, q.topic, m.awarded / q.marks * 100, 'mark'); window.logMistakes(m, { subject: r.subject, topic: q.topic, question: q.question }); }
       save();
       if (here()) { keep(); render(); $('#paper-out')?.scrollIntoView({ behavior: 'smooth' }); }

@@ -25,20 +25,21 @@
     const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
     return (await off.startRendering()).getChannelData(0);
   }
+  // Speech-to-text (online and offline) "hears" these in silence or noise.
+  const heard = r => (/^\W*(you|thank you|thanks for watching|bye)\W*$/i.test(r.text) ? { ok: false, error: "I couldn't make out any words. Try again, a bit closer to the microphone." } : r);
   window.speechToText = async blob => {
     const useLocal = S.settings.stt === 'local' || !navigator.onLine;
     if (!useLocal) {
       const r = await window.api.transcribe(await blob.arrayBuffer(), (blob.type || 'audio/webm').split(';')[0]);
-      if (r.ok || !L) return r;
+      if (r.ok) return heard(r);
+      if (!L) return r;
     }
     if (!L) return { ok: false, error: 'Voice typing needs the internet. Offline, press Windows + H.' };
     if (!local.status?.stt) toast('Getting the offline speech model ready (about 80 MB, first time only)…');
     const samples = await toSamples(blob);
     const r = await L.transcribe(new Uint8Array(samples.buffer));
     if (r.ok) refreshLocal();
-    // Whisper "hears" these in silence or noise.
-    if (r.ok && /^\W*(you|thank you|thanks for watching|bye)\W*$/i.test(r.data)) return { ok: false, error: "I couldn't make out any words. Try again, a bit closer to the microphone." };
-    return r.ok ? { ok: true, text: r.data } : { ok: false, error: `Offline voice typing didn't work: ${r.error}` };
+    return r.ok ? heard({ ok: true, text: r.data }) : { ok: false, error: `Offline voice typing didn't work: ${r.error}` };
   };
 
   // ---------- Natural voice (Kokoro, on this PC) ----------
@@ -127,9 +128,10 @@
   }
   // A long talk sends the rules and the last turns only: tutors lose the thread, and the free AI its room, in long chats.
   const tutorNow = () => (tutor.msgs.length <= 26 ? tutor.msgs : [tutor.msgs[0], { role: 'user', content: `We have talked for a while already. What I got wrong or asked earlier: ${tutor.msgs.slice(3, -24).filter(m => m.role === 'user').map(m => m.content.slice(0, 80)).slice(-8).join(' / ')}` }, ...tutor.msgs.slice(-24)]);
+  const tutorShow = () => { if (current === 'tutor') render(); }; // never redraw another page: what is typed there would go
   async function tutorReply(said) {
     const msgs = tutor.msgs; if (!msgs.length) return;
-    tutor.log.push({ who: 'you', text: said }); tutor.msgs.push({ role: 'user', content: said }); tutor.state = 'thinking'; render();
+    tutor.log.push({ who: 'you', text: said }); tutor.msgs.push({ role: 'user', content: said }); tutor.state = 'thinking'; tutorShow();
     try {
       const reply = String(await askAI(tutorNow(), { json: false, effort: 'low', live: t => { const el = $('#tutor-live'); if (el) el.textContent = t; } })).replace(/\\\(|\\\)/g, '').trim();
       if (tutor.msgs !== msgs) return; // the chat was ended meanwhile
@@ -156,14 +158,16 @@
       if ((spoke && Date.now() - quietSince > 1800) || Date.now() - started > 90000) rec.stop();
     }, 150);
     rec.ondataavailable = e => chunks.push(e.data);
+    const msgs = tutor.msgs;
     rec.onstop = async () => {
       clearInterval(watch); ac.close(); stream.getTracks().forEach(t => t.stop()); tutor.rec = null;
       if (rec.drop) { tutor.state = 'idle'; return; }
       const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-      if (!spoke || blob.size < 1500) { tutor.state = 'idle'; render(); toast("I didn't hear anything. Press Talk and try again."); return; }
-      tutor.state = 'thinking'; render();
+      if (!spoke || blob.size < 1500) { tutor.state = 'idle'; tutorShow(); toast("I didn't hear anything. Press Talk and try again."); return; }
+      tutor.state = 'thinking'; tutorShow();
       const r = await window.speechToText(blob).catch(e => ({ ok: false, error: e.message })); // else it would say "Thinking..." for ever
-      if (!r.ok || !r.text) { tutor.state = 'idle'; render(); toast(r.error || "I couldn't make out the words."); return; }
+      if (tutor.msgs !== msgs) return; // that chat was ended: its words must not go into a new one
+      if (!r.ok || !r.text) { tutor.state = 'idle'; tutorShow(); toast(r.error || "I couldn't make out the words."); return; }
       tutorReply(r.text);
     };
     rec.start();
@@ -354,7 +358,7 @@
     let hits = Logic2.searchChunks(chunks, q, top * 2);
     // With the on-device model ready, re-rank by meaning (finds "cell division" for "mitosis").
     if (L && local.status?.embed && chunks.length) {
-      const pool = hits.length >= top ? hits : chunks.slice(0, 200);
+      const at = c => `${c.name}\n${c.text}`, had = new Set(hits.map(at)), pool = hits.length >= top ? hits : [...hits, ...chunks.filter(c => !had.has(at(c)))].slice(0, 200); // the word matches always stay in
       const r = await meaningOf([q, ...pool.map(c => c.text)]);
       if (r.ok) { const [qv, ...vs] = r.data; hits = pool.map((c, i) => ({ ...c, score: Logic2.cosine(qv, vs[i]) })).sort((a, b) => b.score - a.score); }
     }
@@ -505,13 +509,15 @@ BRAIN DUMP:
     const live = merged.filter(n => !n.deleted), dead = merged.filter(n => n.deleted);
     const files = S.notes.filter(n => !n.typed && !dead.some(t => t.id === n.id));
     const byId = new Map(S.notes.map(n => [n.id, n]));
-    S.notes = [...live.map(n => {
+    const next = [...live.map(n => {
       const o = byId.get(n.id); if (o && o.updated === n.updated) return o;
       // From the other device: clean its formatting again here, never trust it.
       const x = { ...n, typed: true }; if (x.html) { x.html = cleanHtml(x.html); x.text = htmlText(x.html); } else delete x.html;
       x.pages = [x.text]; x.chunks = Logic2.chunkPages(x.pages); return x;
     }), ...files];
-    S.noteTomb = dead.slice(-500);
+    const tomb = dead.slice(-500);
+    if (next.length === S.notes.length && next.every((n, i) => n === S.notes[i]) && JSON.stringify(tomb) === JSON.stringify(S.noteTomb)) return merged; // nothing new: no saving every minute
+    S.notes = next; S.noteTomb = tomb;
     save(); if (current === 'notes' && !notesUI.edit) render();
     return merged;
   };
@@ -680,8 +686,8 @@ JSON: {"steps": [{"line": what the student wrote (LaTeX ok), "ok": true/false, "
       logActivity();
       const out = $('#steps-out'); if (!out) return;
       out.innerHTML = `<div class="card"><h3 style="margin-top:0">Your working: ${got} / ${max}</h3>
-        ${(r.steps || []).map(s => `<div class="task"><span>${s.ok ? '✅' : '❌'}</span><span class="grow">${esc(s.line)} <span class="muted">${esc(s.comment || '')}</span></span>${s.mark ? `<span class="tag">${esc(s.mark)}</span>` : ''}</div>`).join('')}
-        ${r.fix ? `<p><b>Fix:</b> ${esc(r.fix)}</p>` : ''}${r.model ? `<details><summary>Model working</summary><p style="white-space:pre-wrap">${esc(r.model)}</p></details>` : ''}</div>`;
+        ${(r.steps || []).map(s => `<div class="task"><span>${s.ok ? '✅' : '❌'}</span><span class="grow">${esc(str(s.line))} <span class="muted">${esc(str(s.comment))}</span></span>${str(s.mark) ? `<span class="tag">${esc(str(s.mark))}</span>` : ''}</div>`).join('')}
+        ${str(r.fix) ? `<p><b>Fix:</b> ${esc(str(r.fix))}</p>` : ''}${str(r.model) ? `<details><summary>Model working</summary><p style="white-space:pre-wrap">${esc(str(r.model))}</p></details>` : ''}</div>`;
     } catch (e) { const out = $('#steps-out'); if (out) out.innerHTML = aiError(e); else toast(e.message); }
   };
 
@@ -737,7 +743,7 @@ JSON: {"steps": [{"line": what the student wrote (LaTeX ok), "ok": true/false, "
     try {
       if (kind === 'explain') {
         const r = await askAI([{ role: 'user', content: [{ type: 'text', text: `This is a picture of an exam question or notes for a ${lvl(S.settings.level)} student. ${STYLE} If it's a question, explain what it is asking, then solve it step by step and give exam tips. If it's notes, explain them simply. JSON: {"what": string, "steps": [string], "answer": string, "tips": [string]}` }, { type: 'image_url', image_url: { url } }] }]);
-        box.innerHTML = `<p><b>${esc(r.what || '')}</b></p><ol>${(r.steps || []).map(s => `<li>${esc(str(s))}</li>`).join('')}</ol>${r.answer ? `<p><b>Answer:</b> ${esc(r.answer)}</p>` : ''}${(r.tips || []).length ? `<p class="muted">${r.tips.map(t => esc(str(t))).join(' · ')}</p>` : ''}
+        box.innerHTML = `<p><b>${esc(str(r.what))}</b></p><ol>${(r.steps || []).map(s => `<li>${esc(str(s))}</li>`).join('')}</ol>${str(r.answer) ? `<p><b>Answer:</b> ${esc(str(r.answer))}</p>` : ''}${(r.tips || []).length ? `<p class="muted">${r.tips.map(t => esc(str(t))).join(' · ')}</p>` : ''}
           <button class="btn ghost small" data-act="speak">🔊 Read aloud</button>`;
       } else {
         const r = await askAI([{ role: 'user', content: [{ type: 'text', text: `Make 5-10 exam flashcards from this picture for a ${lvl(S.settings.level)} student. JSON: {"title": short deck name, "cards": [{"front": question, "back": short answer}]}` }, { type: 'image_url', image_url: { url } }] }]);

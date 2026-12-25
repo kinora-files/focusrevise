@@ -1,4 +1,4 @@
-/* global hooks, view, current, go, state, esc, $, Logic, actions, toast, save, applySettings, cardsUI, showHelp */
+/* global hooks, view, current, go, state, esc, $, Logic, actions, toast, save, applySettings, cardsUI, showHelp, timer, timerToggle, render */
 'use strict';
 // The look of the app that CSS alone can't do: line icons, page titles, the phone's bottom bar, the Ctrl+K box,
 // buttons in place of short drop-down lists, colour swatches and the full-screen timer.
@@ -147,11 +147,11 @@
     const from = document.activeElement, box = document.createElement('div'); box.id = 'palette'; box.className = 'overlay'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Go to');
     const all = [
       ...[...document.querySelectorAll('.nav')].map(b => ({ i: b.querySelector('.ic')?.className.match(/ic-\w+/)?.[0], t: b.querySelector('span')?.textContent.trim(), k: 'Page', f: () => go(b.dataset.view) })),
-      { i: 'ic-play', t: 'Start a focus block', k: 'Do', f: () => { go('focus'); view.querySelector('#t-start')?.click(); } },
+      { i: 'ic-play', t: 'Start a focus block', k: 'Do', f: () => { go('focus'); if (!timer.running) timerToggle(); } },
       { i: 'ic-plus', t: 'Create a flashcard deck', k: 'Do', f: () => { go('cards'); view.querySelector('[data-act=deck-new]')?.click(); } },
       { i: 'ic-shuffle', t: 'Mixed practice', k: 'Do', f: () => { go('practice'); view.querySelector('[data-act=mix-go]')?.click(); } },
-      { i: 'ic-moon', t: 'Dark background', k: 'Look', f: () => { state.settings.tint = 'dark'; save(); applySettings(); } },
-      { i: 'ic-sunrise', t: 'Cream background', k: 'Look', f: () => { state.settings.tint = 'cream'; save(); applySettings(); } },
+      { i: 'ic-moon', t: 'Dark background', k: 'Look', f: () => { state.settings.tint = 'dark'; save(); applySettings(); if (current === 'settings') render(); } },
+      { i: 'ic-sunrise', t: 'Cream background', k: 'Look', f: () => { state.settings.tint = 'cream'; save(); applySettings(); if (current === 'settings') render(); } },
       { i: 'ic-keyboard', t: 'Keyboard shortcuts', k: 'Help', f: showHelp },
       ...state.decks.map(d => ({ i: 'ic-cards', t: d.name, k: 'Deck', f: () => { cardsUI.studying = null; actions['card-find']({ dataset: { id: d.id } }); } })),
       ...Logic.weakTopics(state.results).slice(0, 40).map(r => ({ i: 'ic-bulb', t: r.topic, k: `Explain · ${r.subject}`, f: () => actions['weak-go']({ dataset: { to: 'explain', subject: r.subject, topic: r.topic } }) })),

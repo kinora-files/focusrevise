@@ -1,4 +1,4 @@
-/* global state, save, render, toast, esc, opts, actions, changeActions, views, slots, current, Logic3, graphBox, renderMath, askAI, $, view, uid */
+/* global state, save, render, toast, esc, opts, actions, changeActions, views, slots, current, Logic3, graphBox, renderMath, askAI, logActivity, $, view, uid */
 'use strict';
 // v1.6 Maths lab and science tools: unlimited generated questions with exact checking (SymPy on this PC),
 // line-by-line working checker, graph transformations, GeoGebra, derivation drills; units and significant figures,
@@ -121,7 +121,7 @@
       const { ok, note } = await checkAnswer(q, ans);
       if (ui.q !== q) return; // a new question was opened meanwhile
       // Each question counts once, and not after the answer was shown.
-      if (!q.tried) { q.tried = true; S.mathStats.tried++; }
+      if (!q.tried) { q.tried = true; S.mathStats.tried++; logActivity(); } // it is revision today, like any other question
       if (ok && !q.right && !q.seen) { q.right = true; S.mathStats.right++; }
       save();
       ui.result = ok ? `<div class="good-box">✅ Correct! ${note || ''} <button class="btn small" data-act="ml-new">Next question</button></div>`
@@ -278,6 +278,7 @@
     const d = S.diagrams.find(x => x.id === dg.open), a = new FormData(e.target).get('a').trim().toLowerCase(), want = d?.labels[dg.ask]?.text.toLowerCase();
     if (want == null) return;
     const right = a && (a === want || L3.answerScore(a, want) >= 80); // "ventricle" alone is not "left ventricle"
+    if (a) logActivity();
     toast(right ? '✅ Right!' : `It was: ${d.labels[dg.ask].text}`);
     dg.shown.add(dg.ask); dg.ask = null; render(); $('#dg-form [data-act=dg-quiz]')?.focus();
   }, true);

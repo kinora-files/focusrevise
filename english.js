@@ -12,7 +12,7 @@
   // Saved book text lives in IndexedDB (too big for the main save file), so books open offline after the first time.
   const idb = (() => {
     let db;
-    const open = () => db || (db = new Promise((ok, bad) => { const r = indexedDB.open('focusrevise', 1); r.onupgradeneeded = () => r.result.createObjectStore('texts'); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); }));
+    const open = () => db || (db = new Promise((ok, bad) => { const r = indexedDB.open(window.api.phone || window.api.web ? 'focusrevise-texts' : 'focusrevise', 1); /* on the phone and the web the student's work already has that name */ r.onupgradeneeded = () => r.result.createObjectStore('texts'); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); }));
     const tx = async (mode, fn) => { const d = await open(); return new Promise((ok, bad) => { const t = d.transaction('texts', mode), r = fn(t.objectStore('texts')); t.oncomplete = () => ok(r.result); t.onerror = () => bad(t.error); }); };
     return { get: k => tx('readonly', s => s.get(k)), put: (k, v) => tx('readwrite', s => s.put(v, k)) };
   })();
@@ -236,6 +236,7 @@
         if (!d.text.trim()) return;
         S.quotes.push({ id: uid(), text: d.text.trim().slice(0, 600), work: d.work.trim(), theme: d.theme.trim(), note: '' }); save(); render();
       } else if (id === 'q-quiz') {
+        if (!d.a.trim()) { toast('Type the missing word first.'); return; } // an empty box is not revision: it kept the streak
         const norm = s => s.trim().toLowerCase().replace(/’/g, "'").replace(/^['-]+|['-]+$/g, ''), right = norm(d.a) === norm(ui.quiz.want); logActivity();
         toast(right ? '✅ Right!' : `It was "${ui.quiz.want}".`);
         quoteQuiz(S.quotes.filter(q => !ui.qWork || q.work === ui.qWork)); render(); $('#q-quiz input')?.focus();
@@ -280,6 +281,7 @@
         if (!d.term.trim() || !d.def.trim()) return;
         S.defs.push({ id: uid(), subject: ui.defSub || S.settings.subject || 'General', term: d.term.trim(), def: d.def.trim() }); save(); render();
       } else if (id === 'def-quiz') {
+        if (!d.a.trim()) { toast('Type the definition first.'); return; }
         const want = keyWords(ui.quiz.d.def), got = new Set(keyWords(d.a)), hit = want.filter(w => got.has(w) || [...got].some(g => g.length > 4 && (g.startsWith(w.slice(0, 5)) || w.startsWith(g.slice(0, 5)))));
         const same = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
         const pct = want.length ? Math.round((hit.length / want.length) * 100) : same(d.a) === same(ui.quiz.d.def) ? 100 : 0;

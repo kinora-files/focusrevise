@@ -480,6 +480,12 @@ function tick() {
 }
 // Minutes really worked on these days. Days from before the app kept minutes count each block as the usual length.
 const focusMinutes = (days, less = 0) => days.reduce((n, d) => n + (state.focusMins?.[d] ?? Math.max(0, (state.focusLog[d] || 0) - less) * (Number(state.settings.work) || 25)), 0);
+// A block stopped early: the minutes that were worked still count (the block does not).
+function keepMinutes() {
+  const n = timer.phase === 'work' ? Math.floor((timer.total - timer.left) / 60) : 0; if (n < 1) return;
+  (state.focusMins ||= {})[todayStr()] = focusMinutes([todayStr()]) + n;
+  if (n >= 5) logActivity(); else save();
+}
 function timerToggle() {
   timer.running = !timer.running;
   clearInterval(timer.id);
@@ -1169,17 +1175,22 @@ function videoLinks(c) {
     <button class="btn ghost small" data-act="ext" data-url="https://www.bbc.co.uk/bitesize/search?q=${encodeURIComponent(c.topic)}">BBC Bitesize lessons ↗</button></div></div>`;
 }
 
+// Another topic: the old explanation goes, and so does a "teach it back" that was checked (it was about the old topic).
+function newExplain(topic, ctx = null) {
+  if (explainUI.teachHtml && topic.trim().toLowerCase() !== (explainUI.topic || '').trim().toLowerCase()) Object.assign(explainUI, { said: '', teachHtml: '' });
+  Object.assign(explainUI, { topic, ctx, html: '', data: null });
+}
 // Keeps what was added to an explanation. Not while a button in it is still busy: it would come back stuck.
 function keepExplain() { const o = $('#explain-out'); if (o && !o.querySelector('.spinner')) explainUI.html = o.innerHTML; }
 function renderExplain(r) {
-  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(r.title)}</h2>${speakBtn}</div>
-      <p style="font-size:1.1em;margin-top:10px"><b>Big idea:</b> ${esc(r.big_idea)}</p>${graphBox(r.diagram)}
+  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${esc(str(r.title))}</h2>${speakBtn}</div>
+      <p style="font-size:1.1em;margin-top:10px"><b>Big idea:</b> ${esc(str(r.big_idea))}</p>${graphBox(r.diagram)}
       <button class="btn ghost small" data-act="mindmap">🧠 Show it as a mind map</button>${slot('explainTools')}<div class="mindmap-out"></div><div class="plus-out"></div></div>
-    ${(r.steps || []).map((s, i) => `<div class="card step"><div class="row"><h3 class="grow" style="margin:0">Step ${i + 1}: ${esc(s.heading)}</h3>${speakBtn}</div>
-      <p style="margin-top:8px">${esc(s.text)}</p>
+    ${(r.steps || []).map((s, i) => `<div class="card step"><div class="row"><h3 class="grow" style="margin:0">Step ${i + 1}: ${esc(str(s.heading))}</h3>${speakBtn}</div>
+      <p style="margin-top:8px">${esc(str(s.text))}</p>
       <button class="btn ghost small" data-act="breakdown" data-i="${i}">🔍 Still confused? Break it down more</button>
       <div class="more"></div></div>`).join('')}
-    ${r.analogy ? `<div class="card"><h3 style="margin-top:0">Think of it like this</h3><p>${esc(r.analogy)}</p>${speakBtn}</div>` : ''}
+    ${r.analogy ? `<div class="card"><h3 style="margin-top:0">Think of it like this</h3><p>${esc(str(r.analogy))}</p>${speakBtn}</div>` : ''}
     <div class="card"><h3 style="margin-top:0">Key words</h3>
       ${(r.key_terms || []).map(k => `<p><b>${esc(k.term)}</b>: ${esc(k.meaning)}</p>`).join('')}
       <button class="btn ghost small" data-act="terms-to-cards">🃏 Turn key words into flashcards</button></div>
@@ -1529,6 +1540,7 @@ function mcqDoneView() {
 }
 // The AI can take a minute. If the student is on another page by then, the test (and its clock) waits until they come back.
 function startTest(ui, from, what, begin) {
+  if (ui.phase === 'test') { toast(`${what} is ready, but another one is running. Its questions are kept for next time.`, 6000); return; }
   if (current === from) { begin(); render(); view.scrollTop = 0; return; }
   ui.ready = begin; toast(`${what} is ready. It starts when you open the page.`, 6000);
 }
@@ -1581,7 +1593,8 @@ const actions = {
     if (unanswered && Date.now() < m.ends && !confirm(`${unanswered} question${unanswered === 1 ? ' is' : 's are'} not answered. Finish anyway?`)) return;
     const right = m.qs.filter((q, i) => m.picks[i] === q.answer).length;
     // "Try these again" comes straight after seeing the answers: good practice, but not a fair score for My progress.
-    if (m.again) logActivity(); else {
+    if (!m.picks.some(x => x != null)) toast('Nothing was answered, so no score was saved.');
+    else if (m.again) logActivity(); else {
       record(m.ctx.subject, m.ctx.topic || 'Multiple choice', (right / m.qs.length) * 100, 'mcq');
       if (Logic.topicList(m.ctx.topic).length !== 1) Logic2.topicScores(m.qs, m.picks).forEach(t => state.results.push({ date: todayStr(), subject: m.ctx.subject, topic: t.topic, pct: t.pct, kind: 'mcq' }));
       mcqNote(m.qs, m.picks);
@@ -1603,11 +1616,11 @@ const actions = {
   'show-log': () => window.api.showLog(),
   'weak-go': el => {
     const ui = el.dataset.to === 'explain' ? explainUI : practiceUI;
-    Object.assign(ui, { topic: el.dataset.topic, html: '', data: null });
+    if (ui === explainUI) newExplain(el.dataset.topic); else Object.assign(ui, { topic: el.dataset.topic, html: '', data: null, ctx: null, mockEnd: 0 });
     state.settings.subject = el.dataset.subject; save();
     go(el.dataset.to);
   },
-  'search-explain': () => { Object.assign(explainUI, { topic: searchUI.q, html: '', data: null }); go('explain'); },
+  'search-explain': () => { newExplain(searchUI.q); go('explain'); },
   'tour-again': () => { tour.i = 0; showTour(); },
   'remind-off': () => { state.settings.remindAt = ''; save(); render(); },
   'results-clear': () => { if (confirm('Clear all your saved scores?')) { state.results = []; state.cleared = { ...state.cleared, results: todayStr() }; save(); render(); } },
@@ -1616,11 +1629,12 @@ const actions = {
 
   // timer
   't-toggle': () => { timer.intention = $('#t-intent')?.value || timer.intention; timerToggle(); },
-  't-reset': () => { timer.running = false; clearInterval(timer.id); timerReset('work'); render(); },
-  't-skip': () => { timerReset(timer.phase === 'work' ? 'break' : 'work'); render(); },
+  't-reset': () => { keepMinutes(); timer.running = false; clearInterval(timer.id); timerReset('work'); render(); },
+  't-skip': () => { keepMinutes(); timerReset(timer.phase === 'work' ? 'break' : 'work'); render(); },
   'focus-task': el => {
     const t = state.tasks.find(x => x.id === el.dataset.id);
     timer.intention = t?.text || '';
+    if (timer.phase === 'work' && timer.left < timer.total) { go('focus'); if (!timer.running) timerToggle(); return; } // a block is under way: carry on with it
     timer.running = false; clearInterval(timer.id); timerReset('work');
     go('focus'); timerToggle();
   },
@@ -1979,10 +1993,11 @@ const actions = {
   'cam-stop': () => stopCamera(),
   'mk-read': async el => {
     syncMarkerForm(); if (!keepTyped()) return;
-    const msgs = Logic.PROMPTS.transcribe();
+    const msgs = Logic.PROMPTS.transcribe(), photos = markerUI.answer;
     msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...markerUI.answer.map(url => ({ type: 'image_url', image_url: { url } }))];
     try {
       const r = await askAI(msgs, { btn: el });
+      if (markerUI.answer !== photos) return; // another question is open by now: these words are not its answer
       if (Logic.tooUnclear(r)) { toast("The photo couldn't be read clearly. Take a new photo in good light, close up and in focus, or type your answer."); return; }
       markerUI.typed = str(r.transcription) || String(r.transcription || '');
       // Fill the box directly: render() would re-read the (still empty) form and wipe the text.
@@ -2031,7 +2046,7 @@ const actions = {
       // Two at a time: more at once trips the free AI's per-minute limit.
       const rows = [];
       for (let i = 0; i < qs.length; i += 2) rows.push(...await Promise.all(qs.slice(i, i + 2).map(q => markQ(q).finally(() => { done++; tell(); }))));
-      M.bhtml = renderBulk(rows, true); const saved = renderBulk(rows);
+      M.rows = rows; M.bhtml = renderBulk(rows, true); const saved = renderBulk(rows);
       const ok = rows.filter(q => !q.error), sum = k => ok.reduce((n, q) => n + q[k], 0);
       if (ok.length) state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: '', question: `Bulk marking: ${ok.length} questions (${ok.map(q => q.n).join(', ')})`.slice(0, 400),
         awarded: sum('awarded'), max: sum('marks'), html: saved }, ...state.marked.filter(m => m.html !== saved)].slice(0, 30);
@@ -2039,10 +2054,11 @@ const actions = {
       // A test paper made here: each question's score goes to its own topic, once.
       if (M.paper && ok.length) {
         M.paper.forEach((topic, i) => {
-          const mine = ok.filter(q => Number(String(q.n).match(/\d+/)?.[0]) === i + 1), max = mine.reduce((n, q) => n + q.marks, 0);
-          if (max && topic) record(d.subject, topic, mine.reduce((n, q) => n + q.awarded, 0) / max * 100, 'mark');
+          const mine = rows.filter(q => Number(String(q.n).match(/\d+/)?.[0]) === i + 1), max = mine.reduce((n, q) => n + q.marks, 0);
+          if (mine.some(q => q.error)) return; // a part could not be marked: its score is saved when "Mark them all" is pressed again
+          if (max && topic) { M.paper[i] = ''; record(d.subject, topic, mine.reduce((n, q) => n + q.awarded, 0) / max * 100, 'mark'); }
         });
-        M.paper = null;
+        if (!rows.some(q => q.error)) M.paper = null;
       }
       if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
     } catch (e) { M.bhtml = aiError(e); }
@@ -2069,30 +2085,35 @@ const actions = {
       ...tagged(markerUI.caseImg, 'Case study photo:'), ...tagged(markerUI.schemeImg, 'Mark scheme photo:')];
     if (imgs.length) msgs[1].content = [{ type: 'text', text: msgs[1].content }, ...imgs];
     $('#mark-out').innerHTML = '<div class="card"><span class="spinner"></span>Marking… this can take 20-60 seconds.</div>';
-    let marked = null;
+    let marked = null, html = '';
+    const fromQ = markerUI.fromQ?.question === d.question.trim() ? markerUI.fromQ : null;
+    const here = () => markerUI.question.trim() === d.question.trim(); // the student may have opened another question by now
     const about = { subject: d.subject, topic: d.topic.trim(), question: d.question.trim() };
     try {
       const r = marked = await markAnswer(msgs, d.marks, type, bands, { btn: el, answer: d.typed.trim() });
-      markerUI.last = { r, ...about };
-      const ctx = window.keepMark({ msgs, r, marks: d.marks, type, bands, ...about });
+      if (here()) markerUI.last = { r, ...about };
+      const k = cacheKey(msgs), ctx = window.keepMark({ msgs, r, marks: d.marks, type, bands, fromQ, k, ...about });
       window.unqueueMark(msgs);
-      markerUI.html = renderMark(r, bands) + window.disagreeBtn(ctx) + (state.settings.autoFix ? '' : '<div class="row"><button class="btn ghost" data-act="missed-cards">🃏 Turn what I missed into flashcards</button></div>');
+      html = renderMark(r, bands) + window.disagreeBtn(ctx) + (state.settings.autoFix ? '' : '<div class="row"><button class="btn ghost" data-act="missed-cards">🃏 Turn what I missed into flashcards</button></div>');
       const pct = r.max ? (r.awarded / r.max) * 100 : 0;
       // The very same answer marked again gives the same mark: don't count it twice in My progress.
-      const k = cacheKey(msgs), again = (markerUI.counted ||= new Set()).has(k) || state.marked.some(m => m.k === k); markerUI.counted.add(k);
+      const again = (markerUI.counted ||= new Set()).has(k) || state.marked.some(m => m.k === k); markerUI.counted.add(k);
       if (r.max && !again) { record(d.subject, d.topic, pct, 'mark'); window.logMistakes(r, about); }
-      if (markerUI.fromQ?.question === d.question.trim()) {
-        trackRedo(markerUI.fromQ, pct);
+      if (fromQ) {
+        trackRedo(fromQ, pct);
         // A mock exam's answer: its mark goes into the mock's total.
-        if (r.max && mockUI.phase === 'done' && !mockUI.saved && mockUI.written.includes(markerUI.fromQ)) { markerUI.fromQ.got = Math.round(r.awarded / r.max * Number(markerUI.fromQ.marks)); mockScored(); }
+        if (r.max && mockUI.phase === 'done' && !mockUI.saved && mockUI.written.includes(fromQ)) { fromQ.got = Math.round(r.awarded / r.max * Number(fromQ.marks)); mockScored(); }
       }
       // Keep the last 30 marked answers to look back at (My progress page).
-      const html = renderMark(r, bands);
-      state.marked = [{ id: uid(), date: todayStr(), subject: d.subject, topic: d.topic.trim(), question: d.question.trim().slice(0, 400), awarded: r.awarded, max: r.max, html, k }, ...state.marked.filter(m => m.html !== html)].slice(0, 30);
+      // The same answer again: the entry that is there stays ("I disagree" may have put its mark right).
+      const kept = renderMark(r, bands), was = state.marked.find(m => m.k === k);
+      state.marked = [was || { id: uid(), date: todayStr(), subject: d.subject, topic: d.topic.trim(), question: d.question.trim().slice(0, 400), awarded: r.awarded, max: r.max, html: kept, k }, ...state.marked.filter(m => m !== was && m.html !== kept)].slice(0, 30);
       if (save() === false) { state.marked = state.marked.slice(0, 5); save(); }
-      if (!d.topic.trim()) markerUI.html += '<p class="muted">Tip: type the topic next time to track your weak spots in My progress.</p>';
-    } catch (e) { markerUI.html = aiError(e) + window.queueMark(e, { msgs, marks: d.marks, type, bands, answer: d.typed.trim(), ...about })
-      + (type === 'calc' ? '' : window.offlineCheck(e, { answer: d.typed.trim(), scheme: d.scheme, model: markerUI.fromQ?.question === d.question.trim() ? markerUI.fromQ.model_answer : '' })); }
+      if (!d.topic.trim()) html += '<p class="muted">Tip: type the topic next time to track your weak spots in My progress.</p>';
+    } catch (e) { html = aiError(e) + window.queueMark(e, { msgs, marks: d.marks, type, bands, answer: d.typed.trim(), ...about })
+      + (type === 'calc' ? '' : window.offlineCheck(e, { answer: d.typed.trim(), scheme: d.scheme, model: fromQ?.model_answer || '' })); }
+    if (!here()) { toast(marked ? `${marked.awarded} / ${marked.max} for your last answer. See Past marked answers in My progress.` : 'Your last answer could not be marked. Open it again to try once more.', 6000); return; }
+    markerUI.html = html;
     if (current === 'marker' && !markerUI.bulk) $('#mark-out').innerHTML = markerUI.html;
     // A second, different AI marks it too (in the background); if the marks disagree, the student is told.
     if (marked && window.secondOpinion) window.secondOpinion(msgs, marked, d.marks, type, bands);
@@ -2511,14 +2532,17 @@ view.addEventListener('submit', async e => {
     }
   } else if (f.id === 'explain-form') {
     const d = readForm(f);
-    explainUI.topic = d.topic; explainUI.ctx = d;
+    newExplain(d.topic, d);
+    $('#teach-out').innerHTML = explainUI.teachHtml || ''; $('#teach-form [name=said]').value = explainUI.said || '';
     $('#explain-out').innerHTML = '<div class="card"><span class="spinner"></span>Breaking it down…</div>';
     try {
-      explainUI.data = await askAI(Logic.PROMPTS.explain(d.topic, d.subject, d.level, d.board), { btn, cache: true });
+      const r = await askAI(Logic.PROMPTS.explain(d.topic, d.subject, d.level, d.board), { btn, cache: true });
+      if (explainUI.ctx !== d) return; // another topic was opened meanwhile (this one is kept: asking again is instant)
+      explainUI.data = r;
       // The standard Economics diagrams are built in: the AI's own often puts a point beside the crossing.
       if (d.subject === 'Economics') explainUI.data.diagram = SubjectBook.diagram(d.topic) || (Graph.pointsFit(explainUI.data.diagram) ? explainUI.data.diagram : null);
       explainUI.html = renderExplain(explainUI.data);
-    } catch (err) { explainUI.html = aiError(err) + (err.cancelled ? '' : window.offlineLesson(d)); }
+    } catch (err) { if (explainUI.ctx !== d) return; explainUI.html = aiError(err) + (err.cancelled ? '' : window.offlineLesson(d)); }
     if (current === 'explain') $('#explain-out').innerHTML = explainUI.html;
   } else if (f.id === 'teach-form') {
     const ctx = readForm($('#explain-form'));
@@ -2526,12 +2550,14 @@ view.addEventListener('submit', async e => {
     explainUI.said = said; explainUI.topic = ctx.topic;
     if (!ctx.topic?.trim()) { toast('Type the topic at the top first.'); return; }
     if (said.split(/\s+/).length < 5) { toast('Say a bit more: a few sentences at least.'); return; }
+    if (explainUI.data && Logic.copied(said, [explainUI.data.big_idea, explainUI.data.analogy, ...(explainUI.data.steps || []).map(s => s?.text)].map(str).join('\n'))) { toast('That is almost word for word what the page says. Close it, then say it in your own words.', 6000); return; }
     $('#teach-out').innerHTML = '<div class="card"><span class="spinner"></span>Checking…</div>';
     try {
       const r = await askAI(Logic.PROMPTS.teachback(ctx.topic, ctx.subject, ctx.level, ctx.board, said), { btn });
       const n = parseFloat(r.score); if (!Number.isFinite(n)) throw new Error('The AI sent no score. Press the button again.'); // not a 0 in My progress
       const score = Math.max(0, Math.min(10, n));
       record(ctx.subject, ctx.topic, score * 10, 'teach');
+      if (explainUI.said !== said) { toast(`Teach it back: ${score} / 10 for ${ctx.topic}. Saved to My progress.`); return; } // another topic by now
       explainUI.teachHtml = `<div class="card ${score >= 7 ? 'good-box' : score < 4 ? 'bad-box' : 'warn-box'}">
           <div class="row"><div class="score">${score} / 10</div><div class="grow"></div>${speakBtn}</div>
           <p style="margin-top:8px"><b>Do this now:</b> ${esc(str(r.next))}</p></div>
@@ -2539,7 +2565,7 @@ view.addEventListener('submit', async e => {
           <div class="card bad-box"><h3 style="margin-top:0">You missed</h3>${list(r.missed)}</div></div>
         ${(r.wrong || []).length ? `<div class="card warn-box"><h3 style="margin-top:0">Fix these mistakes</h3>${list(r.wrong)}</div>` : ''}
         <p class="muted">Saved to My progress. AI can make mistakes: check anything surprising with your notes.</p>`;
-    } catch (err) { explainUI.teachHtml = aiError(err); }
+    } catch (err) { if (explainUI.said !== said) return; explainUI.teachHtml = aiError(err); }
     if (current === 'explain') $('#teach-out').innerHTML = explainUI.teachHtml;
   } else if (f.id === 'practice-form') {
     const d = readForm(f);
@@ -2564,6 +2590,7 @@ view.addEventListener('submit', async e => {
       else if (failed) toast(`Showing ${qs.length} question${qs.length === 1 ? '' : 's'} from the app. The AI could not write more: ${failed.message}`);
       else if (wrote < want) toast(`Some questions the AI wrote failed the accuracy check. ${qs.length > wrote ? `${qs.length - wrote} of these come from the question bank instead${d.difficulty === 'mixed' ? '' : ', so the difficulty may differ'}.` : `${qs.length} of ${want} are ready: press the button again for more.`}`);
     }
+    if (practiceUI.ctx !== d) { if (qs.length) toast('The questions you asked for before are in your question bank.'); return; } // another set was opened meanwhile
     state.seen = [...new Set([...state.seen, ...qs.map(q => q.id)])].slice(-2000); save(); // AI ones too: never the same question next time
     if (qs.length) practiceUI.data = { questions: qs.sort((a, b) => (Logic.stars(a)?.n || 0) - (Logic.stars(b)?.n || 0)) }; // easiest first
     if (current === 'practice') render();
