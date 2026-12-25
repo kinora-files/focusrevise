@@ -41,7 +41,7 @@ function device(name, mobile, data) {
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
     document: { addEventListener: () => {}, hidden: false, querySelector: () => null },
     location: { reload: () => {} },
-    Logic: require('../renderer/logic.js'), confirm: () => true,
+    Logic: require('../renderer/logic.js'), Logic3: require('../renderer/logic3.js'), confirm: () => true,
     Logic2: { chunkPages: p => p.map(t => ({ t })) },
   };
   ctx.window = { addEventListener() {}, api: { google: { status: async () => ({ ready: true, signedIn: true, email: 'test' }), signIn: async () => ({ ok: true }), signOut: async () => true, http } }, FR_MOBILE: mobile ? {} : undefined };
@@ -119,6 +119,19 @@ const cards = d => [...d.state.decks.flatMap(x => x.cards.map(c => `${x.name}/${
   pc2.state.decks[0].cards = [gone, ...cardOf(pc2)]; delete pc2.state.gone[gone.id]; await tick();
   for (const d of [pc2, phone, pc2, phone]) { await d.sync(); await tick(); }
   for (const d of [pc2, phone]) assert.ok(cardOf(d).some(c => c.id === gone.id), `${d.name}: undone delete stays undone`);
+
+  // A clock two days ahead: later edits and deletes on the other device still win, and don't come back.
+  {
+    files.clear();
+    const ahead = Date.now() + 2 * 864e5, blank = () => ({ decks: [], notes: [], tasks: [], results: [], folders: [], settings: {} });
+    const fast = device('fast', false, { ...blank(), notes: [{ id: 'k1', name: 'one', u: ahead }, { id: 'k2', name: 'two', u: ahead }] }), right = device('right', true, blank());
+    // What the fast device saw before: its own copies are not new changes.
+    const both = async (...l) => { for (const d of l) { await d.sync(); await tick(); } };
+    await tick(); await both(fast, right); assert.strictEqual(right.state.notes.length, 2);
+    right.state.notes.find(n => n.id === 'k1').name = 'edited'; right.state.notes = right.state.notes.filter(n => n.id !== 'k2'); await tick();
+    await both(right, fast, right, fast);
+    for (const d of [fast, right]) assert.deepStrictEqual([...d.state.notes.map(n => n.name)], ['edited'], `${d.name}: the edit and the delete stay`);
+  }
 
   // A lot of work and a bad connection: nothing lost, nothing twice, and both end up the same.
   files.clear();

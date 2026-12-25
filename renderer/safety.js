@@ -43,7 +43,7 @@
       if (!list.some(x => x.id === o.id)) list.splice(Math.min(at, list.length), 0, o);
       if (S.gone) delete S.gone[o.id];
       // Notes also sync over Wi-Fi: the note has to be newer than its "deleted" mark.
-      if (k === 'notes' && o.typed) { o.updated = Date.now(); S.noteTomb = (S.noteTomb || []).filter(x => x.id !== o.id); }
+      if (k === 'notes' && o.typed) { o.updated = Logic3.laterThan(o.updated, (S.noteTomb || []).find(x => x.id === o.id)?.updated); S.noteTomb = (S.noteTomb || []).filter(x => x.id !== o.id); }
     }
     if (t.scores) {
       const have = new Set(S.results.map(r => JSON.stringify(r)));

@@ -63,8 +63,8 @@ assert(L3.answerScore('Enzymes are not used up', 'Enzymes are used up') <= 60, '
 assert.strictEqual(L3.answerScore('Enzymes are not used up', 'Enzymes are not used up'), 100);
 
 // ---------- Wrong clocks and versions ----------
-{ const m = L3.mergeNotes([{ id: 'n', text: 'old', updated: 9e15 }], [], 1000)[0]; assert.strictEqual(m.updated, 1000);
-  assert.strictEqual(L3.mergeNotes([m], [{ id: 'n', text: 'new', updated: 2000 }], 3000)[0].text, 'new'); }
+{ const old = { id: 'n', text: 'old', updated: 9e12 }, edit = { id: 'n', text: 'new', updated: L3.laterThan(old.updated) };
+  assert.strictEqual(L3.mergeNotes([edit], [old])[0].text, 'new', 'an edit of a note from a clock that is ahead wins'); assert.strictEqual(L3.mergeNotes([old], [edit])[0].text, 'new'); }
 { const { newer } = require('../updater.js');
   assert(newer('1.15.0', '1.15.0-beta.2')); assert(!newer('1.15.0-beta.2', '1.15.0')); assert(newer('1.15.0-beta.10', '1.15.0-beta.9')); assert(!newer('1.15.0', '1.15.0')); }
 { const s = L.freshen({ decks: [{ id: 'd', u: 1, cards: [{ id: 'c', u: 1 }] }], gone: { c: 5 } }, 99);

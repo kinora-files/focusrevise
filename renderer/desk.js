@@ -95,10 +95,12 @@
   actions['mini-toggle'] = () => D.mini(!ui.mini).then(on => { ui.mini = on; render(); });
 
   // ---------- Phone companion ----------
+  // Maths goes as MathML, which phone browsers draw by themselves; everything else is plain, escaped text.
+  const rich = t => Logic.mathSegments(t).map(s => { if (s.tex === undefined) return esc(s.text); try { return katex.renderToString(s.tex, { output: 'mathml', throwOnError: true, displayMode: s.display, strict: 'ignore' }); } catch { return esc(s.tex); } }).join('');
   slots.cards = [...(slots.cards || []), () => `<div class="row"><button class="btn ghost small" data-act="phone-open">📱 Review on my phone</button></div>`];
   actions['phone-open'] = async el => {
     if (el.disabled || $('#calm')) return;
-    const cards = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => ({ id: c.id, deck: d.name, front: c.front + (c.img ? '\n(This card has a picture: look at it on the PC.)' : ''), back: c.back })));
+    const cards = state.decks.flatMap(d => d.cards.filter(c => Logic.isDue(c)).map(c => { const [front, back] = cardSides(c); return { id: c.id, deck: d.name, front: rich(front + (c.img ? '\n(This card has a picture: look at it on the PC.)' : '')), back: rich(back) }; }));
     if (!cards.length) { toast('No cards are due right now. Come back later, or study a deck here.'); return; }
     el.disabled = true;
     const r = await D.phoneStart(cards); el.disabled = false;

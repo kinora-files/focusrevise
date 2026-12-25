@@ -26,7 +26,7 @@
   <script>
     const t = new URLSearchParams(location.search).get('t');
     const m = document.getElementById('m'), n = document.getElementById('n');
-    let cards = [], i = 0, flipped = false;
+    let cards = null, i = 0, flipped = false;
     // Answers that didn't reach the PC (Wi-Fi gap) are kept and sent again, in order.
     const unsent = [], page = Math.random().toString(36).slice(2); let sending = false, sent = 0;
     async function sendAll() {
@@ -36,18 +36,17 @@
       sending = false; document.getElementById('w').hidden = !unsent.length;
     }
     setInterval(() => { if (unsent.length) sendAll(); }, 3000);
-    const plain = s => String(s).replace(/\\\(|\\\)|\\\[|\\\]/g, '').replace(/\{\{(?:c\d+::)?(.*?)(?:::.*?)?\}\}/g, '$1');
-    const gap = s => String(s).replace(/\{\{(?:c\d+::)?(.*?)(?:::(.*?))?\}\}/g, (_, a, h) => h ? '[' + h + ']' : '_____');
     function draw() {
       if (tab !== 'cards') return;
+      if (!cards) { load(); return; } // not here yet, or the link was lost: "All done" would be wrong
       n.textContent = cards.length ? `${Math.min(i + 1, cards.length)} / ${cards.length}` : '';
       m.textContent = '';
       if (i >= cards.length) { m.innerHTML = '<div class="card"><p>All done! 🎉</p><p>Your answers are saved in FocusRevise on your PC.</p></div>'; return; }
       const c = cards[i], box = document.createElement('div'); box.className = 'card';
       const d = document.createElement('div'); d.className = 'deck'; d.textContent = c.deck;
-      const f = document.createElement('div'); f.textContent = plain(gap(c.front));
+      const f = document.createElement('div'); f.innerHTML = c.front; // made and escaped by the app (desk.js)
       box.append(d, f);
-      if (flipped) { const a = document.createElement('div'); a.className = 'ans'; a.textContent = plain(c.front.includes('{{') ? c.front + (c.back ? '\n\n' + c.back : '') : c.back); box.append(a); }
+      if (flipped) { const a = document.createElement('div'); a.className = 'ans'; a.innerHTML = c.back; box.append(a); }
       m.append(box);
       const row = document.createElement('div'); row.className = 'row';
       if (!flipped) { const b = document.createElement('button'); b.textContent = 'Show answer'; b.onclick = () => { flipped = true; draw(); }; row.append(b); }
@@ -80,8 +79,9 @@
         });
       }).catch(() => { m.textContent = 'Lost the link to your PC. Check FocusRevise is still open.'; });
     }
-    fetch('/cards?t=' + encodeURIComponent(t)).then(r => r.json()).then(c => { cards = c; draw(); })
-      .catch(() => { m.textContent = 'Could not load the cards. Open "Phone" in FocusRevise on your PC and scan the code again.'; });
+    function load() { n.textContent = ''; m.textContent = 'Loading…'; fetch('/cards?t=' + encodeURIComponent(t)).then(r => r.json()).then(c => { cards ||= c; draw(); })
+      .catch(() => { if (tab === 'cards') m.textContent = 'Could not load the cards. Open "Phone" in FocusRevise on your PC and scan the code again.'; }); }
+    load();
   </script>
 </body>
 </html>

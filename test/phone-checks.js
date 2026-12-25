@@ -315,6 +315,37 @@
     window.confirm = was;
   }
 
+  // ---------- The 1.44 audit ----------
+  {
+    const day = todayStr(), was = window.confirm, chat = window.api.chat; let asked = 0; window.confirm = () => { asked++; return false; };
+    const q44 = (id, o) => ({ id, subject: 'Economics', level: 'alevel', board: 'AQA', topic: 'T44', marks: 4, type: 'points', question: 'Question ' + id, mark_scheme: ['a (1)'], ...o });
+    // Going back to the same question keeps what was typed; another question asks first.
+    practiceUI.data = { questions: [q44('a44'), q44('b44')] }; go('practice'); const boxOf = i => { const d = document.createElement('div'); d.innerHTML = '<div data-src="practice" data-i="' + i + '"><button></button></div>'; return d.querySelector('button'); };
+    markerUI.typed = ''; markerUI.answer = []; markerUI.html = ''; actions['q-mark'](boxOf(0)); markerUI.typed = 'my long answer'; go('practice'); actions['q-mark'](boxOf(0)); ok('the same question again clears the answer', markerUI.typed === 'my long answer' && !asked && current === 'marker');
+    go('practice'); actions['q-mark'](boxOf(1)); ok('another question clears the answer', asked === 1 && markerUI.typed === 'my long answer'); markerUI.typed = '';
+    window.confirm = () => true;
+    state.bank = [q44('a44'), q44('b44')]; go('practice'); actions['bank-del']({ dataset: { id: 'a44' } }); ok('a removed question stays on the page', practiceUI.data.questions.length === 1 && state.bank.length === 1); practiceUI.data = null;
+    // Teach it back: kept while typing, and an answer without a score is not a 0.
+    explainUI.ctx = { topic: 'PED', subject: 'Economics', level: 'alevel', board: 'AQA' }; explainUI.data = { title: 'PED', steps: [], key_terms: [] }; explainUI.said = ''; go('explain'); await wait(30);
+    const said = document.querySelector('#teach-form [name=said]'); if (said) { said.value = 'elasticity is how much demand reacts'; said.dispatchEvent(new Event('input', { bubbles: true })); ok('teach it back is not kept', /reacts/.test(explainUI.said));
+      state.results = []; window.api.chat = async () => ({ ok: true, data: { verdict: 'fine' } }); submit('#teach-form'); await wait(80); ok('no score counts as 0', !state.results.length); } else ok('no teach form', false);
+    // A test that is ready while the student is elsewhere waits, clock and all.
+    explainUI.data = null; mcqUI.phase = 'setup'; go('mcq'); const real44 = mcqPool; const ctx44 = { subject: 'Economics', level: 'alevel', board: 'AQA', topic: '', count: 5 };
+    const p44 = mcqStart(ctx44, null); go('home'); await p44; if (mcqUI.ready) { ok('the test started on another page', current === 'home' && mcqUI.phase !== 'test'); go('mcq'); ok('the test does not start on return', mcqUI.phase === 'test' && mcqUI.ends > Date.now() + 60000 && !mcqUI.ready); } else ok('the built-in test started at once', mcqUI.phase === 'test'); mcqUI.phase = 'setup'; mcqUI.ready = null;
+    // Extra time is on the button as well as in the clock.
+    state.settings.accessExtra = 25; practiceUI.data = { questions: [q44('c44', { marks: 20 })] }; practiceUI.ctx = { level: 'alevel' }; practiceUI.mockEnd = 0; go('practice'); const mb = document.querySelector('[data-act=mock-start]'); ok('the mini-mock hides the extra time: ' + mb?.dataset.mins, !mb || Number(mb.dataset.mins) === extraTime(Logic.mockMinutes(20, 'alevel'))); state.settings.accessExtra = 0; practiceUI.data = null;
+    // The planner's card task can't be ticked while cards are due.
+    state.decks = [{ id: 'd44', name: 'Zebra44', subject: 'Maths', cards: [{ id: 'x1', front: 'f', back: 'b', box: 1 }, { id: 'x2', front: 'f', back: 'b', box: 1, susp: true, lapses: 9 }] }]; cardsUI.studying = null; go('home'); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); const pal = document.querySelector('.pal input'); if (pal) { pal.value = 'zebra44'; pal.dispatchEvent(new Event('input')); pal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); ok('quick search does not open the deck', current === 'cards' && cardsUI.open === 'd44'); } else ok('no quick search', false); go('cards'); actions['deck-open']({ dataset: { id: 'd44' } }); ok('a set-aside card counts as tricky', !/Tricky 1/.test(view.textContent));
+    state.decks[0].cards.shift(); render(); ok('nothing to practise but the button works', document.querySelector('[data-cram="1"]')?.disabled); state.decks = [];
+    // Essay plan: typed boxes are not cleared without asking.
+    asked = 0; window.confirm = () => { asked++; return false; }; go('essay'); Object.assign(essayUI, { question: 'Evaluate x', marks: 25, shown: true, plan: null, boxes: { p0: 'my point' } }); render(); actions['essay-blank'](); ok('the plan boxes are cleared', asked === 1 && essayUI.boxes.p0 === 'my point'); essayUI.boxes = {}; essayUI.shown = false;
+    // Settings search tells a screen reader which cards are open.
+    go('settings'); await wait(60); const find = document.querySelector('#set-search, [name=set-search], .set-find input'); if (find) { find.value = 'font'; find.dispatchEvent(new Event('input', { bubbles: true })); await wait(30); const odd = [...document.querySelectorAll('.card[class*=fold], .card.open')].filter(c => { const h = c.querySelector('[aria-expanded]'); return h && !c.hidden && h.getAttribute('aria-expanded') !== String(c.classList.contains('open')); }); ok('a heading says closed while open', !odd.length); }
+    // An edit of a note whose time is ahead wins over that note.
+    state.notes = [{ id: 'n44', name: 'N', typed: true, subject: 'Maths', text: 'old', pages: ['old'], chunks: [], updated: Date.now() + 864e5 }]; const theirs = { id: 'n44', name: 'N', subject: 'Maths', text: 'new', updated: Logic3.laterThan(state.notes[0].updated) }; window.noteMerge([theirs]); ok('the newer edit of a note loses', state.notes[0].text === 'new');
+    window.confirm = was; window.api.chat = chat;
+  }
+
   // Put everything back for the checks that follow.
   window.api.chat = real; const back0 = JSON.parse(keepState); Object.keys(state).forEach(k => delete state[k]); Object.assign(state, back0); applySettings(); save(); go('home');
   return out;

@@ -40,9 +40,9 @@
     cards.forEach(c => {
       const hit = words.every(w => c.textContent.toLowerCase().includes(w) || [...c.querySelectorAll('input,select,textarea')].some(i => (i.placeholder || '').toLowerCase().includes(w)));
       c.hidden = !hit;
-      if (words.length) c.classList.toggle('open', hit);
     });
-    if (!words.length) { const open = opened(); cards.forEach(c => c.classList.toggle('open', open.has(keyOf(c)))); }
+    const open = opened();
+    cards.forEach(c => { const on = words.length ? !c.hidden : open.has(keyOf(c)); c.classList.toggle('open', on); title(c)?.setAttribute('aria-expanded', String(on)); });
     if (keepFocus) { const b = view.querySelector('#set-find'); b?.focus(); b?.setSelectionRange(find.length, find.length); }
   }
   function toggle(card, force) {

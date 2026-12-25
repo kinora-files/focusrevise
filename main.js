@@ -200,7 +200,7 @@ app.whenReady().then(() => {
       const pdf = await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'default' } });
       const r = await dialog.showSaveDialog({ defaultPath: path.join(app.getPath('documents'), String(name || 'FocusRevise.pdf').replace(/[\\/:*?"<>|]/g, '_')), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
       if (r.canceled) return { ok: false };
-      fs.writeFileSync(r.filePath, pdf);
+      try { fs.writeFileSync(r.filePath, pdf); } catch (e) { log('pdf:', e.message); return { ok: false, error: 'the file may be open in another app, or the folder is read-only. Close it, or pick another name.' }; }
       shell.openPath(r.filePath);
       return { ok: true, file: r.filePath };
     } catch (err) { log('pdf:', err.message); return { ok: false, error: err.message }; }
@@ -303,7 +303,7 @@ app.whenReady().then(() => {
     const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Papers', extensions: ['pdf'] }] });
     if (r.canceled) return [];
     return r.filePaths.map((src, i) => { try {
-      const name = `${Date.now()}${i || ''}-${path.basename(src).replace(/[^\w.\- ]/g, '_')}`;
+      const name = `${Date.now()}${i || ''}-${path.basename(src).replace(/[^\w.\- ]/g, '_').slice(-150)}`;
       fs.copyFileSync(src, path.join(libraryDir(), name));
       return { file: name, original: path.basename(src) };
     } catch (e) { log('paper:', e.message); return { error: true, original: path.basename(src) }; } });

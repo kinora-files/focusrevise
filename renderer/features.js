@@ -22,6 +22,7 @@ function gradeCalc() {
 const mockUI = { phase: 'setup', mcqs: [], written: [], picks: [], answers: [], ends: 0, ctx: null, mins: 45, topic: '', saved: false };
 views.mock = () => {
   const m = mockUI;
+  if (m.ready) { const begin = m.ready; m.ready = null; if (m.phase !== 'test') begin(); }
   if (m.phase === 'test') return mockTestView();
   if (m.phase === 'done') return mockDoneView();
   return `<h1>Mock exam</h1>
@@ -35,6 +36,7 @@ views.mock = () => {
       <span class="grow">${esc(x.date)} · ${esc(x.subject)}${x.topic ? ` · ${esc(x.topic)}` : ''}</span>${pctTag(x.pct)}<span class="tag">≈ grade ${esc(x.grade)}</span></div>`).join('')}</div>` : ''}`;
 };
 async function mockStart(d, btn) {
+  const from = current;
   const mins = Number(d.mins) || 45, target = Math.max(8, Math.round(mins / (d.level === 'alevel' ? 1.2 : 1)));
   const ctx = { subject: d.subject, level: d.level, board: d.board, topic: d.topic.trim() };
   const mcqs = Logic.spread(Logic2.wrongFirst(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), state.mcqWrong, todayStr(), target * 0.25), ctx.topic, Math.round(target * 0.25));
@@ -58,9 +60,7 @@ async function mockStart(d, btn) {
   written = [...written, ...pick(inBank.filter(q => had.has(q.id)), gap())]; // questions done before only fill what is left
   if (!mcqs.length && !written.length) { toast('No questions found for this subject and level. Try leaving the topic empty.'); return; }
   written.sort((a, b) => a.marks - b.marks);
-  Object.assign(mockUI, { phase: 'test', mcqs: mcqs.map(q => Logic.shuffleOptions(q)), written, picks: [], answers: [], ctx, mins, saved: false,
-    ends: Date.now() + mins * 60000 });
-  go('mock');
+  startTest(mockUI, from, 'Your mock exam', () => Object.assign(mockUI, { phase: 'test', mcqs: mcqs.map(q => Logic.shuffleOptions(q)), written, picks: [], answers: [], ctx, mins, saved: false, ends: Date.now() + mins * 60000 }));
 }
 const mockMarks = () => mockUI.mcqs.length + mockUI.written.reduce((n, q) => n + Number(q.marks), 0);
 function mockTestView() {
@@ -373,7 +373,7 @@ function paperHtml(qs, ctx, answers) {
     ? `<div class="q"><h3>Question ${i + 1} (${many(q.marks)})</h3><ul>${(q.mark_scheme || []).map(l => `<li>${esc(l)}</li>`).join('')}</ul>${q.model_answer ? `<b>Model answer</b><div class="t">${esc(q.model_answer)}</div>${graphBox(q.answer_graph)}` : ''}</div>`
     : `<div class="q"><h3>Question ${i + 1}</h3>${q.case_study ? `<div class="case t">${esc(q.case_study)}</div>` : ''}${figureBox(q)}<div class="t">${esc(q.question)}</div><div class="end">(Total for Question ${i + 1}: ${many(q.marks)})</div></div>`;
   const box = document.createElement('div');
-  box.innerHTML = css + (answers ? '' : `<table class="top"><tr><td>Name:</td><td>Date:</td></tr><tr><td>Time: ${Logic.mockMinutes(marks, ctx.level)} minutes</td><td>Mark: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/ ${marks}</td></tr></table>
+  box.innerHTML = css + (answers ? '' : `<table class="top"><tr><td>Name:</td><td>Date:</td></tr><tr><td>Time: ${extraTime(Logic.mockMinutes(marks, ctx.level))} minutes</td><td>Mark: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/ ${marks}</td></tr></table>
     <p>Answer all ${qs.length} questions on your own lined paper. Write the question number next to each answer. Show your working. Marks are in brackets.</p>`) + `<p class="muted">Chapters: ${chapters.map(esc).join(' · ')}</p>` + qs.map(q1).join('');
   renderMath(box, true);
   return box.innerHTML;
@@ -410,6 +410,7 @@ views.essay = () => `<h1>Essay planner</h1>
     <div><label>Case study or extract (optional)</label><textarea name="caseText" rows="3">${esc(essayUI.caseText)}</textarea></div>
     <div class="row"><button class="btn" type="submit">✨ Plan it with AI</button><button class="btn ghost" type="button" data-act="essay-blank">Blank PEEL plan (no AI)</button></div></form>
   <div id="essay-out">${essayUI.shown ? essayFrame() : ''}</div>`;
+const dropPlan = () => !Object.values(essayUI.boxes).some(x => String(x).trim()) || confirm('Start a new plan? What you typed in the boxes is cleared.');
 function essayFrame() {
   const p = essayUI.plan || {}, marks = Number(essayUI.marks) || 12, q = essayUI.question;
   const n = marks <= 9 ? 2 : marks <= 16 ? 3 : 4;
@@ -418,7 +419,7 @@ function essayFrame() {
   const box = (name, label, val, ph) => `<div><label>${label}</label><textarea class="essay-box" name="${name}" rows="2" placeholder="${esc(ph)}">${esc(essayUI.boxes[name] ?? str(val))}</textarea></div>`;
   return `<div class="card stack" id="essay-frame">
     ${cmdTip(q)}${p.command ? `<p><b>What the question wants:</b> ${esc(str(p.command))}</p>` : ''}
-    <p class="muted">⏱️ ${esc(str(p.timing) || `About ${Logic.mockMinutes(marks, state.settings.level)} minutes: spend the first few planning.`)}</p>
+    <p class="muted">⏱️ ${esc(str(p.timing) || `About ${extraTime(Logic.mockMinutes(marks, state.settings.level))} minutes: spend the first few planning.`)}</p>
     ${box('intro', 'Introduction', p.intro, 'Define the key terms. Say what you will argue.')}
     ${paras.map((x, i) => `<div class="card step stack"><h3 style="margin:0">Paragraph ${i + 1}</h3>
       ${box(`p${i}`, 'P · Point', x.point, 'One clear point that answers the question')}
@@ -432,7 +433,7 @@ function essayFrame() {
     <p class="muted">Write full sentences in the boxes, then press the button. Or use the plan to write the essay on paper.${essayUI.plan ? ' The AI plan is a starting point: change anything you disagree with.' : ''}</p></div>`;
 }
 Object.assign(actions, {
-  'essay-blank': () => { const f = $('#essay-form'), d = readForm(f); Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText, plan: null, shown: true, boxes: {} }); render(); $('#essay-out')?.scrollIntoView({ behavior: 'smooth' }); },
+  'essay-blank': () => { if (!dropPlan()) return; const f = $('#essay-form'), d = readForm(f); Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText, plan: null, shown: true, boxes: {} }); render(); $('#essay-out')?.scrollIntoView({ behavior: 'smooth' }); },
   'essay-mark': () => {
     const v = name => ($(`#essay-frame [name="${name}"]`)?.value || '').trim();
     const n = $$('#essay-frame .step').length;
@@ -747,6 +748,7 @@ view.addEventListener('submit', async e => {
     const n = addTopics(ckKey(), [new FormData(f).get('t')]); render(); if (!n) toast('That topic is already on the list.');
     $('#ck-form [name=t]')?.focus();
   } else if (f.id === 'essay-form') {
+    if (!dropPlan()) return;
     const d = readForm(f);
     Object.assign(essayUI, { question: d.question.trim(), marks: d.marks, caseText: d.caseText.trim(), plan: null, shown: false, boxes: {} });
     $('#essay-out').innerHTML = '<div class="card"><span class="spinner"></span>Planning…</div>';

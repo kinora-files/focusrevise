@@ -153,7 +153,7 @@
       { i: 'ic-moon', t: 'Dark background', k: 'Look', f: () => { state.settings.tint = 'dark'; save(); applySettings(); } },
       { i: 'ic-sunrise', t: 'Cream background', k: 'Look', f: () => { state.settings.tint = 'cream'; save(); applySettings(); } },
       { i: 'ic-keyboard', t: 'Keyboard shortcuts', k: 'Help', f: showHelp },
-      ...state.decks.map(d => ({ i: 'ic-cards', t: d.name, k: 'Deck', f: () => { cardsUI.open = d.id; cardsUI.studying = null; go('cards'); } })),
+      ...state.decks.map(d => ({ i: 'ic-cards', t: d.name, k: 'Deck', f: () => { cardsUI.studying = null; actions['card-find']({ dataset: { id: d.id } }); } })),
       ...Logic.weakTopics(state.results).slice(0, 40).map(r => ({ i: 'ic-bulb', t: r.topic, k: `Explain · ${r.subject}`, f: () => actions['weak-go']({ dataset: { to: 'explain', subject: r.subject, topic: r.topic } }) })),
     ].filter(x => x.t);
     let hits = all, at = 0;

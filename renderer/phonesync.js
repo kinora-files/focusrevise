@@ -34,7 +34,8 @@
   const sync = { busy: false, error: '' };
   async function syncNow(manual) {
     const c = cfg();
-    if (!c.host || !c.code || sync.busy || !window.noteMerge) return;
+    if (sync.busy) { if (manual) sync.again = true; return; } // a new address was typed while the old one was being tried
+    if (!c.host || !c.code || !window.noteMerge) return;
     sync.busy = true;
     try {
       // shortcut: sends every typed note (pictures too) each time; send only changes if syncing gets slow.
@@ -49,7 +50,7 @@
     } catch (e) {
       sync.error = /parse url|invalid url/i.test(e.message) ? 'That address does not look right. Type it as your PC shows it, e.g. 192.168.1.20:47821.' : /abort|timeout|fetch|network/i.test(e.message) ? "Can't reach your PC. Is it on the same Wi-Fi with FocusRevise open?" : e.message;
       if (manual) toast(sync.error);
-    } finally { sync.busy = false; if (current === 'settings' && (manual || !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName))) render(); } // not while the address is being typed
+    } finally { sync.busy = false; if (sync.again) { sync.again = false; syncNow(true); return; } if (current === 'settings' && (manual || !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName))) render(); } // not while the address is being typed
   }
   let t = 0;
   window.noteSync = () => { clearTimeout(t); t = setTimeout(syncNow, 1500); };

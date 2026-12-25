@@ -90,12 +90,12 @@
     'lab-reset': () => { Object.assign(lab, { d: 0, s: 0, tax: 0, ctl: 'none', ad: 0, sras: 0, lras: 0 }); render(); },
     'wb-load': async el => {
       const box = $('#wb-out'); el.disabled = true; box.innerHTML = '<span class="spinner"></span>Loading…';
-      const series = [];
-      for (const c of [lab.c1, lab.c2].filter(Boolean)) {
-        const key = `wb:${c}:${lab.ind}`;
+      const series = [], ind = lab.ind; // the lists can be changed while it loads
+      for (const c of new Set([lab.c1, lab.c2].filter(Boolean))) {
+        const key = `wb:${c}:${ind}`;
         let rows = S.dataCache[key]?.rows;
         if (!rows || Date.now() - S.dataCache[key].t > 7 * 864e5) {
-          const r = await net(`https://api.worldbank.org/v2/country/${c}/indicator/${lab.ind}?format=json&per_page=80&date=1990:2030`);
+          const r = await net(`https://api.worldbank.org/v2/country/${c}/indicator/${ind}?format=json&per_page=80&date=1990:2030`);
           if (r.ok) { try { rows = (JSON.parse(r.data)[1] || []).filter(x => x.value !== null).map(x => [Number(x.date), +Number(x.value).toFixed(2)]).sort((a, b) => a[0] - b[0]); S.dataCache[key] = { t: Date.now(), rows }; save(); } catch { /* bad data */ } }
         }
         if (rows?.length) series.push({ c, rows });
@@ -105,7 +105,8 @@
       const all = series.flatMap(s => s.rows), ys = all.map(r => r[1]);
       const lo = Math.min(0, ...ys), hi = Math.max(...ys);
       const name = id => COUNTRIES.find(x => x[0] === id)?.[1] || id;
-      const g = { title: IND.find(x => x[0] === lab.ind)[1], x_label: 'Year', y_label: (IND.find(x => x[0] === lab.ind)[1].match(/\((.*)\)/) || [, ''])[1], x: [Math.min(...all.map(r => r[0])), Math.max(...all.map(r => r[0]))], y: [Math.floor(lo), Math.ceil(hi + (hi - lo) * 0.1)], numbers: true,
+      const title = IND.find(x => x[0] === ind)[1];
+      const g = { title, x_label: 'Year', y_label: (title.match(/\((.*)\)/) || [, ''])[1], x: [Math.min(...all.map(r => r[0])), Math.max(...all.map(r => r[0]))], y: [Math.floor(lo), Math.ceil(hi + (hi - lo) * 0.1)], numbers: true,
         lines: series.map((s, i) => ({ label: name(s.c), points: s.rows, dashed: i > 0 })) };
       box.innerHTML = graphBox(g) + series.map(s => { const last = s.rows[s.rows.length - 1], prev = s.rows[s.rows.length - 2]; return `<p><b>${esc(name(s.c))}</b>: ${last[1]} in ${last[0]}${prev ? ` (${last[1] > prev[1] ? 'up' : last[1] < prev[1] ? 'down' : 'same'} from ${prev[1]} in ${prev[0]})` : ''}. Highest ${Math.max(...s.rows.map(r => r[1]))}, lowest ${Math.min(...s.rows.map(r => r[1]))} since ${s.rows[0][0]}.</p>`; }).join('');
     },
@@ -122,7 +123,7 @@
   views.sci = () => `<h1>🔬 Science tools</h1>
     <div class="card stack"><h2 style="margin-top:0">🧪 Molecules in 3D</h2>
       <form id="mol-form" class="row"><div class="grow"><input name="m" required placeholder="e.g. glucose, ethanol, methane, caffeine" value="${esc(sci.mol)}"></div><button class="btn" type="submit">Show</button></form>
-      <div id="mol-out">${sci.info ? molInfo() : ''}</div><div id="mol-3d" class="mol-3d" ${sci.info ? '' : 'hidden'}></div>
+      <div id="mol-out">${sci.info ? molInfo() : ''}</div><div id="mol-3d" class="mol-3d" ${sci.info?.sdf ? '' : 'hidden'}></div>
       <p class="muted" style="margin:0">Drag to turn it, scroll to zoom. Data from PubChem (free, US National Library of Medicine).</p></div>
     <div class="card"><h2 style="margin-top:0">🎮 Simulations (PhET)</h2><p>Free interactive experiments from the University of Colorado. They open in your web browser.</p>
       ${PHET.map(([sub, sims]) => `<h3>${sub}</h3><div class="row">${sims.map(([id, name]) => `<button class="btn ghost small" data-act="ext" data-url="https://phet.colorado.edu/en/simulations/${id}">${esc(name)}</button>`).join('')}</div>`).join('')}
@@ -141,6 +142,10 @@
     sci.info = { name, formula: pr.MolecularFormula, mass: Number(pr.MolecularWeight).toFixed(1), iupac: pr.IUPACName, png: png.ok ? png.data : '' };
     out.innerHTML = molInfo();
     const sdf = sdf3.ok ? sdf3.data : (await net(`${base}/SDF`)).data;
+    sci.info.sdf = sdf; await draw3d();
+  }, true);
+  async function draw3d() {
+    const box = $('#mol-3d'), sdf = sci.info?.sdf; sci.box = box; if (!box) return;
     box.hidden = !sdf; box.innerHTML = '';
     if (!sdf) return;
     try {
@@ -148,7 +153,9 @@
       const v = window.$3Dmol.createViewer(box, { backgroundColor: 'white' });
       v.addModel(sdf, 'sdf'); v.setStyle({}, { stick: { radius: 0.15 }, sphere: { scale: 0.25 } }); v.zoomTo(); v.render();
     } catch (err) { box.innerHTML = `<p class="muted">3D view not available on this PC (${esc(err.message)}).</p>`; }
-  }, true);
+  }
+  // The page is built again after each visit: the drawing goes back in (it was an empty box).
+  hooks.render.push(() => { if (current !== 'sci' || !sci.info?.sdf) return; if (sci.box) $('#mol-3d').replaceWith(sci.box); else draw3d(); });
 
   // ---------- Maths keyboard (MathLive) ----------
   $('.side-tools')?.insertAdjacentHTML('beforeend', '<button id="math-btn" class="btn ghost small" title="Maths keyboard: type fractions, powers and roots" aria-label="Maths keyboard">∑</button>');
