@@ -248,6 +248,6 @@
   const ops = { warm: () => true, check, steps, antideriv };
   // The same shape as window.api.math
   const run = async (op, args) => { try { return { ok: true, data: ops[op](args || {}) }; } catch (e) { return { ok: false, error: e.message || UNREAD }; } };
-  const api = { run, check, steps, antideriv, parse, side, rootsOf };
+  const api = { run, check, steps, antideriv, parse, side };
   if (typeof module !== 'undefined') module.exports = api; else root.Algebra = api;
 })(typeof window !== 'undefined' ? window : globalThis);

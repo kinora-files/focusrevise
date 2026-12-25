@@ -77,7 +77,7 @@ function buildApkg(decks) {
         const front = esc(ankiMaths(f)), nid = ++id, cid = ++id;
         const csum = parseInt(crypto.createHash('sha1').update(String(c.front ?? '')).digest('hex').slice(0, 8), 16);
         // The same card always has the same id, so exporting again updates it in Anki instead of adding a second one.
-        insNote.run(nid, c.id ? crypto.createHash('sha1').update(`focusrevise:${c.id}`).digest('base64').slice(0, 10) : crypto.randomBytes(8).toString('base64').slice(0, 10), mid, sec, '', `${front}\x1f${back}`, front, csum);
+        insNote.run(nid, c.id ? crypto.createHash('sha1').update(`focusrevise:${c.id}`).digest('base64').slice(0, 10) : crypto.randomBytes(8).toString('base64').slice(0, 10), mid, sec, c.tags?.length ? ` ${c.tags.join(' ')} ` : '', `${front}\x1f${back}`, front, csum);
         insCard.run(cid, nid, did, sec, ++due);
         n++;
       }

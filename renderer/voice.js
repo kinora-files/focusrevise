@@ -61,7 +61,7 @@
       bar.querySelector('.kara-x').onclick = () => stopNatural();
     }
     if (!local.status?.voice) toast('Getting the natural voice ready (about 90 MB, first time only)…');
-    const make = i => (i < parts.length ? L.speak(parts[i], S.settings.voiceName || 'bf_emma') : Promise.resolve(null));
+    const make = i => (i < parts.length ? L.speak(parts[i], S.settings.voiceName || 'bf_emma').catch(e => ({ ok: false, error: e.message })) : Promise.resolve(null));
     let next = make(0);
     for (let i = 0; i < parts.length; i++) {
       const r = await next;

@@ -293,7 +293,8 @@ function planTries(cfg, messages, opts = {}, keysOf, relay) {
     // Easy jobs (flashcards, rewording) use the quicker lite model, so the daily limit of the main model lasts longer.
     .map(k => ({ provider: p, model: (p === cfg.provider && cfg.model) || (opts.light && p === 'gemini' ? 'gemini-flash-lite-latest' : ''), ...k })));
   // Second opinion on marking: must be a different provider, or it would only be agreeing with itself.
-  if (opts.alt) tries = tries.filter(t => t.provider !== tries[0].provider);
+  // not: the one that gave the first mark, which is a backup when the usual one was busy.
+  if (opts.alt) { const first = opts.not || tries[0]?.provider; tries = tries.filter(t => t.provider !== first); }
   return tries;
 }
 const RELAYED = ['gemini', 'groq'];
@@ -304,7 +305,7 @@ async function chatWithBackups(tries, messages, opts = {}, log = () => {}) {
   for (const t of tries) {
     if (skip.has(t.provider)) continue;
     if (last && Date.now() - t0 > retry.total) break;
-    try { return { ok: true, data: await chat(t, messages, opts) }; }
+    try { return { ok: true, data: await chat(t, messages, opts), by: t.provider }; }
     catch (err) {
       if (err.cancelled) return { ok: false, cancelled: true, error: err.message };
       last = err; limit ||= err.status === 429;
@@ -316,7 +317,7 @@ async function chatWithBackups(tries, messages, opts = {}, log = () => {}) {
   // Every AI is busy, but one said when to come back: wait exactly that long, once.
   if (soonest && soonest.wait <= retry.patience) {
     opts.onStatus?.(`The free AI is busy. Trying again in ${soonest.wait} seconds…`);
-    try { await sleep(soonest.wait * retry.second, opts.signal); return { ok: true, data: await chat(soonest.t, messages, opts) }; }
+    try { await sleep(soonest.wait * retry.second, opts.signal); return { ok: true, data: await chat(soonest.t, messages, opts), by: soonest.t.provider }; }
     catch (err) { if (err.cancelled) return { ok: false, cancelled: true, error: err.message }; last = err; }
   }
   return { ok: false, error: limit ? friendlyError(429) : last.message, limit, status: last.status };

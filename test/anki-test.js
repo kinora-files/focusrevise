@@ -67,5 +67,5 @@ for (const newFormat of [false, true]) {
     ? { 'collection.anki21b': zlib.zstdCompressSync(col), media: zlib.zstdCompressSync(proto), 0: zlib.zstdCompressSync(png) }
     : { 'collection.anki2': col, media: Buffer.from(JSON.stringify({ 0: 'cell a.png' })), 0: png };
   const [deck] = A.parseApkg(zip(files), 'pics');
-  assert.deepStrictEqual(deck.cards[0], { front: '(see picture)', back: 'Nucleus', img: 'data:image/png;base64,' + png.toString('base64') });
+  assert.deepStrictEqual(deck.cards[0], { front: '(see picture)', back: 'Nucleus', img: 'data:image/png;base64,' + png.toString('base64'), pic: 'cell%20a.png' });
 }

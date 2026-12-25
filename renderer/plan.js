@@ -74,7 +74,7 @@
   // ---------- A card that keeps being forgotten: split it ----------
   actions['card-split'] = async el => {
     const card = cardsUI.queue[0], deck = card && deckOf(card.id); if (!deck) return;
-    const [front, back] = cardSides(card);
+    const [front, back] = Logic.isCloze(card.front) ? Logic.clozeSides(card.front, card.back) : [card.front, card.back]; // not cardSides: with "answer side first" the new cards were saved the wrong way round
     const msgs = Object.assign([{ role: 'system', content: 'You split a flashcard a student keeps forgetting into 2 to 4 smaller ones. Each asks for ONE small fact, in simple words. Use only facts from the card. Together they cover all of it.' },
       { role: 'user', content: `Subject: ${deck.subject}\nFront: ${front}\nBack: ${back}\nReply with ONLY JSON: {"cards": [{"front": string, "back": string}]}` }], { schema: Logic.shapeOf('flashcards') });
     try {
@@ -85,7 +85,9 @@
       if (!deck.cards.some(c => c.id === card.id)) return;
       const fresh = cards.map(c => ({ id: uid(), box: 1, front: c.front.trim(), back: c.back.trim(), ...(card.tags ? { tags: card.tags } : {}) }));
       window.undoable(() => { deck.cards = deck.cards.flatMap(c => (c.id === card.id ? fresh : [c])); });
-      cardsUI.queue = [...fresh, ...cardsUI.queue.filter(c => c.id !== card.id)]; Object.assign(cardsUI, { flipped: false, typed: '', peeked: false });
+      const here = cardsUI.queue[0]?.id === card.id, rest = cardsUI.queue.filter(c => c.id !== card.id); // the student may be on another card by now
+      cardsUI.queue = here ? [...fresh, ...rest] : [...rest.slice(0, 1), ...fresh, ...rest.slice(1)];
+      if (here) Object.assign(cardsUI, { flipped: false, typed: '', peeked: false });
       save(); render();
     } catch (e) { if (!e.cancelled) toast(e.message); }
   };

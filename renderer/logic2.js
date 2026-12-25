@@ -119,7 +119,7 @@
       if (two === 'ue') return /^(en[tc]|l|ll|t)/.test(rest) && !/[qg]$/.test(pre) && !/^(bl|cl|gl|tr|d)$/.test(pre) || /^(cr|gr|f|d|fl)$/.test(pre) && /^e[lt]/.test(rest);
       if (two === 'uo') return !/q$/.test(pre); if (two === 'ui') return /^i(t(y|ous|ive|ion)|d(s|ity)?$|n(g|s?$|ed?$))/.test(rest) && !/(b|s|fr|r|q)$/.test(pre) || /^(fl)$/.test(pre);
       if (two === 'oe') return /^(p|co|cl|n)$/.test(pre) && /^(e[mtx]|el)/.test(rest); if (two === 'oa') return /^(oxid|ax|gen|koal|bo)/.test(s) && /^a$/.test(rest); if (two === 'oo') return /^c$/.test(pre) && /^o(p|r)/.test(rest) && /^coo(rd|pe)/.test(s) || /^(z)$/.test(pre) && /^olog/.test(rest);
-      if (two === 'eu') return /^(us|um|ums)$/.test(rest) && !/^(us)$/.test(s); if (two === 'ei') return /^(ity|ng)/.test(rest) || /^(prot|caff)$/.test(pre) && false || /^(at?h|d)$/.test(pre) && /^i[st]/.test(rest); if (two === 'ae') return false; if (two === 'ao') return true; if (two === 'yi') return true; if (two === 'ay') return false;
+      if (two === 'eu') return /^(us|um|ums)$/.test(rest) && !/^(us)$/.test(s); if (two === 'ei') return /^(ity|ng)/.test(rest) || /^(at?h|d)$/.test(pre) && /^i[st]/.test(rest); if (two === 'ae') return false; if (two === 'ao') return true; if (two === 'yi') return true; if (two === 'ay') return false;
       if (a === 'y' && /[aeiou]/.test(b)) return true;
       return false;
     };

@@ -8,7 +8,6 @@
   // Photos stay in memory only: they would make the saved data very big.
   const P = { run: null, i: 0, paper: [], scheme: [], paperImg: [], schemeImg: [], img: {}, names: {}, err: '' };
   const run = () => S.paperRuns.find(r => r.id === P.run);
-  const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const total = r => { const d = r.qs.filter(q => q.awarded != null); return { done: d.length, got: d.reduce((n, q) => n + q.awarded, 0), max: d.reduce((n, q) => n + q.marks, 0), all: r.qs.reduce((n, q) => n + q.marks, 0) }; };
   slots.practice = [() => '<div class="card row"><span class="grow">📄 <b>Do a past paper</b>: add the paper and its mark scheme. Answer one question at a time and get each one marked.</span><button class="btn small" data-act="go" data-view="paper">Open</button></div>', ...(slots.practice || [])];
 
@@ -65,7 +64,7 @@
     'paper-close': () => { keep(); P.run = null; render(); },
     'paper-del': el => { S.paperRuns = S.paperRuns.filter(r => r.id !== el.dataset.id); save(); render(); },
     'paper-jump': el => { keep(); const i = Number(el.dataset.i); if (run()?.qs[i]) { P.i = i; render(); $('#paper-q')?.scrollIntoView({ block: 'nearest' }); } },
-    'paper-ans': () => { keep(); const n = run().qs[P.i].n; chooseImages(list => { P.img[n] = [...(P.img[n] || []), ...list]; if (current === 'paper') render(); }); },
+    'paper-ans': () => { keep(); const n = run()?.qs[P.i]?.n; if (n == null) return; chooseImages(list => { P.img[n] = [...(P.img[n] || []), ...list]; if (current === 'paper') render(); }); },
     'paper-done': () => {
       const r = run(), t = total(r); if (!t.max) return;
       const pct = Math.round(t.got / t.max * 100);
@@ -108,7 +107,7 @@
       const r = { id: uid(), title: (title || name?.replace(/\.\w+$/, '') || `${about.subject} paper`).slice(0, 100), ...about, date: todayStr(), qs };
       const full = S.paperRuns.length >= 12;
       window.undoable(() => { S.paperRuns = [r, ...S.paperRuns].slice(0, 12); }); save(); // the oldest goes to Recently deleted, with its answers
-      Object.assign(P, { run: r.id, i: 0, paper: [], scheme: [], paperImg: [], schemeImg: [], img: {}, names: {}, err: '' });
+      Object.assign(P, { paper: [], scheme: [], paperImg: [], schemeImg: [], names: {}, err: '' }, P.run ? {} : { run: r.id, i: 0, img: {} }); // working in another paper meanwhile: stay in it
       toast((failed ? `Found ${many(qs.length, 'question')}, but ${many(failed, 'part')} of the paper could not be read.` : `Found ${many(qs.length, 'question')}.`) + (full ? ' Your oldest paper moved to Recently deleted (Settings).' : ''));
     } catch (e) { P.err = aiError(e); } finally { job.end(); }
     if (current === 'paper') render();

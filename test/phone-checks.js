@@ -294,6 +294,24 @@
     state.trash = []; state.paperRuns = [{ id: 'old36', title: 'Old', qs: [] }]; window.undoable(() => { state.paperRuns = []; }); ok('a removed paper is gone for good', state.trash[0]?.items[0].o.id === 'old36');
     // The tax sentence compares with the price without the tax.
     go('lab'); ['d', 'tax'].forEach((n, i) => changeActions.lab?.({ name: n, value: ['2', '1'][i], type: 'range', dataset: {} })); const t36 = view.textContent.match(/makes the price ([\d.]+) higher.*?the rest \(([-\d.]+)\)/); ok('tax share: ' + t36?.[0], t36 && Math.abs(Number(t36[1]) + Number(t36[2]) - 1) < 0.02 && Number(t36[1]) < 1 && Number(t36[2]) > 0);
+    // 1.43: line breaks stay when a card is edited, and its picture's name is kept.
+    state.decks = [{ id: 'd43', name: 'D', subject: 'Maths', cards: [{ id: 'c43', front: 'one\ntwo', back: 'b "q" <i>', box: 1, pic: 'p.png' }] }]; cardsUI.studying = null; cardsUI.open = 'd43'; cardsUI.panels.list = true; go('cards'); await wait(30);
+    const holder = document.createElement('div'); holder.innerHTML = '<div class="task"><button data-deck="d43" data-id="c43"></button></div>'; view.append(holder); actions['card-edit'](holder.querySelector('button')); submit('.edit-card'); await wait(30);
+    const c43 = state.decks[0].cards[0]; ok('editing a card lost a line break: ' + JSON.stringify(c43), c43.front === 'one\ntwo' && c43.back === 'b "q" <i>' && c43.pic === 'p.png');
+    // Cards that are only a picture: each is kept, and the same file again adds nothing.
+    const pick = window.api.cardsImport, dot = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', pics = ['a.png', 'b.png'].map(pic => ({ front: '(see picture)', back: 'Name it', img: dot, pic }));
+    state.decks = [{ id: 'o43', name: 'Pics', group: '', subject: 'Maths', cards: [{ id: 'old', front: '(see picture)', back: 'Name it', box: 1 }] }]; window.api.cardsImport = async () => ({ ok: true, data: [{ name: 'Pics', cards: pics }] });
+    for (let i = 0; i < 2; i++) await actions['anki-import'](document.createElement('button'));
+    const n43 = state.decks.flatMap(d => d.cards).map(c => c.pic).join(); ok('picture cards: ' + n43, n43 === 'a.png,b.png');
+    const b43 = document.createElement('button'); window.api.cardsImport = async () => { throw new Error('x'); }; await actions['anki-import'](b43); ok('the import button is stuck after an error', !b43.disabled); window.api.cardsImport = pick;
+    // A key held down does not run through the questions.
+    Object.assign(mcqUI, { phase: 'test', mode: 'learn', again: false, i: 0, picks: [0], ctx: { subject: 'Maths', level: 'alevel', topic: '' }, ends: Date.now() + 1e6, qs: [1, 2, 3].map(n => ({ id: 'k' + n, question: 'Q' + n, options: ['a', 'b', 'c', 'd'], answer: 0, why: '', subject: 'Maths', level: 'alevel', topic: 'T' })) }); go('mcq'); document.activeElement?.blur?.();
+    for (let i = 0; i < 4; i++) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', repeat: i > 0, bubbles: true })); ok('a held key skips questions: ' + mcqUI.i, mcqUI.i === 1);
+    state.activity = {}; actions['mcq-quit'](); ok('learning with multiple choice is not a revision day', state.activity[day] === 1);
+    // Splitting a card with "answer side first" on keeps the sides the right way round.
+    state.settings.cardReverse = true; const ai43 = window.api.chat; let said43 = ''; window.api.chat = async (c, m) => { said43 = m[1].content; return { ok: true, data: { cards: [{ front: 'f1', back: 'b1' }, { front: 'f2', back: 'b2' }] } }; };
+    state.decks = [{ id: 's43', name: 'S', subject: 'Maths', cards: [{ id: 'sc', front: 'FRONT43', back: 'BACK43', box: 1 }] }]; go('cards'); actions.study({ dataset: { id: 's43' } }); await wait(30); await actions['card-split'](document.createElement('button')); window.api.chat = ai43; state.settings.cardReverse = false;
+    ok('a split card is the wrong way round: ' + said43.slice(0, 90), /Front: FRONT43\nBack: BACK43/.test(said43) && state.decks[0].cards.length === 2); cardsUI.studying = null;
     window.confirm = was;
   }
 

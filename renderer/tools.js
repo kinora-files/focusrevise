@@ -8,9 +8,9 @@
   S.dataCache ||= {}; // the 30 newest: it grew for ever, and is part of every save
   if (Object.keys(S.dataCache).length > 30) S.dataCache = Object.fromEntries(Object.entries(S.dataCache).sort((a, b) => (b[1]?.t || 0) - (a[1]?.t || 0)).slice(0, 30));
   const net = (url, as) => window.api.netGet(url, as);
-  const loadScript = src => new Promise((ok, bad) => {
-    if (document.querySelector(`script[src="${src}"]`)) { ok(); return; }
-    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Could not load ' + src)); document.head.append(s);
+  const scripts = {}; // one wait for each: a second press while it loads waits too, and one that failed is tried again
+  const loadScript = src => scripts[src] ||= new Promise((ok, bad) => {
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { delete scripts[src]; s.remove(); bad(new Error('Could not load ' + src)); }; document.head.append(s);
   });
 
   // ---------- Diagram lab (economics) ----------

@@ -202,8 +202,6 @@ def antideriv(student, integrand, var='x'):
     ok = zero(diff(e, s) - P(integrand))
     return {'equal': bool(ok), 'hasC': bool({'c', 'C'} & {str(f) for f in e.free_symbols}), 'a': text(e)}
 
-def latex_of(expr):
-    return latex(side(expr), ln_notation=True)
 `;
 
 async function load() {
@@ -235,7 +233,6 @@ const ops = {
   check: ({ a, b }) => call('check', String(a), String(b)),
   steps: ({ lines }) => call('steps', (lines || []).map(String).slice(0, 40)),
   work: ({ op, expr, v }) => call('work', String(op), String(expr), String(v || 'x')),
-  latex: ({ expr }) => call('latex_of', String(expr)),
   antideriv: ({ a, b, v }) => call('antideriv', String(a), String(b), String(v || 'x')),
 };
 

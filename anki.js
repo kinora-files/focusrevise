@@ -66,14 +66,14 @@ function clozeCards(text) {
 // media(name) -> data URL or null. The first picture on a note goes on the card.
 // Returns a list: a note can make more than one card. both: Anki's "Basic (and reversed card)".
 function toCards(fields, media, plain, both) {
-  const src = media && fields.map(x => String(x).match(/<img[^>]*?src=["']?([^"'>]+)/i)).find(Boolean);
-  const img = src ? media(src[1]) : null;
+  const src = media && fields.map(x => String(x).match(/<img[^>]*?src=(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))/i)).find(Boolean); // "it's.jpg" has a ' in it
+  const pic = src && (src[1] || src[2] || src[3]).replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&'), img = pic ? media(pic) : null;
   const f = fields.map(x => (plain ? String(x || '').trim() : htmlToText(x))).map(x => (img ? x.replace(/\s*\[picture\]\s*/g, ' ').trim() : x));
   if (media && !f[1]) f[1] = f.slice(2).find(Boolean) || ''; // a note type with an empty second box ("Hint") keeps its answer further on
   if (img) { f[0] ||= '(see picture)'; f[1] ||= '(see picture)'; }
   const list = cardsOf(f), [card] = list;
   if (both && card && !card.note && !img && card.front !== card.back) return [card, { front: card.back, back: card.front }];
-  return img ? list.map(c => ({ ...c, img })) : list;
+  return img ? list.map(c => ({ ...c, img, pic })) : list; // pic: its file name tells two cards with the same words apart
 }
 function cardsOf(f) {
   const cloze = clozeCards(f[0]);
@@ -197,8 +197,11 @@ function mediaReader(files) {
     let n = name; try { n = decodeURIComponent(name); } catch { /* keep */ }
     const entry = files[index[n] ?? index[name]], mime = MIME[(n.split('.').pop() || '').toLowerCase()];
     if (!entry || !mime || used >= MAX_PICS) return null;
-    let b = entry();
-    if (b.length >= 4 && b.readUInt32LE(0) === 0xfd2fb528) b = zlib.zstdDecompressSync(b); // new packages compress each file
+    let b;
+    try {
+      b = entry();
+      if (b.length >= 4 && b.readUInt32LE(0) === 0xfd2fb528) b = zlib.zstdDecompressSync(b); // new packages compress each file
+    } catch { return null; } // one damaged picture must not stop the whole import
     if (b.length > MAX_PIC_BYTES) return null;
     used++;
     return `data:${mime};base64,${b.toString('base64')}`;

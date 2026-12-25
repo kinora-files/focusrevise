@@ -267,17 +267,17 @@ assert.ok(L.PROMPTS.mark({ subject: 'Maths', level: 'gcse', board: 'AQA', questi
       return k === 'Bearer g3' ? reply(200, { choices: [{ message: { content: '{"ok":2}' } }] }) : reply(429, { error: { message: 'quota' } }); };
     const tries = [{ provider: 'gemini', key: 'g1' }, { provider: 'gemini', key: 'g2' }, { provider: 'groq', key: 'g3' }];
     const r = await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true });
-    assert.deepStrictEqual(r, { ok: true, data: { ok: 2 } });
+    assert.deepStrictEqual(r, { ok: true, data: { ok: 2 }, by: 'groq' });
     assert.deepStrictEqual(calls, ['g1', 'g2'].flatMap(k => ['gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-flash-lite-latest'].map(x => `Bearer ${k} ${x}`)).concat('Bearer g3 openai/gpt-oss-120b'));
     // All out of quota: flagged as the limit, with the friendly message
     const r2 = await chatWithBackups(tries.slice(0, 2), [{ role: 'user', content: 'hi' }]);
     assert.strictEqual(r2.ok, false); assert.strictEqual(r2.limit, true); assert.match(r2.error, /limit/);
     // Gemini's bad-key 400 counts as a refused key: move on to the next one
     global.fetch = async (url, o) => o.headers.Authorization === 'Bearer g3' ? reply(200, { choices: [{ message: { content: '{"ok":3}' } }] }) : reply(400, [{ error: { message: 'API key not valid. Please pass a valid API key.' } }]);
-    assert.deepStrictEqual(await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true }), { ok: true, data: { ok: 3 } });
+    assert.deepStrictEqual(await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true }), { ok: true, data: { ok: 3 }, by: 'groq' });
     // A reply that takes too long (timeout) also moves on to the next provider
     global.fetch = async (url, o) => { if (o.headers.Authorization === 'Bearer g3') return reply(200, { choices: [{ message: { content: '{"ok":4}' } }] }); throw Object.assign(new Error('slow'), { name: 'TimeoutError' }); };
-    assert.deepStrictEqual(await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true }), { ok: true, data: { ok: 4 } });
+    assert.deepStrictEqual(await chatWithBackups(tries, [{ role: 'user', content: 'hi' }], { json: true }), { ok: true, data: { ok: 4 }, by: 'groq' });
     // A non-quota error stops at once
     calls.length = 0; global.fetch = async () => reply(400, { error: { message: 'bad' } });
     const r3 = await chatWithBackups(tries, [{ role: 'user', content: 'hi' }]);

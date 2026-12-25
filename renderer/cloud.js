@@ -145,8 +145,9 @@
       } catch (e) { if (!confirm(`This device's data could not be backed up first (${e.message}). Replace it anyway?`)) throw new Error('Restore cancelled.'); }
       const parsed = unslim(JSON.parse(data));
       if (f.snap) Logic.freshen(parsed);
-      Object.keys(S).forEach(k => delete S[k]); Object.assign(S, fromSaved(parsed));
-      if (save() === false) throw new Error('This device ran out of space for the backup.');
+      const mine = { ...S }, put = x => { Object.keys(S).forEach(k => delete S[k]); Object.assign(S, x); };
+      put(fromSaved(parsed));
+      if (save() === false) { put(mine); save(); throw new Error('This device ran out of space for the backup. Your old work is still here.'); } // in memory as well as on the disk
       await flushSave(); lastSent = ''; localStorage.removeItem(SEEN); lastSeen = null;
       toast('Restored. Reloading…'); setTimeout(() => location.reload(), 600);
     } catch (e) { C.err = offline(e) ? 'No internet connection. Nothing was changed.' : plain(e); C.busy = ''; paint(); }

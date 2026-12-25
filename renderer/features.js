@@ -14,7 +14,7 @@ function gradeCalc() {
     <div class="row" style="margin-top:10px"><label>My mark <input type="number" min="0" data-act-change="grade-calc" name="got" value="${esc(g.got)}" style="width:100px"></label>
       <label>Out of <input type="number" min="1" data-act-change="grade-calc" name="max" value="${esc(g.max)}" style="width:100px"></label>
       <label>Level <select data-act-change="grade-calc" name="level">${opts(LEVELS, lv)}</select></label>
-      ${pct !== null && pct >= 0 && pct <= 100 ? `<span class="big-num" style="font-size:1.4em">${Math.round(pct)}% ≈ grade ${esc(Logic.grade(pct, lv))}</span>` : ''}</div>
+      ${pct !== null && pct >= 0 && pct <= 100 ? `<span class="big-num" style="font-size:1.4em">${Math.round(pct)}% ≈ grade ${esc(Logic.grade(pct, lv))}</span>` : pct !== null ? '<span class="bad-text">The mark must be between 0 and the total.</span>' : ''}</div>
     <p class="muted">An estimate using typical grade boundaries. Real boundaries change every year and for every paper: check your board's published boundaries.</p></details>`;
 }
 
@@ -315,7 +315,7 @@ function addTasks(list) {
   return fresh.length;
 }
 actions['exam-plan'] = el => {
-  const e = state.exams.find(x => x.id === el.dataset.id);
+  const e = state.exams.find(x => x.id === el.dataset.id); if (!e) { render(); return; } // deleted on another device
   const plan = Logic.examPlan(e, planTopics(e.subject), todayStr());
   if (!plan.length) { toast('The exam is too soon for a plan. Do a mock exam instead.'); return; }
   const topics = planTopics(e.subject).length;

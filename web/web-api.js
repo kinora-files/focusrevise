@@ -277,7 +277,7 @@
       updateStatus: () => (first ||= check()),
       updateCheck: check,
       updateInstall: async () => {
-        if (!upd.apk || !U) return;
+        if (!upd.apk || !U || upd.state === 'downloading') return; // pressed twice
         const h = await U.addListener('progress', p => set({ state: 'downloading', percent: p.percent < 0 ? null : p.percent }));
         set({ state: 'downloading', percent: 0 });
         try { await U.install({ url: upd.apk }); set({ state: 'ready', note: 'opened' }); }

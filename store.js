@@ -34,7 +34,8 @@ function setup(dir, log = () => {}) {
       // Read it back: a full or failing disk (or a cloud folder) can leave a copy that won't open.
       if (fs.readFileSync(target, 'utf8') !== text) { fs.rmSync(target, { force: true }); throw new Error('the copy was damaged and has been removed'); }
       copies(folder).slice(max).forEach(f => fs.rmSync(path.join(folder, f), { force: true }));
-    } catch (e) { log('backup copy:', e.message); } // the work itself is saved: a failed copy is not a failed save
+      return true;
+    } catch (e) { log('backup copy:', e.message); return false; } // the work itself is saved: a failed copy is not a failed save
   }
   let lastCopy = fs.existsSync(path.join(backups, copyName())) ? day() : ''; // restarting the app must not replace today's copy
 
@@ -74,8 +75,7 @@ function setup(dir, log = () => {}) {
       if (held) putAside(); // still locked: not saved, and the app says so
       writeAtomic(file, text);
       if (lastCopy !== day()) {
-        lastCopy = day();
-        keepCopies(backups, text, 14);
+        if (keepCopies(backups, text, 14)) lastCopy = day(); // not made: tried again at the next save
         const extra = config().folder;
         if (extra) keepCopies(extra, text, 30);
       }
