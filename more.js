@@ -293,6 +293,10 @@
       '🃏 A mark or explanation that comes late never lands on another question. English set texts are now kept on the phone and the web.',
       '🔧 Many small fixes to Google backup, sync, the voice tutor and the study room. Please update all your devices.',
     ],
+    '1.46.0': [
+      '🔁 New button: Similar question. Get the same type of question with different numbers, right under the one you did.',
+      '✅ Clearer mark schemes. Marks sit under the part they belong to, fractions and roots no longer break, and answers show one step on each line.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });
