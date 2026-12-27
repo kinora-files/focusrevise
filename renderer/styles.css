@@ -435,6 +435,7 @@ mark.earned { background: #bfe8c4; color: #14301a; border-radius: 4px; padding: 
 .today li > .grow { flex: 1 1 calc(100% - 60px); }
 @media (min-width: 761px) { .today li > .grow { flex: 1 1 0; } }
 #paper-q textarea { font-weight: normal; margin-top: 6px; }
+.part-head { margin: 10px 0 2px; }
 .q-text { white-space: pre-line; }
 /* Short menu: the main pages, the rest folded under "More pages". */
 .nav-sum { list-style: none; padding: 7px 12px; border-left: 4px solid transparent; border-radius: 10px; cursor: pointer; font-size: .95em; color: var(--muted); }

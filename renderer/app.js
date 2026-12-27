@@ -127,6 +127,13 @@ function breakLong(root) {
   while (walker.nextNode()) if (/\S{28,}/.test(walker.currentNode.data)) found.push(walker.currentNode.parentElement);
   for (const el of found) if (!el.closest(MATH_SKIP)) el.classList.add('long-word');
 }
+// One piece of maths into el. False when it can't be drawn, even mended: then it is written out as text, not red code.
+function drawTex(tex, el, displayMode, big) {
+  for (const t of [tex, Logic.mendTex(tex)]) {
+    try { katex.render(big ? `\\displaystyle ${t.replace(/\^(\{\s*-?\s*)?\\d?frac/g, '^$1\\tfrac')}` : t, el, { throwOnError: true, displayMode, strict: 'ignore' }); return true; } catch { /* try the next */ }
+  }
+  el.replaceChildren(...plainPowers(Logic.plainTex(tex))); return false;
+}
 // Turn LaTeX in the page into real maths (KaTeX, bundled so it works offline).
 const MATH_SKIP = 'script, style, textarea, input, select, option, code, pre, .katex, svg, [contenteditable]';
 // big: for print. Full-size fractions, and a fraction used as a power is one size up, so x^(3/2) can be read on paper.
@@ -144,10 +151,7 @@ function renderMath(root, big) {
     for (const s of segs) {
       if (s.tex === undefined) { frag.append(...plainPowers(s.text)); continue; }
       const span = document.createElement('span');
-      // LaTeX that KaTeX can't read (e.g. a made-up command from the AI) shows as plain text, not red code.
-      const tex = big ? `\\displaystyle ${s.tex.replace(/\^(\{\s*-?\s*)?\\d?frac/g, '^$1\\tfrac')}` : s.tex;
-      try { katex.render(tex, span, { throwOnError: true, displayMode: s.display, strict: 'ignore' }); }
-      catch { span.textContent = s.tex.replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, ''); }
+      drawTex(s.tex, span, s.display, big);
       frag.append(span);
     }
     n.replaceWith(frag);
@@ -1239,6 +1243,11 @@ const SOURCE = { fresh: 'New numbers', bank: 'Question bank', ai: 'AI-written (s
 const hintsOpen = new Map();
 const hintsLeft = q => Logic.hints(q).length - (hintsOpen.get(q.id || q) || 0) > 0;
 const hintList = q => Logic.hints(q).slice(0, hintsOpen.get(q.id || q) || 0).map((h, i) => `<p class="cmd">💡 <b>Hint ${i + 1}:</b> ${esc(h)}</p>`).join('');
+// A mark scheme under its parts, with what M1, A1 and B1 mean. An answer with one step on each line.
+const SCHEME_KEY = 'M1 = a mark for the method. A1 = a mark for the right answer. B1 = a mark for one right fact or value.';
+const schemeHtml = q => Logic.schemeParts(q).map(p => (p.part ? `<p class="part-head"><b>Part ${esc(p.part)}</b> <span class="muted">${p.marks} mark${p.marks === 1 ? '' : 's'}</span></p>` : '') + list(p.lines)).join('')
+  + ((q.mark_scheme || []).some(l => /^\s*[MAB]\d\b/.test(str(l))) ? `<p class="muted">${SCHEME_KEY}</p>` : '');
+const answerHtml = q => `<p style="white-space:pre-line">${esc(Logic.answerSteps(q))}</p>${graphBox(q.answer_graph)}`;
 function renderQuestions(qs, src) {
   if (!qs.length) return '<p class="muted">No questions found. Try another topic, or allow longer questions.</p>';
   return qs.map((q, i) => `<div class="card q-card" data-src="${src}" data-i="${i}">
@@ -1249,10 +1258,11 @@ function renderQuestions(qs, src) {
     <div class="row"><button class="btn small" data-act="q-mark">✍️ Answer &amp; get AI-marked</button>
       <button class="btn ghost small" data-act="q-self">✔ Mark it myself (no AI)</button>
       ${hintsLeft(q) ? '<button class="btn ghost small" data-act="q-hint">💡 Hint</button>' : ''}
-      ${q.source === 'fresh' ? '<button class="btn ghost small" data-act="q-again">🔁 Same question, new numbers</button>' : q.source === 'bank' ? '' : `<button class="link" data-act="bank-del" data-id="${esc(q.id)}">Remove from bank</button>`}</div>
+      ${q.source === 'fresh' ? '<button class="btn ghost small" data-act="q-again">🔁 Same question, new numbers</button>' : `<button class="btn ghost small" data-act="q-similar" title="The same type of question with different numbers">🔁 Similar question</button>`}
+      ${q.source === 'fresh' || q.source === 'bank' ? '' : `<button class="link" data-act="bank-del" data-id="${esc(q.id)}">Remove from bank</button>`}</div>
     <div class="hints" aria-live="polite">${hintList(q)}</div><div class="self"></div>
-    <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
-    ${q.model_answer ? `<details><summary>Show model answer</summary><p style="white-space:pre-line">${esc(q.model_answer)}</p>${graphBox(q.answer_graph)}</details>` : ''}</div>`).join('');
+    <details style="margin-top:8px"><summary>Show mark scheme</summary>${schemeHtml(q)}</details>
+    ${q.model_answer ? `<details><summary>Show model answer</summary>${answerHtml(q)}</details>` : ''}</div>`).join('');
 }
 const scored = new WeakSet(); // questions already counted in My progress
 // Self-marking with the mark scheme: tick points, or pick the level. Works offline.
@@ -1416,7 +1426,8 @@ function cardText(el, keepMaths = false) {
 }
 
 // Practice questions the AI wrote: tidy them, keep only those on the topics typed, save new ones to the bank.
-function aiPractice(list, d, max) {
+// same: a similar question was asked for, so only an exact copy counts as a repeat.
+function aiPractice(list, d, max, same = false) {
   const parts = Logic.topicParts(d.topic);
   const lines = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split('\n') : []).map(x => (str(x) || String(x ?? '')).trim()).filter(Boolean);
   const made = list.filter(q => str(q?.question) && Number(q.marks) > 0).map(q => ({
@@ -1429,7 +1440,10 @@ function aiPractice(list, d, max) {
     .filter(q => Logic.topicMatch(q, parts));
   // Never the same question again: not from the bank, not from a past paper added here, not twice in one set.
   const had = [...allBank().filter(q => q.subject === d.subject).map(q => q.question), ...(state.paperRuns || []).flatMap(r => r.qs.map(q => q.question))];
-  const fresh = made.filter(q => !had.some(h => Logic.tooClose(q.question, h)) && had.push(q.question));
+  const bare = t => String(t).toLowerCase().replace(/\\[()]|\s+/g, ''), repeat = same ? (a, b) => bare(a) === bare(b) : Logic.tooClose;
+  // Maths that can't be drawn makes a mark scheme no one can read: those questions go, unless there is nothing else.
+  const el = document.createElement('span'), clear = q => [q.question, q.case_study, q.model_answer, ...q.mark_scheme].every(t => Logic.mathSegments(t).every(s => s.tex === undefined || !window.katex || drawTex(s.tex, el)));
+  const good = made.filter(clear), fresh = (good.length ? good : made).filter(q => !had.some(h => repeat(q.question, h)) && had.push(q.question));
   if (!fresh.length) throw new Error('The AI only wrote questions you have had before, or off your topic. Press the button again.');
   state.bank.push(...fresh); save();
   return fresh;
@@ -1464,6 +1478,22 @@ async function writeQuestions(d, count, max, difficulty, btn, have = []) {
   const good = await checkAnswers(list, d, btn);
   if (!good.length) throw new Error('The questions the AI wrote had mistakes in them, so they were thrown away. Press the button again.');
   return aiPractice(good, d, max);
+}
+
+// One more question of the same type as q, with new numbers. Checked and saved like any other the AI writes.
+async function similarQuestion(q, btn) {
+  const d = { subject: q.subject, level: q.level, board: state.settings.board, topic: '' }, marks = Math.max(1, Number(q.marks) || 1);
+  const avoid = state.bank.filter(x => x.like === (q.like || q.id)).slice(-4).map(x => x.question);
+  // The chapters stay as they were: the method is the same. A question in the wrong size is not the same question.
+  const ask = async () => (await askBatches([0], () => Logic.PROMPTS.similar(q, d.subject, d.level, d.board, avoid), btn)).slice(0, 1).filter(x => Number(x.marks) === marks)
+    .map(x => ({ ...x, topic: q.topic, topics: q.topics || [], chapters: q.chapters || [], type: q.type || x.type }));
+  for (let i = 0; i < 2; i++) {
+    const good = await checkAnswers(await ask(), d, btn);
+    if (!good.length) continue;
+    const [n] = aiPractice(good, d, marks, true); n.like = q.like || q.id; save();
+    return n;
+  }
+  throw new Error('The AI got the new question wrong twice, so it was thrown away. Press the button again.');
 }
 
 // The latest questions on these topics, so the AI can steer away from them.
@@ -1912,6 +1942,19 @@ const actions = {
     if (!n) return;
     qs[i] = n; state.seen = [...state.seen, n.id].slice(-2000); save(); render();
     const now = view.querySelector(`[data-src="${box.dataset.src}"][data-i="${i}"]`); now?.scrollIntoView({ block: 'start' }); now?.querySelector('[data-act=q-again]')?.focus({ preventScroll: true });
+  },
+  'q-similar': async el => {
+    const box = el.closest('[data-src]'), src = box.dataset.src, q = qList(src)[box.dataset.i]; if (!q) return;
+    if (src === 'practice' && practiceUI.mockEnd) { toast('Finish the timed mini-mock first.'); return; }
+    let n; try { n = await similarQuestion(q, el); } catch (e) { toast(e.cancelled ? 'Stopped.' : e.message, 6000); return; }
+    // Put right under the one it is like. From another page's list it opens in Practice questions.
+    state.seen = [...state.seen, n.id].slice(-2000); save();
+    if (src !== 'practice' && current === 'library' && !practiceUI.data) { Object.assign(practiceUI, { data: { questions: [n] }, ctx: { subject: n.subject, level: n.level, board: state.settings.board, topic: n.topic }, html: '', mockEnd: 0 }); go('practice'); }
+    const qs = practiceUI.data?.questions || [], at = qs.indexOf(q);
+    if (at >= 0 && !practiceUI.mockEnd) qs.splice(at + 1, 0, n);
+    if (current !== 'practice' || !qs.includes(n)) { toast('Your similar question is ready. It is saved in your question bank.', 6000); return; }
+    render(); toast('Here is a similar question with new numbers.');
+    view.querySelector(`[data-src="practice"][data-i="${qs.indexOf(n)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
   'q-hint': el => {
     const box = el.closest('[data-src]'), q = qList(box.dataset.src)[box.dataset.i], out = box.querySelector('.hints');

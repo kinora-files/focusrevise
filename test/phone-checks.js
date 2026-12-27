@@ -346,6 +346,18 @@
     window.confirm = was; window.api.chat = chat;
   }
 
+  // ---------- Clear mark schemes and "Similar question" ----------
+  {
+    const keep = { chat: window.api.chat, bank: state.bank, seen: state.seen }, sum = (n, extra) => ({ id: 's' + n, subject: 'Maths', level: 'gcse', topic: 'Algebra', chapters: [], marks: 2, type: 'calc', question: '(a) Solve \\(x + ' + n + ' = 9\\). [1]\n(b) Write \\(' + n + 'x\\) in full. [1]', case_study: '', graph: null, answer_graph: null, mark_scheme: ['A1 for \\(\\text{\\frac{' + n + '}{x}}\\) (1)', 'B1 for x (1)'], model_answer: '\\(x = 1\\)', source: 'ai', ...extra });
+    const q1 = sum(5); state.bank = [q1]; practiceUI.data = { questions: [q1, sum(7)] }; practiceUI.mockEnd = 0; go('practice');
+    ok('mark scheme under its parts', view.querySelectorAll('.q-card[data-i="0"] .part-head').length === 2 && /M1 = /.test(view.querySelector('.q-card[data-i="0"]').textContent));
+    ok('mended fraction', await until(() => view.querySelector('.q-card[data-i="0"] li .mfrac')));
+    window.api.chat = async (c, m) => ({ ok: true, data: /A student has just done/.test(m[1].content) ? { questions: [sum(6)] } : { checks: [{ n: 1, ok: true, stars: 2 }] } });
+    click('.q-card[data-i="0"] [data-act=q-similar]');
+    ok('similar question goes right under its own', await until(() => practiceUI.data.questions.length === 3) && /\+ 6/.test(practiceUI.data.questions[1].question) && practiceUI.data.questions[1].like === 's5' && state.bank.length === 2);
+    practiceUI.data = null; window.api.chat = keep.chat; state.bank = keep.bank; state.seen = keep.seen; go('home');
+  }
+
   // ---------- The 1.45 audit ----------
   {
     const was = window.confirm, chat = window.api.chat; window.confirm = () => true;

@@ -227,7 +227,7 @@
     const end = () => { const m = run.match(/^([\s\S]*?)(\s*)$/); out += /\\[a-zA-Z]/.test(m[1]) ? `\\(${m[1]}\\)${m[2]}` : run; run = ''; };
     toks.forEach((w, n) => {
       if (n % 2) { if (w === '\n') end(); if (run) run += w; else out += w; return; }
-      if (!isMaths(w)) { end(); out += w; return; }
+      if (!isMaths(w) || (run && n === toks.length - 1 && /^\(\d\)$/.test(w))) { end(); out += w; return; } // "(1)" at the end is the mark, not part of the sum
       const k = core(w); run += k;
       if (k !== w) { end(); out += w.slice(k.length); }
     });
@@ -242,6 +242,7 @@
   const fixBreaks = t => {
     let s = String(t || '').replace(/(\\\(\s*)?(?<!\\sqrt)\[(\d+)(?: marks?)?\](?:\s*\\\))?/gi, (m, o, n) => (!o === !/\\\)$/.test(m) ? `[${n}]` : m));
     if (/\\\\\(/.test(s)) s = s.replace(/\\\\/g, '\\');
+    s = s.replace(/(?<!\\)\\\\(?=(?:[dt]?frac|sqrt|times|div|pm|leq?|geq?|neq|approx|theta|pi|text|mathrm)(?![a-z]))/g, '\\'); // "\\frac" is a doubled backslash, never a new line
     s = s.replace(/\\\(\s*(\([a-h]\))\s*\\\)/g, '$1').replace(/\\([A-Z]{1,4})\\(?=[\s.,;]|$)/g, '\\($1\\)'); // "\( (a) \)" and "\AB\"
     // Maths opened with \( but closed with $ or \>.
     s = s.replace(/(?<!\\)\\(?=\s[A-Z][a-z]+ [a-z])/g, '\\)'); // "\\(x = 3\\ For part (b)"
@@ -269,8 +270,8 @@
 - Use realistic, awkward-but-fair numbers and real contexts where the paper would (money, speed, recipes, shapes). Never "Solve x + 2 = 5"-style warm-ups at A-level.
 - "Show that" parts give the answer, so a later part can use it.
 - Never use "levels" or a case study: type is "calc" for any working, "points" only for 1-mark answers.
-- "mark_scheme" uses official notation, one line per mark: "M1 for 3x = 12 (1)", "A1 for x = 4 (1)", "B1 for ... (1)", "ft" where follow-through is allowed, and accept ranges for read-off or rounded answers. Every line is worth exactly (1), so the number of lines must equal "marks", and the lines for each part must add up to that part's [marks].
-- "model_answer" shows full working, line by line, as a top student would write it. It is the finished answer: no second thoughts, corrections or notes to yourself.
+- "mark_scheme" uses official notation, one line per mark: "M1 for 3x = 12 (1)", "A1 for x = 4 (1)", "B1 for ... (1)", "ft" where follow-through is allowed, and accept ranges for read-off or rounded answers. Every line is worth exactly (1), so the number of lines must equal "marks", and the lines for each part must add up to that part's [marks]. Keep the parts in order. Every line must make sense by itself and show the actual maths: "M1 for expanding to \\(2px - p\\sqrt{x} - 6\\sqrt{x} + 3\\) (1)", never "M1 for expanding correctly". The last A1 of a part gives the complete final answer in exactly the form the question asks for, the whole of it inside one \\( ... \\).
+- "model_answer" shows full working, as a top student would write it: "(a)" on its own line, then one step on each new line, then the final answer of that part on its own line in exactly the form the question asks for (the complete fraction, not only its numerator). Then "(b)", and so on. It is the finished answer: no second thoughts, corrections or notes to yourself.
 - Never explain a term or method inside the question ("magnitude, or length,"): a real paper does not. Points are plain capitals, \\(A\\), never bold; all maths goes inside \\( ... \\).
 - If you ask for a form such as "a, b and c are integers", check your own answer really has that form. Check a maximum or minimum with the second derivative.
 - Stay inside this course. A-level Maths has no scalar (dot) or cross product, no vector equations of lines, no proof by induction, complex numbers, matrices, volumes of revolution, Maclaurin series or other Further Maths. Find angles between vectors with the cosine rule on the three lengths. GCSE has no calculus, logarithms or radians.
@@ -386,18 +387,31 @@ Reply with ONLY JSON: {"questions": [{"stars": number, "chapters": [string], "to
  "mark_scheme": ["one creditworthy point per item, written like an official mark scheme, with (1) marks"],
  "model_answer": string, "answer_graph": object or null}]}` },
     ],
+    // The same question again with new numbers, so the student can practise the method.
+    similar: (q, subject, level, board, avoid = []) => [
+      { role: 'system', content: `You are a senior ${board} examiner who writes ${LEVEL_NAMES[level] || level} ${subject} papers.\n${STYLE}` },
+      { role: 'user', content: `A student has just done the question below and wants to practise the same method again. Write 1 question of the same type.
+Keep: what is asked, the method, the parts and their order, the marks of each part (${q.marks} in total), the difficulty and the wording style.
+Change: every number, so that the working and all the answers are different.${isMaths(subject) ? '' : ' If it has no numbers, change the example, the context or the case study instead, and test the same skill.'} You may change letters, names and the context.
+Choose the new numbers so the answers come out as neatly as in the original. Work it all out yourself before you reply. Where the mark scheme below is vague, write clearer lines.
+QUESTION: ${q.case_study ? `${q.case_study}\n` : ''}${q.question}${q.graph ? `\nGraph: ${JSON.stringify(q.graph).slice(0, 900)}` : ''}
+MARK SCHEME: ${(q.mark_scheme || []).join('\n').slice(0, 3000)}
+${isMaths(subject) ? `${MATHS}\n` : ''}${GRAPH}${avoid.length ? `\nUse different numbers from these too:\n${avoid.map(a => `- ${a.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}` : ''}
+"answer_graph": the diagram a full-mark answer would draw (same format), only if the answer needs one, else null.
+Reply with ONLY JSON: {"questions": [{"stars": number, "chapters": [string], "topic": string, "topics": [string], "question": string, "marks": number, "type": "points" | "calc" | "levels", "case_study": string, "graph": object or null, "mark_scheme": [string], "model_answer": string, "answer_graph": object or null}]}` },
+    ],
     // A second, different AI solves each question again before the student sees it.
     checkAnswers: (qs, subject, level, board, topic = '') => [
       { role: 'system', content: `You check new ${board} ${LEVEL_NAMES[level] || level} ${subject} questions before students see them. Be exact and sceptical: a wrong question harms a student. Do not be kind to the writer.` },
       { role: 'user', content: `For each question: solve it yourself from the question alone, BEFORE reading the given answer. Then compare.
-"ok" is false if any of these is true: a given answer is wrong or incomplete; something it says to show is not true; information is missing or contradicts itself; it refers to a figure that is not given here; it has no answer, or more than one when it asks for one; an estimate does not match what the asked-for method gives (work out a series or rounded method digit by digit; do not quote the true value); it needs a method outside this course (A-level Maths has no scalar or cross product, vector equations of lines, proof by induction, complex numbers, matrices, volumes of revolution or Maclaurin series; GCSE has no calculus, logarithms or radians); for multiple choice, the marked option is wrong or a second option is also right.
+"ok" is false if any of these is true: a given answer is wrong or incomplete, or is not in the form the question asks for; a line of the mark scheme is wrong, makes no sense, or does not agree with the answer; something it says to show is not true; information is missing or contradicts itself; it refers to a figure that is not given here; it has no answer, or more than one when it asks for one; an estimate does not match what the asked-for method gives (work out a series or rounded method digit by digit; do not quote the true value); it needs a method outside this course (A-level Maths has no scalar or cross product, vector equations of lines, proof by induction, complex numbers, matrices, volumes of revolution or Maclaurin series; GCSE has no calculus, logarithms or radians); for multiple choice, the marked option is wrong or a second option is also right.
 For an essay or a question with no single answer, "ok" is false only if a fact, date, definition or figure in it is wrong, or the answer does not fit the question.
 ${bookOnly(topic)}"ok" is true if the answer is right, even if you would word it another way or accept an equivalent form.
 "working": your own solution of every part, each step on its own line, done from the question alone. Test what it claims with numbers (gradients, the sign of the second derivative, the values in the equation).
 "answer": your own final answer(s), short. "problem": what is wrong, in one sentence, else "".
 ${STARS}
 
-${qs.map((q, i) => `QUESTION ${i + 1}${q.marks ? ` (${q.marks} marks)` : ''}\n${q.case_study || q.data || ''}\n${q.question}${q.graph ? `\nGraph shown: ${JSON.stringify(q.graph).slice(0, 700)}` : ''}${q.options ? `\nOptions: ${q.options.map((o, j) => `${'ABCD'[j]}) ${o}`).join('; ')}\nMARKED AS RIGHT: ${'ABCD'[q.answer]}` : ''}\nGIVEN ANSWER: ${String(q.model_answer || q.why || (q.mark_scheme || []).join('; ')).slice(0, 5000)}`).join('\n\n')}
+${qs.map((q, i) => `QUESTION ${i + 1}${q.marks ? ` (${q.marks} marks)` : ''}\n${q.case_study || q.data || ''}\n${q.question}${q.graph ? `\nGraph shown: ${JSON.stringify(q.graph).slice(0, 700)}` : ''}${q.options ? `\nOptions: ${q.options.map((o, j) => `${'ABCD'[j]}) ${o}`).join('; ')}\nMARKED AS RIGHT: ${'ABCD'[q.answer]}` : ''}\nGIVEN ANSWER: ${String(q.model_answer || q.why || (q.mark_scheme || []).join('; ')).slice(0, 5000)}${q.model_answer && q.mark_scheme?.length ? `\nMARK SCHEME: ${q.mark_scheme.join('; ').slice(0, 2500)}` : ''}`).join('\n\n')}
 
 Check all ${qs.length}: one entry in "checks" for each question.
 Reply with ONLY JSON: {"checks": [{"n": question number, "working": string, "answer": string, "ok": boolean, "problem": string, "stars": number}]}` },
@@ -576,10 +590,11 @@ Reply with ONLY JSON:
     paperSplit: { title: 's', questions: [{ n: 's', question: 's', marks: 'n', case: 's', scheme: ['s'], type: 'points|calc|levels', topic: 's' }] },
   };
   // Each prompt carries its shape. Marking and maths questions think longer: their answers must be worked out right.
+  SHAPES.similar = SHAPES.practice;
   const shapeOf = (k, ...a) => shape(typeof SHAPES[k] === 'function' ? SHAPES[k](...a) : SHAPES[k]);
   Object.keys(SHAPES).filter(k => PROMPTS[k]).forEach(k => {
     const make = PROMPTS[k];
-    PROMPTS[k] = (...a) => Object.assign(make(...a), { schema: shapeOf(k, ...a), ...(k === 'practice' && isMaths(a[1]) ? { effort: 'high' } : k === 'mark' || k === 'checkAnswers' ? { effort: 'medium' } : {}) });
+    PROMPTS[k] = (...a) => Object.assign(make(...a), { schema: shapeOf(k, ...a), ...((k === 'practice' || k === 'similar') && isMaths(a[1]) ? { effort: 'high' } : k === 'mark' || k === 'checkAnswers' ? { effort: 'medium' } : {}) });
   });
 
   // ---------- Question bank ----------
@@ -666,6 +681,31 @@ Reply with ONLY JSON:
       if (m) points.push({ text: t, marks: m });
     }
     return { points, cap };
+  }
+  // The mark scheme under the part each line belongs to, worked out from the marks in the question: "(a) ... [3]" owns the first 3 marks.
+  // One group with no name when the marks don't fit, or the lines already name their parts.
+  function schemeParts(q) {
+    const lines = (Array.isArray(q.mark_scheme) ? q.mark_scheme : []).map(String), one = [{ part: '', marks: 0, lines }], parts = [];
+    let a = '', b = '';
+    for (const m of String(q.question || '').matchAll(/(?:^|\n|\]\s*)\s*\(([a-h])\)|\((i{1,3}|iv|v)\)|\[(\d+)\]/g)) {
+      if (m[1]) { a = `(${m[1]})`; b = ''; } else if (m[2]) b = `(${m[2]})`; else parts.push({ part: a + b, marks: Number(m[3]), lines: [] });
+    }
+    if (parts.length < 2 || parts.some(p => !p.part) || lines.some(l => /^\s*(part\s*)?\([a-h]\)/i.test(l))) return one;
+    let n = 0, left = parts[0].marks;
+    for (const l of lines) {
+      const m = schemePoints([l]).points[0]?.marks || 0;
+      while (m && !left && n < parts.length - 1) left = parts[++n].marks;
+      if (m > left) return one;
+      left -= m; parts[n].lines.push(l);
+    }
+    return n === parts.length - 1 && !left ? parts : one;
+  }
+  // A worked answer written as one block: one step on each line, and a gap before the next part. Full stops inside maths are left alone.
+  function answerSteps(q) {
+    const t = String(q.model_answer || '');
+    if (!(isMaths(q.subject) || q.type === 'calc') || t.split('\n').length > 3) return t;
+    return t.split(/(\\\([\s\S]*?\\\))/).map((x, i, all) => (i % 2 ? x : x.replace(/([.;])[ \t]+(?=[A-Z]|\([a-h]\)\s|$)/g, (m, c, at) => (at + m.length < x.length || i < all.length - 1 ? c + '\n' : c))))
+      .join('').replace(/\n\s*((?:for )?part \([b-h]\)|\([b-h]\)\s)/gi, '\n\n$1').replace(/\n{3,}/g, '\n\n').trim();
   }
   // Up to three hints for a question, from its own mark scheme: how to set it out, how to start, then one real step.
   // Works with no AI. The full answer never shows, except when the scheme is a single point: then there is no last hint.
@@ -944,7 +984,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     'how far': 'Weigh up both sides, then give your judgement.',
   };
   function commandWord(question) {
-    const q = String(question || '').toLowerCase();
+    const q = String(question || '').toLowerCase().replace(/\bgive (your|the|all|each|both) (final )?(answer|solution|value|root|coordinate)s?\b/g, ' '); // how to write the answer, not what to do
     // The word that starts a sentence is the command: "the role of the state. Evaluate..." asks to evaluate.
     const first = at => { let b = null; for (const w of Object.keys(COMMAND_WORDS)) { const i = q.search(new RegExp(at + `\\b${w}\\b`)); if (i >= 0 && (!b || i < b.i)) b = { i, word: w }; } return b; };
     const best = first('(?<=^|[.?!:;)\\]\\n]\\s*)') || first('');
@@ -1067,6 +1107,47 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     if (last < s.length) out.push({ text: s.slice(last) });
     return out;
   };
+  // Maths the AI wrote wrongly, mended where there is only one thing it can mean: a \text{} round real maths, a missing or extra bracket.
+  function mendTex(tex) {
+    let s = String(tex), out = '', depth = 0;
+    for (let i; (i = s.search(/\\(?:text|mathrm|textbf)\s*\{(?=[^{}]*\\[a-zA-Z])/)) >= 0;) {
+      const a = s.indexOf('{', i); let b = a, d = 0;
+      do { if (s[b] === '{') d++; else if (s[b] === '}') d--; b++; } while (d && b < s.length);
+      s = s.slice(0, i) + s.slice(a + 1, d ? b : b - 1) + s.slice(b);
+    }
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === '\\') { out += s[i] + (s[++i] ?? ''); continue; }
+      if (s[i] === '{') depth++; else if (s[i] === '}' && --depth < 0) { depth = 0; continue; }
+      out += s[i];
+    }
+    return out + '}'.repeat(depth);
+  }
+  // Maths that can't be drawn, as text that still means the same: "(2px + 3)/(4x - 1)", never "2px + 34x - 1".
+  const SYMBOL = { times: '×', div: '÷', cdot: '·', pm: '±', mp: '∓', le: '≤', leq: '≤', ge: '≥', geq: '≥', neq: '≠', ne: '≠', approx: '≈', equiv: '≡', infty: '∞', pi: 'π', theta: 'θ', alpha: 'α', beta: 'β', lambda: 'λ', mu: 'μ', sigma: 'σ', circ: '°', Rightarrow: '⇒', implies: '⇒', therefore: '∴', to: '→', rightarrow: '→', int: '∫', sum: 'Σ' };
+  function plainTex(tex) {
+    const s = String(tex); let i = 0;
+    const wrap = t => (/^[\w.°πθαβλμσ]*$/.test(t.trim()) ? t.trim() : `(${t.trim()})`);
+    const arg = () => { while (s[i] === ' ') i++; if (s[i] === '{') { i++; return run(true); } return s[i] === '\\' ? command() : s[i++] ?? ''; };
+    function command() {
+      const m = /^\\([a-zA-Z]+|[\s\S]?)/.exec(s.slice(i)); i += m[0].length; const c = m[1];
+      if (/^[dt]?frac$/.test(c)) { const a = arg(); return `${wrap(a)}/${wrap(arg())}`; }
+      if (c === 'sqrt') { const n = /^\s*\[([^\]]*)\]/.exec(s.slice(i)); if (n) i += n[0].length; return `${n ? `^{${n[1]}}` : ''}√${wrap(arg())}`; }
+      if (/^(sin|cos|tan|sec|cosec|cot|ln|log|arcsin|arccos|arctan|lim)$/.test(c)) return `${c} `;
+      return SYMBOL[c] || (/^[a-zA-Z]+$/.test(c) || c === '\\' ? ' ' : /^[%$£&#_{}]$/.test(c) ? c : ' ');
+    }
+    function run(inside) {
+      let out = '';
+      while (i < s.length) {
+        if (s[i] === '}') { i++; if (inside) break; continue; }
+        if (s[i] === '\\') out += command();
+        else if (s[i] === '^') { i++; const p = arg().trim(); out += p === '°' ? p : /^\w$/.test(p) ? `^${p}` : `^{${p}}`; }
+        else if (s[i] === '{') { i++; out += run(true); }
+        else out += s[i++];
+      }
+      return out;
+    }
+    return run(false).replace(/ {2,}/g, ' ').trim();
+  }
   function mathSegments(text) {
     // \frac or \beta saved with a broken escape (form feed / backspace character): put the backslash back.
     text = String(text).replace(/\f/g, '\\f').replace(/\x08/g, '\\b');
@@ -1401,7 +1482,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     const w = s => String(s || '').toLowerCase().match(/[a-z0-9]+/g) || [], a = w(said), b = ` ${w(source).join(' ')} `, runs = a.slice(5).map((_, i) => ` ${a.slice(i, i + 6).join(' ')} `);
     return runs.length > 5 && runs.filter(r => b.includes(r)).length / runs.length > 0.7;
   }
-  const api = { copied, questionKey, apart, onlyAnswer, wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
+  const api = { mendTex, plainTex, schemeParts, answerSteps, copied, questionKey, apart, onlyAnswer, wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

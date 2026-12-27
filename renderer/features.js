@@ -128,8 +128,8 @@ function mockDoneView() {
       <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>
       <div class="case"><b>Your answer:</b> <span style="white-space:pre-wrap">${esc(m.answers[i] || '(written on paper)')}</span></div>
       <div class="self">${q.got !== undefined ? `<div class="card"><b>${q.got} / ${esc(q.marks)}</b> saved.</div>` : selfMarkBox(q)}</div>
-      <details style="margin-top:8px"><summary>Show mark scheme</summary>${list(q.mark_scheme)}</details>
-      ${q.model_answer ? `<details><summary>Show model answer</summary><p>${esc(q.model_answer)}</p>${graphBox(q.answer_graph)}</details>` : ''}
+      <details style="margin-top:8px"><summary>Show mark scheme</summary>${schemeHtml(q)}</details>
+      ${q.model_answer ? `<details><summary>Show model answer</summary>${answerHtml(q)}</details>` : ''}
       ${m.answers[i] ? '<button class="btn ghost small" data-act="mockx-ai">✍️ Get this answer AI-marked instead</button>' : ''}</div>`).join('')}` : ''}
     ${m.mcqs.length ? `<h2>Section A: multiple choice</h2>${m.mcqs.map((q, i) => { const p = m.picks[i], ok = p === q.answer; return `<div class="card ${ok ? '' : 'bad-box'}">
       <b>${ok ? '✅' : '❌'} A${i + 1}. ${esc(q.question)}</b>${q.data ? `<div class="mcq-data">${esc(q.data)}</div>` : ''}
@@ -370,7 +370,7 @@ function paperHtml(qs, ctx, answers) {
   const chapters = [...new Set(qs.flatMap(q => { const c = Logic2.chapters(q).list; return c.length ? c : [String(q.topic || '').trim()]; }).filter(Boolean))];
   const css = `<style>.q{margin:0 0 24px;break-inside:avoid}.t{white-space:pre-line;margin:6px 0;line-height:1.7}.katex-base:has(.mfrac){margin:7px 0}.end{text-align:right;font-weight:bold;margin:8px 0}.graph-box{break-inside:avoid;margin:8px 0}.graph{display:block;width:100%;max-width:420px;height:auto}.case{border:1px solid #999;padding:8px 12px;margin:6px 0}.top td{height:26px}h3{margin:0;font-size:11.5pt;break-after:avoid}</style>`;
   const q1 = (q, i) => answers
-    ? `<div class="q"><h3>Question ${i + 1} (${many(q.marks)})</h3><ul>${(q.mark_scheme || []).map(l => `<li>${esc(l)}</li>`).join('')}</ul>${q.model_answer ? `<b>Model answer</b><div class="t">${esc(q.model_answer)}</div>${graphBox(q.answer_graph)}` : ''}</div>`
+    ? `<div class="q"><h3>Question ${i + 1} (${many(q.marks)})</h3>${schemeHtml(q)}${q.model_answer ? `<b>Model answer</b>${answerHtml(q)}` : ''}</div>`
     : `<div class="q"><h3>Question ${i + 1}</h3>${q.case_study ? `<div class="case t">${esc(q.case_study)}</div>` : ''}${figureBox(q)}<div class="t">${esc(q.question)}</div><div class="end">(Total for Question ${i + 1}: ${many(q.marks)})</div></div>`;
   const box = document.createElement('div');
   box.innerHTML = css + (answers ? '' : `<table class="top"><tr><td>Name:</td><td>Date:</td></tr><tr><td>Time: ${extraTime(Logic.mockMinutes(marks, ctx.level))} minutes</td><td>Mark: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/ ${marks}</td></tr></table>
