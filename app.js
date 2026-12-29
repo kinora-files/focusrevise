@@ -99,7 +99,8 @@ const str = x => (typeof x === 'string' ? x : typeof x === 'number' ? String(x) 
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time, not UTC
 const speakBtn = '<button class="btn ghost small" data-act="speak" title="Read aloud">🔊 Read aloud</button><button class="btn ghost small" data-act="focus-read" title="Show one sentence at a time">📖 One at a time</button>';
 
-function toast(msg, ms = 3500) {
+// A long message (why the AI could not answer) stays long enough to be read.
+function toast(msg, ms = Math.min(12000, Math.max(3500, String(msg).length * 60))) {
   const t = $('#toast'); t.textContent = plainError(String(msg)); t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms);
 }
@@ -158,7 +159,9 @@ function renderMath(root, big) {
   }
 }
 new MutationObserver(ms => {
-  for (const m of ms) for (const n of m.addedNodes) { const el = n.nodeType === 1 ? n : n.parentElement; renderMath(el); breakLong(el); }
+  // Each place once: a long paste adds thousands of lines to the same box.
+  const els = new Set(); for (const m of ms) for (const n of m.addedNodes) els.add(n.nodeType === 1 ? n : n.parentElement);
+  els.forEach(el => { renderMath(el); breakLong(el); });
 }).observe(document.body, { childList: true, subtree: true });
 
 const DEVICE = window.api?.phone ? 'phone' : window.api?.web ? 'browser' : 'PC';
@@ -193,7 +196,9 @@ function readForm(form) {
   const d = Object.fromEntries(new FormData(form));
   // Remember the last subject/level/board so students don't re-pick every time.
   ['subject', 'level', 'board'].forEach(k => { if (d[k]) state.settings[k] = d[k]; });
-  save();
+  // Each subject can be with another board: AQA Business and Edexcel Maths.
+  if (d.subject && d.board) state.settings.boardOf = { ...state.settings.boardOf, [d.subject]: d.board };
+  setCourse(); save();
   return d;
 }
 
@@ -205,11 +210,14 @@ const aiJobs = new Map(); // request id -> function that shows its progress
 function aiJob(btn) {
   const old = btn?.innerHTML, ids = new Set();
   const job = { ids, stopped: false,
-    say: t => { const el = btn?.querySelector('.ai-say'); if (el) el.textContent = t; },
+    say: t => { said = t; show(); },
     stop: () => { job.stopped = true; ids.forEach(id => window.api.chatCancel?.(id)); },
-    end: () => { stop?.remove(); if (btn) { btn.disabled = false; btn.innerHTML = old; } } };
-  let stop;
+    end: () => { clearInterval(clock); stop?.remove(); if (btn) { btn.disabled = false; btn.innerHTML = old; } } };
+  // The seconds count up, so a long wait does not look like the app has stopped.
+  let stop, clock, said = 'Thinking…'; const t0 = Date.now();
+  const show = () => { const el = btn?.querySelector('.ai-say'), s = Math.round((Date.now() - t0) / 1000); if (el) el.textContent = s > 4 ? `${said} ${s}s` : said; };
   if (btn) {
+    clock = setInterval(show, 1000);
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span><span class="ai-say">Thinking…</span>';
     if (window.api?.chatCancel) {
       stop = document.createElement('button'); stop.type = 'button'; stop.className = 'btn ghost small ai-stop'; stop.textContent = '✖ Cancel';
@@ -735,6 +743,7 @@ const views = {
       <form id="mcq-form" class="card stack">${ctxFields()}
         <div><label>Topic (optional: leave empty for a mix)</label><input name="topic" placeholder="e.g. Elasticity" value="${esc(m.topic || '')}"></div>
         <div class="row"><label>Questions <select name="count">${opts([5, 10, 15, 20, 30].map(n => [n, n]), Number(m.count) || 10)}</select></label>
+        <label>Difficulty <select name="difficulty">${opts([['mixed', 'Exam level'], ['harder', 'Harder'], ['easier', 'Easier']], m.difficulty || 'mixed')}</select></label>
         <label>Mode <select name="mode">${opts([['learn', 'Learn: see the answer after each question'], ['exam', 'Exam: timed, answers at the end']], m.mode || 'learn')}</select></label></div>
         <button class="btn" type="submit">Start</button>
         <p class="muted">${banked} built-in question${banked === 1 ? '' : 's'} for ${esc(s.subject)} (${esc(Logic.LEVEL_NAMES[s.level] || s.level)}). Questions you haven't seen come first. If there aren't enough, the AI writes more and saves them. AI questions can be wrong: check odd ones with your teacher.</p></form>`;
@@ -1229,12 +1238,25 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Questions (practice + bank) ----------
-const allBank = () => [...BANK.map(Logic.fromBank), ...MathsBook.questions(), ...SubjectBook.questions(state.settings.board), ...LongBook.questions(state.settings.board), ...state.bank];
+// AQA has a new A-level Business course from September 2026. On it, the app's own questions that need a model only the old course has are left out.
+const setCourse = (board = state.settings.board) => { if (window.TOPIC_LIST) window.TOPIC_LIST.newBusiness = board === 'AQA' && !state.settings.oldBusiness; };
+hooks.render.push(() => setCourse());
+const onCourse = list => (window.TOPIC_LIST?.newBusiness ? list.filter(q => q.subject !== 'Business' || q.level !== 'alevel' || !['bank', 'fresh'].includes(q.source) || !Logic.oldBusiness(q)) : list);
+// The new papers only ask 6, 9 and 15 mark questions about a long case study: other questions wait until the AI can't write any.
+const likePaper = (d, max) => q => max < 6 || !Logic.newBusiness(d) || ([6, 9, 15].includes(Number(q.marks)) && str(q.case_study).length > 300);
+const allBank = () => onCourse([...BANK.map(Logic.fromBank), ...MathsBook.questions(), ...SubjectBook.questions(state.settings.board), ...LongBook.questions(state.settings.board), ...state.bank]);
+// A case study: tables ("Item | 2025 | 2024") are drawn, and one shared with the question before is folded away.
+const caseHtml = (q, before, cls = 'case') => {
+  const t = str(q.case_study).trim(); if (!t) return '';
+  const body = t.split(/\n(?=[^\n]*\|)|(?<=\|[^\n]*)\n(?![^\n]*\|)/).reduce((out, l) => { if (l.includes('|')) (Array.isArray(out.at(-1)) ? out.at(-1) : (out.push([]), out.at(-1))).push(l); else out.push(l); return out; }, [])
+    .map(p => (Array.isArray(p) ? `<div class="case-table"><table>${p.filter(l => !/^[\s|:-]+$/.test(l)).map((l, r) => `<tr>${l.trim().replace(/^\||\|$/g, '').split('|').map(c => (r ? `<td>${esc(c.trim())}</td>` : `<th>${esc(c.trim())}</th>`)).join('')}</tr>`).join('')}</table></div>` : `<div class="case-text">${esc(p.trim())}</div>`)).join('');
+  return before && str(before.case_study).trim() === t ? `<details class="${cls}"><summary>Same case study as the question above</summary>${body}</details>` : `<div class="${cls}"><b>Case study</b>${body}</div>`;
+};
 // Calculation questions with new numbers, made and worked out in the app. The kind done longest ago comes first.
 // They fill at most half of a maths set (one in the other subjects), so the AI's other kinds of question still come.
 function freshQs(ctx, maxMarks, difficulty) {
   const last = {}; state.seen.forEach((id, i) => { const k = FreshBook.keyOf(id); if (k) last[k] = i + 1; });
-  return Logic.bankMatch(FreshBook.questions(), { ...ctx, maxMarks }).filter(q => !difficulty || Logic.suits(q, difficulty)).sort((a, b) => (last[FreshBook.keyOf(a.id)] || 0) - (last[FreshBook.keyOf(b.id)] || 0));
+  return Logic.bankMatch(onCourse(FreshBook.questions()), { ...ctx, maxMarks }).filter(q => !difficulty || Logic.suits(q, difficulty)).sort((a, b) => (last[FreshBook.keyOf(a.id)] || 0) - (last[FreshBook.keyOf(b.id)] || 0));
 }
 const freshShare = (subject, gap) => (Logic.isMaths(subject) ? Math.ceil(gap / 2) : Math.min(1, gap));
 const qList = src => ({ practice: practiceUI.data?.questions, mock: mockUI.written, warm: warmUI.short }[src] ?? bankUI.list) || [];
@@ -1253,7 +1275,7 @@ function renderQuestions(qs, src) {
   return qs.map((q, i) => `<div class="card q-card" data-src="${src}" data-i="${i}">
     <div class="row q-head"><h3 class="grow" style="margin:0"><span class="q-no">Question ${i + 1}</span> <span class="muted" style="font-weight:normal">· ${esc(q.topic)}</span></h3>
       <span class="tag marks">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span><span class="tag">${esc(SOURCE[q.source] || '')}</span>${speakBtn}</div>
-    ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${figureBox(q)}
+    ${caseHtml(q, qs[i - 1])}${figureBox(q)}
     <p class="q-text" style="margin-top:8px">${esc(q.question)}</p>${cmdTip(q.question)}
     <div class="row"><button class="btn small" data-act="q-mark">✍️ Answer &amp; get AI-marked</button>
       <button class="btn ghost small" data-act="q-self">✔ Mark it myself (no AI)</button>
@@ -1458,7 +1480,9 @@ async function checkAnswers(list, ctx, btn) {
   try {
     const parts = []; for (let i = 0; i < list.length; i += 4) parts.push(list.slice(i, i + 4));
     job.say('Checking the answers…');
-    await Promise.all(parts.map(async part => {
+    // A check that takes over a minute is stopped: the questions checked by then keep their result, the rest are shown as they are.
+    let t; const late = new Promise(ok => { t = setTimeout(ok, 60000, 'late'); });
+    const all = Promise.all(parts.map(async part => {
       const ask = (alt, qs) => askAI(Logic.PROMPTS.checkAnswers(qs, ctx.subject, ctx.level, ctx.board, ctx.topic), { job, alt, ...(alt ? {} : { effort: 'high' }) }); // the usual AI misses mistakes unless it thinks hard (measured)
       // Any the first checker skipped (or all, if it was busy) go to the second.
       for (const alt of [true, false]) {
@@ -1467,6 +1491,7 @@ async function checkAnswers(list, ctx, btn) {
         left.forEach((q, n) => { const c = r?.checks?.find?.(x => Number(x?.n) === n + 1); if (typeof c?.ok === 'boolean') done.set(q, Logic.applyChecks([q], [{ ...c, n: 1 }])[0] || null); });
       }
     }));
+    try { if (await Promise.race([all, late]) === 'late') job.stop(); } finally { clearTimeout(t); }
   } finally { job.end(); }
   return list.map(q => (done.has(q) ? done.get(q) : q)).filter(Boolean);
 }
@@ -1475,7 +1500,7 @@ async function checkAnswers(list, ctx, btn) {
 async function writeQuestions(d, count, max, difficulty, btn, have = []) {
   const list = await askBatches(Logic.batchPlan(Logic.topicOrder(d.topic, have), count + (Logic.isMaths(d.subject) ? 1 : 0), 'practice'),
     b => Logic.PROMPTS.practice(b.topic, d.subject, d.level, d.board, b.count, max, difficulty, b.focus, hadBefore(d)), btn);
-  const good = await checkAnswers(list, d, btn);
+  const good = await checkAnswers(Logic.newBusiness(d) ? Logic.shareCase(list) : list, d, btn);
   if (!good.length) throw new Error('The questions the AI wrote had mistakes in them, so they were thrown away. Press the button again.');
   return aiPractice(good, d, max);
 }
@@ -1520,7 +1545,7 @@ function addCards(name, subject, cards) {
 const mcqUI = { phase: 'setup', qs: [], i: 0, picks: [], mode: 'learn', ctx: null, ends: 0, topic: '', count: 10 };
 // About a minute a question, plus the student's own extra time (more.js).
 const mcqEnd = (n, level) => Date.now() + extraTime(n * (level === 'alevel' ? 1.25 : 1)) * 60000;
-const mcqPool = () => [...MCQ.map(Logic.fromMCQ), ...MathsBook.mcqs(), ...SubjectBook.mcqs(), ...state.mcqBank];
+const mcqPool = () => onCourse([...MCQ.map(Logic.fromMCQ), ...MathsBook.mcqs(), ...SubjectBook.mcqs(), ...state.mcqBank]);
 const LETTERS = ['A', 'B', 'C', 'D'];
 function mcqTestView() {
   const m = mcqUI, q = m.qs[m.i], pick = m.picks[m.i], learn = m.mode === 'learn', shown = learn && pick != null;
@@ -1576,28 +1601,36 @@ function startTest(ui, from, what, begin) {
 }
 async function mcqStart(ctx, btn) {
   const from = current;
-  const pool = Logic2.wrongFirst(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), state.mcqWrong, todayStr(), ctx.count);
+  $('#mcq-fail')?.remove();
+  const fail = html => { if (current === from && btn?.isConnected) btn.closest('form, .card')?.insertAdjacentHTML('afterend', `<div id="mcq-fail" role="alert">${html}</div>`); }; // stays on the page: a message that fades looks like the app just stopped
+  const all = Logic2.wrongFirst(Logic.unseenFirst(Logic.mcqMatch(mcqPool(), ctx), state.mcqSeen), state.mcqWrong, todayStr(), ctx.count);
+  // Questions that only mention a word of the topic, and ones too easy for what was asked, wait until nothing better is left.
+  const starsOf = q => Logic.stars(q)?.n || 0, least = ctx.difficulty === 'easier' ? 0 : ctx.difficulty === 'harder' ? 3 : 2, hardEnough = q => (ctx.difficulty === 'harder' ? starsOf(q) >= 3 : ctx.difficulty === 'easier' ? starsOf(q) <= 2 : starsOf(q) !== 1);
+  const about = all.filter(q => Logic.onTopic(q, ctx.topic)), pool = about.filter(hardEnough);
   let qs = Logic.spread(pool, ctx.topic, ctx.count);
   // Up to 2 rounds: some AI questions fail the checks (wrong working, off topic), so top up what's missing.
   for (let round = 0; round < 2 && qs.length < ctx.count; round++) {
     const need = ctx.count - qs.length;
     try {
       const list = await askBatches(Logic.batchPlan(Logic.topicOrder(ctx.topic, qs), Math.min(need, 30), 'mcq'),
-        b => Logic.PROMPTS.mcq(b.topic, ctx.subject, ctx.level, ctx.board, b.count, b.focus), btn);
+        b => Logic.PROMPTS.mcq(b.topic, ctx.subject, ctx.level, ctx.board, b.count, b.focus, ctx.difficulty), btn);
       // AI questions off the topics typed are dropped, and so are repeats.
       const parts = Logic.topicParts(ctx.topic), have = new Set(qs.map(q => q.question.toLowerCase()));
-      const fresh = (await checkAnswers(Logic.cleanMCQ(list, ctx).filter(q => Logic.topicMatch(q, parts) && !have.has(q.question.toLowerCase())), ctx, btn)).slice(0, need);
+      const fresh = (await checkAnswers(Logic.cleanMCQ(list, ctx).filter(q => Logic.topicMatch(q, parts) && !have.has(q.question.toLowerCase())), ctx, btn)).filter(q => !starsOf(q) || starsOf(q) >= least).slice(0, need);
       state.mcqBank = [...state.mcqBank, ...fresh].slice(-500); save();
       qs = [...qs, ...fresh];
       if (!fresh.length) break;
     } catch (e) {
-      if (!qs.length || e.cancelled) { toast(e.message); return; }
+      if (e.cancelled) { toast(e.message); return; }
+      if (!qs.length) qs = Logic.spread(about.length ? about : all, ctx.topic, ctx.count);
+      if (!qs.length) { fail(aiError(e)); toast(e.message); return; }
       toast(`Only ${qs.length} question${qs.length === 1 ? '' : 's'} available (${e.message})`);
       break;
     }
   }
+  if (qs.length < ctx.count) qs = [...qs, ...Logic.spread(about.filter(q => !qs.includes(q)), ctx.topic, ctx.count - qs.length)];
   if (qs.length && qs.length < ctx.count) toast(`${qs.length} of ${ctx.count} questions ready (some the AI wrote failed the accuracy checks).`);
-  if (!qs.length) { toast('No questions found. Try another topic or leave the topic empty.'); return; }
+  if (!qs.length) { const m = 'No questions passed the accuracy check. Press the button again, or try another topic.'; fail(`<div class="card bad-box"><p>${m}</p></div>`); toast(m); return; }
   startTest(mcqUI, from, 'Your multiple-choice test', () => Object.assign(mcqUI, { phase: 'test', again: false, qs: qs.map(q => Logic.shuffleOptions(q)), i: 0, picks: [], ctx, ends: mcqEnd(qs.length, ctx.level) }));
 }
 
@@ -1802,6 +1835,9 @@ const actions = {
         const was = c.all && whole.get(`${c.all}\n${c.back}`);
         if (was && (was.due || was.hist)) { had++; continue; }
         if (was) old.cards = old.cards.filter(x => x !== was);
+        // Before 1.47 a file with its section names first came in as one wrong card for each deck. It goes, unless it was studied.
+        const bad = c.wrong && whole.get(c.wrong);
+        if (bad && !bad.due && !bad.hist) old.cards = old.cards.filter(x => x !== bad);
         if (known.has(keyOf(c))) { had++; continue; }
         const same = c.pic && unnamed.get(base(c))?.shift();
         if (same) { same.pic = c.pic; known.add(keyOf(c)); had++; continue; }
@@ -1848,8 +1884,11 @@ const actions = {
   'daily-reset': el => {
     const one = el.dataset.path !== undefined;
     if (!confirm(`Start ${one ? 'this folder' : 'every folder'} again with ${Logic.DAILY} fresh daily cards? Stacked cards and today's ticks are cleared. Your cards, scores and review dates stay.`)) return;
-    (one ? [el.dataset.path] : dailyPaths()).forEach(p => { delete state.daily[p]; });
-    save(); render(); toast('Daily cards reset');
+    // The folders inside it too: they are listed under it with their own cards.
+    const paths = dailyPaths().filter(p => !one || p === el.dataset.path || (el.dataset.path && p.startsWith(el.dataset.path + '::'))), before = paths.map(p => state.daily[p]?.ids || []);
+    paths.forEach((p, i) => { state.daily[p] = Logic.dailyPlan(null, dailyCards(p), Logic.today(), before[i]); });
+    const small = one && dailyCards(el.dataset.path).filter(c => !c.susp).length <= Logic.DAILY;
+    save(); render(); toast(small ? 'Daily cards reset. This folder has 10 cards or fewer, so the same ones are back to do again.' : 'Daily cards reset: here are different cards');
   },
   'deck-open': el => { cardsUI.open = el.dataset.id; cardsUI.panels = { add: !state.decks.find(d => d.id === el.dataset.id)?.cards.length }; render(); view.scrollTop = 0; window.scrollTo(0, 0); },
   'card-find': el => { go('cards'); actions['deck-open'](el); },
@@ -2282,6 +2321,23 @@ view.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el && actions[el.dataset.act] && !(el.tagName === 'INPUT' && el.type === 'checkbox')) actions[el.dataset.act](el, e);
 });
+// Chromium puts a long paste into a box line by line, with two "input" events for each: 1,500 lines froze the app for seconds,
+// and for minutes on a slow PC. Here it goes in at once. Short ones are left alone, so Ctrl+Z still works on them.
+const longPaste = t => t.length > 4000 || (t.match(/\n/g) || []).length > 20;
+document.addEventListener('paste', e => {
+  const el = e.target, t = e.clipboardData?.getData('text/plain').replace(/\r\n?/g, '\n') || '';
+  if (!(el instanceof HTMLTextAreaElement) || el.readOnly || el.disabled || !longPaste(t)) return;
+  e.preventDefault();
+  const room = el.maxLength >= 0 ? Math.max(0, el.maxLength - el.value.length + el.selectionEnd - el.selectionStart) : Infinity;
+  el.setRangeText(t.slice(0, room), el.selectionStart, el.selectionEnd, 'end');
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+});
+// Picking a subject brings back its own exam board. First of all, as the topic list depends on it.
+view.addEventListener('change', e => {
+  const el = e.target;
+  const ctx = el.name === 'subject' && el.closest('.ctx'), own = ctx && state.settings.boardOf?.[el.value], pick = own && ctx.querySelector('[name=board]');
+  if (pick && [...pick.options].some(o => o.value === own)) pick.value = own;
+}, true);
 view.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.act === 'task-toggle') return actions['task-toggle'](el);
@@ -2306,7 +2362,7 @@ function dailyFor(p) {
   if (r !== state.daily[p]) { state.daily[p] = r; save(); }
   return r;
 }
-const dailyStale = r => r.done.length > 0 || r.ids.length > Logic.DAILY; // something to reset
+const dailyStale = r => r.ids.length > 0; // something to reset
 const dailyLeft = r => r.ids.filter(id => !r.done.includes(id));
 function dailyPaths() {
   const ps = folderPaths().sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -2520,8 +2576,8 @@ view.addEventListener('submit', async e => {
     save(); render(); toast('Saved to your bank');
   } else if (f.id === 'mcq-form') {
     const d = readForm(f);
-    Object.assign(mcqUI, { topic: d.topic.trim(), count: Number(d.count), mode: d.mode });
-    await mcqStart({ subject: d.subject, level: d.level, board: d.board, topic: d.topic.trim(), count: Number(d.count) }, btn);
+    Object.assign(mcqUI, { topic: d.topic.trim(), count: Number(d.count), mode: d.mode, difficulty: d.difficulty });
+    await mcqStart({ subject: d.subject, level: d.level, board: d.board, topic: d.topic.trim(), count: Number(d.count), difficulty: d.difficulty }, btn);
   } else if (f.id === 'timing-form') {
     const d = Object.fromEntries(new FormData(f));
     const num = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
@@ -2616,8 +2672,8 @@ view.addEventListener('submit', async e => {
     Object.assign(practiceUI, { topic: d.topic, ctx: d, difficulty: d.difficulty, count: want, maxMarks: max, useBank: !!d.useBank, mockEnd: 0, data: null, html: '' });
     // Bank first: no AI, works offline. The AI only fills the gap, and its questions are saved for next time.
     const inBank = d.useBank ? Logic.unseenFirst(Logic.bankMatch(allBank(), { subject: d.subject, level: d.level, topic: d.topic, maxMarks: max }), state.seen) : [], had = new Set(state.seen);
-    let qs = Logic.spread(inBank.filter(q => !had.has(q.id) && Logic.suits(q, d.difficulty)), d.topic, want);
-    if (d.useBank && qs.length < want) qs = [...qs, ...Logic.spread(freshQs(d, max, d.difficulty), d.topic, freshShare(d.subject, want - qs.length))];
+    let qs = Logic.spread(inBank.filter(q => !had.has(q.id) && Logic.suits(q, d.difficulty) && likePaper(d, max)(q) && Logic.onTopic(q, d.topic)), d.topic, want);
+    if (d.useBank && qs.length < want && !(max >= 6 && Logic.newBusiness(d))) qs = [...qs, ...Logic.spread(freshQs(d, max, d.difficulty), d.topic, freshShare(d.subject, want - qs.length))];
     if (qs.length < want) {
       let failed = null;
       $('#practice-out').innerHTML = `<div class="card skeleton"><span class="spinner"></span>${qs.length ? `Found ${qs.length} in the bank. Writing ${want - qs.length} more…` : 'Writing questions…'}</div>`;
@@ -2635,7 +2691,9 @@ view.addEventListener('submit', async e => {
     }
     if (practiceUI.ctx !== d) { if (qs.length) toast('The questions you asked for before are in your question bank.'); return; } // another set was opened meanwhile
     state.seen = [...new Set([...state.seen, ...qs.map(q => q.id)])].slice(-2000); save(); // AI ones too: never the same question next time
-    if (qs.length) practiceUI.data = { questions: qs.sort((a, b) => (Logic.stars(a)?.n || 0) - (Logic.stars(b)?.n || 0)) }; // easiest first
+    qs.sort((a, b) => (Logic.stars(a)?.n || 0) - (Logic.stars(b)?.n || 0)); // easiest first
+    if (Logic.newBusiness(d)) { const at = qs.map(q => str(q.case_study)), on = q => at.indexOf(str(q.case_study)); qs.sort((a, b) => on(a) - on(b) || a.marks - b.marks); } // as in the paper: one case, then its questions
+    if (qs.length) practiceUI.data = { questions: qs };
     if (current === 'practice') render();
   }
 });

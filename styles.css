@@ -121,6 +121,9 @@ details summary { cursor: pointer; font-weight: bold; }
 #search { margin: 0 0 10px; }
 #tour { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .tour-card { max-width: 560px; width: 90%; }
+.case-text { white-space: pre-line; margin: 6px 0; } .case summary { cursor: pointer; font-weight: 600; }
+.case-table { overflow-x: auto; margin: 8px 0; } .case-table table { border-collapse: collapse; } .case-table :is(td, th) { border: 1px solid rgba(127,127,127,.45); padding: 5px 12px; text-align: left; }
+.tp-course { display: block; margin-bottom: 10px; }
 .case { background: var(--accent-soft); border-radius: 8px; padding: 10px 14px; margin-top: 10px; }
 /* Sidebar tools, badge, ruler, help */
 .nav { position: relative; }

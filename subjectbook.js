@@ -1698,7 +1698,75 @@
   // Tariff of the long essay for each board. Other boards: the AQA one.
   const LONG = { Economics: { Edexcel: 25, AQA: 25 }, Business: { Edexcel: 20, AQA: 16 }, Psychology: { AQA: 16 } };
   const logic = () => (typeof module !== 'undefined' && module.exports ? require('./logic.js') : root.Logic);
-  const note = (label, from = NOTES) => { for (const s of Object.values(from)) if (s[label]) return s[label]; return ''; };
+  // AQA's new Business course (7138), from its specification: topics that are new, or that now cover something else.
+  const NEW_BUSINESS = {
+    'Entrepreneurs': 'financial and non-financial reasons to start; traits (risk taker, resilient, focused, passionate, innovative, adaptable) and how each led to success; start-up problems; how the role changes as the firm grows.',
+    'Business planning and decisions': 'purpose and value of a business plan; risk against reward; opportunity cost; limited resources; market conditions; ethics against profit in a decision.',
+    'Mission and objectives': 'mission and vision; SMART objectives (specific, measurable, accountable, realistic, time specific), their purpose and value; competitiveness; profit against ethics.',
+    'Business types and ownership': 'sole trader, Ltd, plc, co-operative (worker, consumer, producer), social enterprise; compare control, objectives, finance, share of profits and liability; calculate market capitalisation, dividend per share, dividend yield; why share prices move and matter.',
+    'Stakeholders': 'internal (employees, owners) and external (customers, suppliers, other creditors, community, government); effect of business activity on each; ethical duties to them.',
+    'Market research and sampling': 'primary against secondary, quantitative against qualitative; confidence levels and intervals; market mapping; how risk, cost, time and the need for reliability shape the research.',
+    'Markets and marketing data': 'B2B, B2C and C2C, goods against services; competition and market growth; calculate market size, share and growth, sales growth, return on marketing spend; read correlation and index numbers.',
+    'Marketing objectives': 'leads, sales, market share, brand awareness, retention, engagement, conversion; what shapes them; the marketing budget; rising, falling, cyclical and seasonal demand; links to other functions.',
+    'Product life cycle': 'development, introduction, growth, maturity, decline; what each means for marketing, cash and operations; extension strategies (advertising, rebranding, lower price, adapting the product).',
+    'New product development': 'purpose, value and problems of new products; cost and time against first-mover gains; link to the life cycle and the portfolio.',
+    'Pricing methods': 'cost based; demand based (penetration, skimming, dynamic); competition based (premium, going rate, discount); influences on price; effect on sales volume, revenue and margin, using PED.',
+    'Distribution channels': 'direct selling and e-commerce against wholesalers and retailers; multi-channel; cost, control, reach and customer experience.',
+    'Promotion and branding': 'advertising, social media and influencers, sales promotion, sponsorship, personal selling and account managers; brand loyalty and own label; what shapes the mix.',
+    'Digital marketing and CRM': 'AI, social campaigns, content marketing, SEO, pay per click, cookies; click-through and conversion rates; CRM (win customers, keep them, pipeline); data analytics, personalisation, dynamic pricing; effect on competitiveness.',
+    'International marketing': 'why sell abroad, its value and problems; changing the product, price, place and promotion for another market.',
+    'Ethics in marketing': 'ethical issues in product, promotion and pricing decisions; short-run sales against trust and brand.',
+    'Financial objectives': 'profit, profitability, cash flow, liquidity, level of borrowing; what shapes them; gross, operating and profit for the year; profit against cash; ways to raise profit.',
+    'Sources of finance': 'internal (owners\' investment, retained profit, sale of assets, sale and leaseback, working capital) and external (trade credit, shares, overdraft, loan, business angels, private equity, crowdfunding); which suits this business.',
+    'Budgets and variances': 'purpose of budgets, zero-based budgeting; calculate adverse and favourable variances and say what caused them.',
+    'Cash flow forecasting': 'complete and read a forecast; debt factoring, faster payment from customers, early payment incentives, credit checks, paying suppliers later, cutting outgoings.',
+    'Liquidity and payment ratios': 'calculate and judge current ratio, acid test, payables days, receivables days; compare over time and with rivals.',
+    'Profitability ratios': 'income statement and statement of financial position; gross, operating and profit for the year margins; ROCE, return on investment, gearing.',
+    'Assessing financial performance': 'judge margins, ROCE, liquidity, gearing, dividends and variances against objectives, rivals and trends; limits of accounts (historic, no morale, brand or environmental data).',
+    'Ethics in finance': 'tax avoidance; payment terms for customers and suppliers; effect on reputation and stakeholders.',
+    'Human resource objectives': 'number and skills of staff, turnover and retention, engagement, cost, equality, diversity, inclusion and belonging; calculate turnover, sales per employee and staff cost as a share of revenue.',
+    'Workforce planning': 'recruitment, training, retention, redeployment, redundancy; part-time, temporary, zero-hours and freelance work; flexible employment; skills gaps and the labour market.',
+    'Organisational design': 'span of control, levels of hierarchy, tall against flat, centralised against decentralised, delayering and restructuring.',
+    'Leadership styles': 'autocratic, democratic and transformational: what shapes the style, and its effect on people, teams and results.',
+    'Talent and teamwork': 'appraisal; finding, developing and keeping talent; value of teams; Hackman\'s model of what makes a team work well.',
+    'Motivation theories': 'Taylor, Maslow and Herzberg used on real staff; benefits and problems of motivating people.',
+    'Pay and rewards': 'wages, salary, piece rate, commission, performance-related pay, shares, fringe benefits; delegation, empowerment, job enrichment, training, remote and hybrid work.',
+    'Employee wellbeing': 'health support, inclusive workplace, employee voice, flexible working; benefits against cost.',
+    'Employer-employee relations': 'employee voice, trade unions and employee forums, individual against collective representation; causes and effects of poor relations; how to improve them.',
+    'Ethics in people management': 'code of conduct; equality, diversity, inclusion and belonging; gender pay gap and the gap between top managers and staff.',
+    'Operations objectives': 'efficiency, quality, volume, flexibility, environment; adding value; choosing a location; productivity, unit cost and KPIs such as wait times, returns, defects and delivery times.',
+    'Lean production': 'less inventory, re-work, waiting and transport; kaizen, standard processes; waste, scheduling and cost control; good and bad sides.',
+    'Quality management': 'cost of poor quality; quality control, quality assurance, TQM, quality circles, benchmarking.',
+    'Environmental impact of operations': 'waste, resource efficiency, emissions, carbon footprint, sustainable sourcing, circularity; cost, supply chain limits and disruption of changing.',
+    'Matching supply to demand': 'seasonal and cyclical demand; production schedules, inventory, flexible staff, outsourcing, new capacity; make it or buy it in.',
+    'Supply chains': 'choosing suppliers and how many; relationships and logistics; effect of supply problems; who gets the profit; transparency and third party accreditation.',
+    'Inventory control': 'why hold inventory; just in time against just in case; calculate inventory turnover.',
+    'Innovation and R&D': 'new products and processes; R&D, talent, cross-functional teams, intrapreneurship; patents and copyright; value against cost and risk.',
+    'Project management and network analysis': 'read and change a network diagram; earliest start, latest finish, float, critical path; effect of a delay.',
+    'Scale of operations': 'economies of scale (technical, purchasing, financial) and diseconomies (control, communication, coordination); effect on unit cost.',
+    'Technology in operations': 'AI and other technology in inventory, supply chains and automation; effect on cost, quality, staff and competitiveness.',
+    'Ethics in operations': 'supplier code of conduct and audits; sourcing, product safety, environment.',
+    'Organisational culture': 'values; what shapes culture (leaders, mission, rewards, structure, customers); effect of a good or bad culture; why change it and why that is hard. No named culture models.',
+    'Sustainability and the triple bottom line': 'environmental, social and economic sustainability; people, planet, profit; problems of doing it.',
+    'Corporate social responsibility': 'Carroll\'s pyramid; shareholder against stakeholder approach; CSR against PR: greenwashing and bluewashing.',
+    'ESG reporting': 'environmental, social and governance measures (safety, emissions, resources, community, who the directors are); value of reporting and improving them.',
+    'Political and legal environment': 'trade agreements, tariffs, quotas; consumer, employee (Equality Act) and environmental protection, competition policy; opportunities, threats and how to respond.',
+    'Economic environment': 'GDP, direct and indirect tax, inflation, interest rates, exchange rates, unemployment; calculate the effect of an exchange rate on export prices and import costs.',
+    'Social environment': 'population, consumer values, activism; opportunities, threats and how to respond.',
+    'Technological change and AI': 'digital and disruptive technology including AI; opportunities, threats and how to respond.',
+    'SWOT and stakeholder mapping': 'SWOT used to choose a strategy, not only to list; power and interest of stakeholders, how they act and how to manage them.',
+    'Market positioning': 'benefits against price; low cost against differentiation; good and bad sides of changing position.',
+    'Putting strategy into action': 'resources, planning and monitoring, leadership, communication, outside events; strategic drift and losing competitiveness.',
+    'Investment appraisal': 'calculate payback, average rate of return and net present value; risk, objectives, confidence and non-financial factors.',
+    'Growth: organic and inorganic': 'staying small (SME); why grow and the problems; organic against external; franchising; growing sustainably; retrenchment.',
+    'Mergers and takeovers': 'vertical (backward, forward), horizontal and conglomerate integration; gains against culture clash and cost.',
+    'Global strategy': 'which markets and why; exporting, licensing, joint ventures, direct investment; glocalisation; producing abroad.',
+    'Digital strategy': 'purpose and value of a digital strategy; effect on each function and on competitiveness.',
+    'Change management': 'internal and external reasons for change; Kotter and Schlesinger\'s four reasons for resistance; Lewin\'s force field (driving and restraining forces).',
+    'Risk and contingency planning': 'financial, strategic, operational, compliance, reputational and cybersecurity risk; contingency and crisis plans, succession, insurance, diversifying; scenario planning and an agile business for uncertainty.',
+  };
+  const topicNames = () => (typeof module !== 'undefined' && module.exports ? require('./topiclist.js') : root.TOPIC_LIST) || {};
+  const note = (label, from = NOTES) => { if (from === NOTES && topicNames().newBusiness && Object.hasOwn(NEW_BUSINESS, label)) return NEW_BUSINESS[label]; for (const s of Object.values(from)) if (s[label]) return s[label]; return ''; };
   const lost = label => note(label, LOST);
   const made = {}; // built once for each board; callers get copies, as marks and drafts are written on them
   const questions = (board = 'AQA') => (made[board] ||= Q.map(([subject, topic, stars, m, type, question, points, model_answer, case_study, answer_graph, graph], i) => {
@@ -1766,6 +1834,6 @@
   })();
   // The right diagram for an Economics topic, or null.
   const diagram = topic => { const t = ` ${String(topic || '').toLowerCase().replace(/[^\w*,():&-]+/g, ' ').trim()} `; return DRAW.find(d => t.includes(` ${d.name} `))?.make() || null; };
-  const api = { NOTES, LOST, note, lost, diagram, DRAW, questions, mcqs };
+  const api = { NOTES, NEW_BUSINESS, LOST, note, lost, diagram, DRAW, questions, mcqs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SubjectBook = api;
 })(typeof window !== 'undefined' ? window : globalThis);

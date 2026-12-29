@@ -68,8 +68,9 @@ const extractJson = t => (typeof module !== 'undefined' && module.exports ? requ
 
 // wait between retries, longest wait for one reply, and longest to keep starting new tries for one request (tests set them lower)
 // second: one second, for waits the AI service itself asks for; patience: the longest such wait worth sitting through
-// hedge: how long the main model may stay silent before a spare model is asked the same thing
-const retry = { ms: 2000, timeout: 60000, total: 150000, second: 1000, patience: 30, hedge: 25000 };
+// hedge: how long the main model may stay silent before a spare model is asked the same thing (twice as long when it was told to think hard)
+// silent: when none of them has said a word by then (or half as long after its last word), the next AI company is asked
+const retry = { ms: 2000, timeout: 60000, total: 150000, second: 1000, patience: 30, hedge: 12000, silent: 40000 };
 // Google's spare free models, best first. Each has its own capacity and its own daily limit.
 const LITE = 'gemini-flash-lite-latest', SPARES = ['gemini-3-flash-preview', LITE];
 const noShape = new Set(); // models that don't take a fixed reply shape
@@ -186,28 +187,47 @@ async function chat(cfg, messages, { json = false, schema, effort, signal, onTok
   };
   const slow = spare => { retry.slowUntil = Date.now() + 600000; retry.spare = spare; };
   // The main model says nothing for a while: ask a spare the same thing, and take the first good reply.
-  const race = async () => {
-    const models = [body.model, ...SPARES], stops = models.map(() => new AbortController()), stopAll = () => stops.forEach(c => c.abort());
+  let asked = false; // the spares were asked too
+  // hurry: the main model just said it is overloaded, so the spares are asked closer together.
+  const race = async hurry => {
+    const models = [body.model, ...SPARES.slice(SPARES.indexOf(body.model) + 1)], hedge = retry.hedge * (hurry ? 1 / 3 : effort === 'high' ? 2 : 1), stops = models.map(() => new AbortController()), stopAll = () => stops.forEach(c => c.abort());
     let live = -1; // the one whose words the student is reading
-    const run = i => send({ ...body, model: models[i] }, stops[i].signal, onToken && (t => { if (live < 0) live = i; if (live === i) onToken(t); }));
+    let wait, quiet, tooQuiet;
+    const silence = new Promise((_, no) => { tooQuiet = () => no(Object.assign(new Error('too slow'), { name: 'TimeoutError' })); });
+    silence.catch(() => {});
+    const listen = share => { clearTimeout(quiet); if (onToken) quiet = setTimeout(tooQuiet, retry.silent * share * (effort === 'high' ? 1.5 : 1)); };
+    const once = i => send({ ...body, model: models[i] }, stops[i].signal, onToken && (t => { if (live < 0) live = i; if (live === i) { listen(0.5); onToken(t); } }));
+    // At busy times Google breaks off a reply half way ("high demand"). The lite model says so within seconds, and the next try often works.
+    const run = async i => {
+      for (let n = 1; ; n++) {
+        const x = await once(i);
+        if (live === i && !x.ok) { live = -1; listen(1); }
+        if (x.ok || x.status < 500 || models[i] !== LITE || n > 3) return x;
+        await sleep(retry.ms / 2, stops[i].signal);
+      }
+    };
     const good = (i, p) => p.then(x => { if (!x.ok) throw x; return [i, x]; });
     signal?.addEventListener('abort', stopAll);
-    let wait;
     try {
+      listen(1);
       const first = run(0);
       first.catch(() => {});
-      if (await Promise.race([first.then(() => 1, () => 1), new Promise(ok => { wait = setTimeout(ok, retry.hedge); })]) || live === 0) return await first;
+      if (models.length === 1) return await Promise.race([first, silence]);
+      if (await Promise.race([first.then(() => 1, () => 1), new Promise(ok => { wait = setTimeout(ok, hedge); })]) || live === 0) return await Promise.race([first, silence]);
+      asked = true;
       // The last one starts when the spare is silent too, or at once when it says no.
       const spare = good(1, run(1)), next = new Promise(ok => { spare.catch(ok); });
-      const [i, x] = await Promise.any([good(0, first), spare,
-        good(2, Promise.race([next, sleep(retry.hedge / 2, stops[2].signal)]).then(() => run(2)))]);
+      const all = Promise.any([good(0, first), spare,
+        ...(models[2] ? [good(2, Promise.race([next, sleep(hedge / 2, stops[2].signal)]).then(() => run(2)))] : [])]);
+      all.catch(() => {});
+      const [i, x] = await Promise.race([all, silence]);
       if (i) { slow(models[i]); body.model = models[i]; }
       return x;
     } catch (e) {
       const bad = e.errors ? e.errors[0] : e;
       if (bad.status && 'ok' in bad) return bad;
       throw bad;
-    } finally { clearTimeout(wait); stopAll(); signal?.removeEventListener('abort', stopAll); }
+    } finally { clearTimeout(wait); clearTimeout(quiet); stopAll(); signal?.removeEventListener('abort', stopAll); }
   };
   const busy = s => s >= 500; // 503 "high demand" and other temporary server errors
   let r;
@@ -215,16 +235,18 @@ async function chat(cfg, messages, { json = false, schema, effort, signal, onTok
     const google = cfg.provider === 'gemini', again = () => send(body, signal, onToken);
     // It hung in the last 10 minutes: use a spare now instead of waiting each time.
     if (google && !cfg.model && Date.now() < (retry.slowUntil || 0)) body.model = retry.spare || SPARES[0];
-    // Both too slow to answer: the lite model is much quicker, so try it once before giving up on this key.
-    try { r = await (google && !SPARES.includes(body.model) ? race() : again()); } catch (e) {
-      if (e.name !== 'TimeoutError' || !google || body.model === LITE) throw e;
+    // It began to answer and then hung: the lite model is much quicker, so try it once before giving up on this key.
+    try { r = await (google ? race() : again()); } catch (e) {
+      if (e.name !== 'TimeoutError' || !google || asked || body.model === LITE) throw e;
       slow(LITE);
-      body.model = LITE; r = await again();
+      body.model = LITE; r = await race();
     }
     // Busy or out of quota: go to the spares at once instead of waiting.
     if (google) for (const spare of SPARES.filter(id => id !== body.model)) {
       if (r.ok || !(busy(r.status) || r.status === 429 || (r.status === 404 && body.model === SPARES[0]))) break;
-      body.model = spare; r = await again();
+      const main = !cfg.model && !SPARES.includes(body.model) && busy(r.status);
+      body.model = spare; r = await race(main);
+      if (main && r.ok) slow(body.model); // the main one is overloaded: don't wait for its "busy" on every request
     }
     // Server busy: wait a moment and try again (2 more tries).
     for (let i = 1; i <= 2 && !r.ok && busy(r.status); i++) {

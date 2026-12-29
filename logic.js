@@ -90,13 +90,14 @@
   }
   // Today's set for one folder. Unfinished cards carry over, and each missed day adds another DAILY on top.
   const DAILY = 10;
-  function dailyPlan(rec, cards, now = today()) {
+  // not: cards to leave for last (after a reset, the ones that were just shown), or the weakest-first order brings the same ones back.
+  function dailyPlan(rec, cards, now = today(), not = []) {
     if (rec && rec.day === now) return rec;
     const live = cards.filter(c => !c.susp);
     const missed = rec ? Math.max(0, Math.round((now - rec.day) / DAY) - 1) : 0;
     const left = rec ? rec.ids.filter(id => !rec.done.includes(id) && live.some(c => c.id === id)).length : 0;
     const want = Math.min(live.length, left + DAILY * (1 + missed));
-    const ids = live.map(c => [c.id, missChance(c, now)]).sort((a, b) => b[1] - a[1]).slice(0, want).map(x => x[0]);
+    const last = new Set(not), ids = live.map(c => [c.id, missChance(c, now) - (last.has(c.id) ? 1e6 : 0)]).sort((a, b) => b[1] - a[1]).slice(0, want).map(x => x[0]);
     return { day: now, ids, done: [] };
   }
   // Suspended cards (card browser) never come up for review.
@@ -135,7 +136,7 @@
   // So does a topic picked from the app's own list ("Merit and demerit goods", "Supply and demand").
   let listed; // kept once the list has loaded
   const isListed = t => {
-    if (!listed?.size) listed = new Set(Object.values(topicNames()).flatMap(l => Object.values(l).flat()).map(x => plainTopic(x).toLowerCase()));
+    if (!listed?.size) listed = new Set(Object.values(topicNames()).flatMap(l => Object.values(l).flat()).concat(topicNames().everyBusiness || []).map(x => plainTopic(x).toLowerCase()));
     return listed.has(t.trim().toLowerCase());
   };
   const topicNames = () => (typeof module !== 'undefined' && module.exports ? require('./topiclist.js') : root.TOPIC_LIST) || {};
@@ -157,6 +158,7 @@
   // The writer sometimes labels a question with the picked chapter when it needs another one: the checker looks too.
   const bookOnly = topic => {
     const t = topicList(topic).filter(x => CHAPTER.test(x));
+    if (topicList(topic).length && !t.length) return `The student asked only for: ${topicList(topic).slice(0, 12).join('; ')}. "ok" is also false if a question can be answered without knowing anything about ${topicList(topic).length > 1 ? 'one of those topics' : 'that topic'}, or if its main idea is another topic.\n`;
     return t.length && t.length === topicList(topic).length ? `The student picked only these textbook chapters: ${t.join('; ')}. "ok" is also false if any part needs a method first taught in a chapter that is not picked (e.g. the factor theorem or factorising a cubic with a constant term is "Pure Year 1 Ch 7: Algebraic methods"). Routine steps such as solving or simplifying are fine.\n` : '';
   };
   // Many AI questions are asked for as small batches at the same time: quicker, and each batch gets its own topic or focus.
@@ -376,8 +378,7 @@ Marks: every question is worth between 1 and ${maxMarks} marks. Use a realistic 
 Difficulty: ${DIFFICULTY[difficulty] || DIFFICULTY.mixed}
 "type" is how a real mark scheme would mark it: "points" (1 mark per point), "calc" (method + accuracy marks) or "levels" (levels of response, usually 6+ marks).
 For "levels" questions, the mark scheme lists the level descriptors (e.g. "Level 2 (3-4 marks): ...") and then indicative content.
-If the question needs a short case study or data, put it in "case_study" (max 120 words), else "".
-${ORIGINAL}
+${maxMarks >= 6 && newBusiness({ subject, level, board }) ? '' : 'If the question needs a short case study or data, put it in "case_study" (max 120 words), else "".\n'}${ORIGINAL}
 ${isMaths(subject) ? MATHS + '\n' + (level === 'alevel' ? MATHS_ALEVEL + '\n' : '') : tariffRule(subject, level, board, maxMarks) + NUMBERS + '\n' + (subject === 'Economics' ? DIAGRAMS + '\n' : '')}${STARS}
 ${chapterRule(subject, level)}
 ${topicRule(topic)} ${focusRule(isMaths(subject) && focus ? FOCUS_MATHS[FOCUS.practice.indexOf(focus)] || focus : focus)}
@@ -396,7 +397,7 @@ Change: every number, so that the working and all the answers are different.${is
 Choose the new numbers so the answers come out as neatly as in the original. Work it all out yourself before you reply. Where the mark scheme below is vague, write clearer lines.
 QUESTION: ${q.case_study ? `${q.case_study}\n` : ''}${q.question}${q.graph ? `\nGraph: ${JSON.stringify(q.graph).slice(0, 900)}` : ''}
 MARK SCHEME: ${(q.mark_scheme || []).join('\n').slice(0, 3000)}
-${isMaths(subject) ? `${MATHS}\n` : ''}${GRAPH}${avoid.length ? `\nUse different numbers from these too:\n${avoid.map(a => `- ${a.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}` : ''}
+${isMaths(subject) ? `${MATHS}\n` : newBusiness({ subject, level, board }) && q.marks >= 6 ? BUSINESS_NEW : ''}${GRAPH}${avoid.length ? `\nUse different numbers from these too:\n${avoid.map(a => `- ${a.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}` : ''}
 "answer_graph": the diagram a full-mark answer would draw (same format), only if the answer needs one, else null.
 Reply with ONLY JSON: {"questions": [{"stars": number, "chapters": [string], "topic": string, "topics": [string], "question": string, "marks": number, "type": "points" | "calc" | "levels", "case_study": string, "graph": object or null, "mark_scheme": [string], "model_answer": string, "answer_graph": object or null}]}` },
     ],
@@ -406,7 +407,7 @@ Reply with ONLY JSON: {"questions": [{"stars": number, "chapters": [string], "to
       { role: 'user', content: `For each question: solve it yourself from the question alone, BEFORE reading the given answer. Then compare.
 "ok" is false if any of these is true: a given answer is wrong or incomplete, or is not in the form the question asks for; a line of the mark scheme is wrong, makes no sense, or does not agree with the answer; something it says to show is not true; information is missing or contradicts itself; it refers to a figure that is not given here; it has no answer, or more than one when it asks for one; an estimate does not match what the asked-for method gives (work out a series or rounded method digit by digit; do not quote the true value); it needs a method outside this course (A-level Maths has no scalar or cross product, vector equations of lines, proof by induction, complex numbers, matrices, volumes of revolution or Maclaurin series; GCSE has no calculus, logarithms or radians); for multiple choice, the marked option is wrong or a second option is also right.
 For an essay or a question with no single answer, "ok" is false only if a fact, date, definition or figure in it is wrong, or the answer does not fit the question.
-${bookOnly(topic)}"ok" is true if the answer is right, even if you would word it another way or accept an equivalent form.
+${bookOnly(topic)}${qs.some(q => q.options) ? 'For multiple choice, "ok" is also false if a student who has not studied the topic could guess it: three silly options, the answer given away in the question, or only a definition to remember.\n' : ''}"ok" is true if the answer is right, even if you would word it another way or accept an equivalent form.
 "working": your own solution of every part, each step on its own line, done from the question alone. Test what it claims with numbers (gradients, the sign of the second derivative, the values in the equation).
 "answer": your own final answer(s), short. "problem": what is wrong, in one sentence, else "".
 ${STARS}
@@ -416,10 +417,11 @@ ${qs.map((q, i) => `QUESTION ${i + 1}${q.marks ? ` (${q.marks} marks)` : ''}\n${
 Check all ${qs.length}: one entry in "checks" for each question.
 Reply with ONLY JSON: {"checks": [{"n": question number, "working": string, "answer": string, "ok": boolean, "problem": string, "stars": number}]}` },
     ],
-    mcq: (topic, subject, level, board, count, focus = '') => [
+    mcq: (topic, subject, level, board, count, focus = '', difficulty = 'mixed') => [
       { role: 'system', content: `You are a senior ${board} examiner who writes the multiple-choice sections of ${LEVEL_NAMES[level] || level} ${subject} papers.
 ${STYLE}` },
       { role: 'user', content: `Write ${count} original multiple-choice questions${topic ? ` on "${topic}"` : ''} for ${board} ${LEVEL_NAMES[level] || level} ${subject}, exactly like the multiple-choice questions in real ${board} papers.
+Difficulty: ${difficulty === 'easier' ? '1 to 2 stars.' : difficulty === 'harder' ? '4 to 5 stars: the hardest questions of a real paper. At least three steps, two ideas joined, and four options that each come from real reasoning.' : level === 'alevel' ? 'mostly 3 stars, some 4, never 1. Each needs at least two steps of thinking, so a student who only learned the definitions gets it wrong.' : 'mostly 2 or 3 stars, never 1. Each needs a step of thinking, not only a remembered fact.'}
 These are NOT flashcard or simple recall questions. Each question must make the student apply knowledge: a calculation from given figures, interpreting data or a described graph/table, applying a concept to a short scenario, or "Which of the following is correct?" with close options.
 Exactly 4 options and exactly one correct answer. The 3 wrong options must be plausible: base each on a common mistake (formula the wrong way round, wrong unit conversion, missed ratio or factor, a common misconception).
 Do not give the answer away: make all 4 options similar in length, detail and grammar. No "all of the above", "none of the above" or "both A and B", and no two options worth the same.
@@ -663,6 +665,8 @@ Reply with ONLY JSON:
     const has = w => w.length <= 3 ? hay.includes(w) : hay.some(h => h.startsWith(stem(w)));
     return by.some(alts => alts.some(a => words(a).filter(w => !STOP.has(w)).every(has)));
   }
+  // Is the question about the topic by its own label? A word somewhere in its text ("price" in a question on tax) is not enough.
+  const onTopic = (q, topic) => { const named = { ...q, topic: [q.topic, ...(q.topics || []).slice(0, 1), ...(q.chapters || []).slice(0, 1)].filter(Boolean).join(' '), data: '', question: '', case_study: '' }; const p = topicParts(topic); return !topicList(topic).length || (topicMatch(q, p) && (isListed(plainTopic(q.topic || '')) && p.names?.length && !p.loose?.length ? true : topicMatch(named, p))); };
   // Questions for this subject + level, within the mark limit, on one of the topics typed. No topic = all.
   function bankMatch(list, { subject, level, topic, maxMarks }) {
     const parts = topicParts(topic);
@@ -761,7 +765,7 @@ Reply with ONLY JSON:
       tariffs: '2 or 4 marks (points or calc: define, calculate, use data, draw a diagram), 9 (explain, levels), 10 (to what extent does the data support, levels), 15 (explain, levels, no evaluation needed), 25 (evaluate or assess, levels)' },
     'Business|Edexcel': { bands: { 8: '1-2, 3-5, 6-8', 10: '1-2, 3-4, 5-6, 7-10', 12: '1-2, 3-4, 5-8, 9-12', 20: '1-4, 5-8, 9-14, 15-20' },
       tariffs: '4 marks (points or calc: explain, calculate, construct), 8 (discuss, levels), 10 (assess, levels), 12 (assess, levels), 20 (evaluate, levels)' },
-    'Business|AQA': { bands: { 6: '1-2, 3-4, 5-6', 9: '1-3, 4-6, 7-9', 12: '1-4, 5-8, 9-12', 16: '1-4, 5-8, 9-12, 13-16', 20: '1-4, 5-8, 9-12, 13-16, 17-20', 24: '1-5, 6-10, 11-15, 16-20, 21-24', 25: '1-5, 6-10, 11-15, 16-20, 21-25' },
+    'Business|AQA': { bands: { 6: '1-2, 3-4, 5-6', 9: '1-3, 4-6, 7-9', 12: '1-4, 5-8, 9-12', 15: '1-3, 4-6, 7-9, 10-12, 13-15', 16: '1-4, 5-8, 9-12, 13-16', 20: '1-4, 5-8, 9-12, 13-16, 17-20', 24: '1-5, 6-10, 11-15, 16-20, 21-24', 25: '1-5, 6-10, 11-15, 16-20, 21-25' },
       tariffs: '1 to 5 marks (points or calc: explain, calculate), 9 (analyse, levels), 12 (analyse, levels), 16 (evaluate or justify, levels), 20, 24 or 25 (evaluate, levels)' },
     'Psychology|AQA': { bands: { 6: '1-2, 3-4, 5-6', 8: '1-2, 3-4, 5-6, 7-8', 12: '1-3, 4-6, 7-9, 10-12', 16: '1-4, 5-8, 9-12, 13-16' },
       tariffs: '1 to 4 marks (points or calc: identify, outline, explain, calculate), 6 (describe or explain), 8 (describe and evaluate, or discuss, levels: 3 marks knowledge and 5 marks evaluation), 16 (discuss, or describe and evaluate, levels: 6 marks knowledge and 10 marks evaluation)' },
@@ -771,7 +775,8 @@ Reply with ONLY JSON:
     'Economics|Edexcel': { 4: 'usually 2 for knowledge, 1 or 2 for application and 1 for analysis. No evaluation marks. A labelled diagram can earn knowledge, application or analysis marks', 5: '3 for knowledge and analysis together and 2 for application to the data. A diagram alone earns 2 at most. No evaluation marks', 8: 'two separate points, each with 1 knowledge, 1 application (a figure or fact from the data) and 1 analysis mark, then 2 for evaluation: two short comments that weigh up (which matters more, how big, short run or long run) or one that is developed. Never give more than 2 marks to one skill', 10: '2 knowledge, 2 application, 2 analysis, 4 evaluation', 12: '2 knowledge, 2 application, 4 analysis, 4 evaluation', 15: '3 knowledge, 3 application, 3 analysis, 6 evaluation', 25: '4 knowledge, 4 application, 8 analysis, 9 evaluation' },
     'Economics|AQA': { 9: 'explanation only, no evaluation marks. The top level needs an accurate, labelled diagram that the text uses, when the question asks for one', 15: 'explanation only: evaluation earns nothing extra', 25: 'the top level needs supported evaluation all through the answer and in the conclusion. Good analysis with little or weak evaluation gets level 3 at most' },
     'Psychology|AQA': { 6: 'when the question gives a scenario, all 6 marks are for applying theory to it: theory with no link to the scenario gets 1 mark at most, and covering only one of two parts gets 3 at most', 8: '3 marks for knowledge (AO1) and 5 for evaluation (AO3): description with no evaluation gets level 2 low at most. If the question gives a scenario to refer to, it is 3 knowledge, 2 application and 3 evaluation', 16: '6 marks for knowledge (AO1) and 10 for evaluation (AO3): description with no evaluation gets level 2 low at most, however accurate and detailed it is. If the question gives a scenario to refer to, it is 6 knowledge, 4 application and 6 evaluation' },
-    'Business|AQA': { 16: '2 for knowledge, 3 for application, 4 for analysis and 7 for evaluation: theory that is not used on this business stays in level 1, and analysis with no judgement gets level 2 at most', 20: '4 for knowledge, 3 for application, 5 for analysis and 8 for evaluation', 24: '5 for knowledge, 4 for application, 6 for analysis and 9 for evaluation', 25: '5 for knowledge, 4 for application, 6 for analysis and 10 for evaluation' },
+    // 6, 9 and 15 are the new course (7138), the rest the one before it. In that one a 9 mark question says "Analyse".
+    'Business|AQA': { 6: '2 for knowledge, 2 for application to this business and 2 for analysis. No evaluation marks', 9: 'if it says "Assess": 2 for knowledge, 2 for application, 2 for analysis and 3 for a judgement that the arguments support. If it says "Analyse": knowledge, application and analysis only, no evaluation marks', 15: '3 for knowledge, 3 for application, 4 for analysis and 5 for evaluation: both options must be weighed up for the top two levels, and theory with no link to this business stays in level 1 or 2', 16: '2 for knowledge, 3 for application, 4 for analysis and 7 for evaluation: theory that is not used on this business stays in level 1, and analysis with no judgement gets level 2 at most', 20: '4 for knowledge, 3 for application, 5 for analysis and 8 for evaluation', 24: '5 for knowledge, 4 for application, 6 for analysis and 9 for evaluation', 25: '5 for knowledge, 4 for application, 6 for analysis and 10 for evaluation' },
     'Business|Edexcel': { 8: '2 each for knowledge, application, analysis and evaluation', 10: '2 for knowledge, 2 for application, 3 for analysis and 3 for evaluation', 12: '2 for knowledge, 2 for application, 4 for analysis and 4 for evaluation', 20: '4 for knowledge, 4 for application, 6 for analysis and 6 for evaluation' },
   };
   const skillRule = (subject, level, board, marks) => { const t = level === 'alevel' && SKILLS[`${subject}|${board}`]?.[Number(marks)]; return t ? `\n- Marks for each skill in this question: ${t}. A mark scheme given above that says otherwise wins.` : ''; };
@@ -786,9 +791,41 @@ Reply with ONLY JSON:
   }
   const paper = ({ subject, level, board } = {}) => (level === 'alevel' && PAPERS[`${subject}|${board}`]) || null;
   const boardBands = (marks, about) => { const t = paper(about)?.bands[Number(marks)]; return t ? parseBands(t, marks) : null; };
+  // AQA's new Business course, from its specification and sample papers (style only: no question or case study from them).
+  const newBusiness = d => !!topicNames().newBusiness && d?.subject === 'Business' && d.level === 'alevel' && d.board === 'AQA';
+  // Models and topics that are only in the course before it.
+  const OLD_BUSINESS = /decision tree|Tannenbaum|Blake[- ](?:and )?Mouton|\bHandy\b|Hofstede|Greiner|Bowman|paternalistic|laissez|\b7 ?Ps\b|physical evidence|stratified|quota sampl|Porter's generic|stuck in the middle|PESTLE/i;
+  const oldBusiness = q => /^(Decision making and decision trees|The marketing mix \(7Ps\)|Porter's generic strategies)$/.test(q.topic) || OLD_BUSINESS.test([q.front, q.back, q.question, q.model_answer, q.why, ...(q.options || []), ...(q.mark_scheme || [])].join(' '));
+  const BUSINESS_NEW = `This is the NEW AQA A-level Business course (7138, first exams 2028). Real papers are two long case studies, each with questions of 6, 6, 9, 9 and 15 marks, and every question is about the business in the case.
+CASE STUDY (always needed, 200 to 280 words, as real as a newspaper report). The rules above on short sentences and on explaining terms do NOT apply to it: it is exam text. Use normal sentences of different lengths, in 3 to 5 paragraphs with an empty line (\\n\\n) between them:
+- One named business: what it sells, to whom, where, its size (staff, sites, revenue), its rivals by name, and what is changing for it now. Then facts that pull in both directions, so a good answer has to weigh them up.
+- Use a real, well-known business only for facts you are sure of. Otherwise invent one that could be real: a plain name such as a family name or a place, never a made-up tech word like "VoltRide" or "EcoTech", a real UK town and a believable size. Real rivals and the government may be named, but never give them a made-up figure, date, plan or law.
+- Use a different industry each time, not always a bakery, cafe or clothes shop. Real papers use sportswear, online fashion, streaming, software, supermarkets, airlines, energy, games, delivery and high street chains.
+- At least eight exact facts (dates, prices, percentages, numbers of sites or staff). Nothing vague like "sales are falling" with no figure.
+- Then one or two small tables or appendices. The title and EVERY row go on their own line (\\n), like this:
+Table 1: Extracts from the accounts (£000)
+Item | 2025 | 2024
+Revenue | 48,200 | 51,900
+  Every total, percentage and ratio must be right. For a real business, put "(fictional figures)" in the title.
+- Do not explain terms, give hints or say what the answer is in the case.
+ALL the questions you write now share ONE case study: put its full text in "case_study" of the first question, and exactly "SAME" in the others. Each question tests a different idea and needs different facts from it.
+QUESTIONS: only these, one or two short sentences, always with the name of the business, never "a business". Type is always "levels".
+- 6 marks: "Analyse ..." (how, why, or one way). No judgement.
+- 9 marks: "Assess whether ...". Often followed by "Use Table 1 to support your answer."
+- 15 marks: a choice of two real options for this business, set out as a question, then the two options on their own lines with "or" between them, then "Assess both options and make a judgement."
+MARK SCHEME: the level descriptors first, then 4 to 6 arguments (no "(1)" marks: this is marked by levels), each a chain of reasoning that uses a fact or figure from THIS case. For 9 and 15 marks give arguments on both sides, and one line on what a good judgement would say. "model_answer" uses the figures in the case and, where it helps, a calculation from them.
+Only use what is in the new course. Not in it: decision trees, the 7Ps, sampling methods, Tannenbaum and Schmidt, Blake Mouton, Handy, Hofstede, Greiner, Bowman, Porter's generic strategies by name, PESTLE by name.\n`;
+  // The first question of a set has the case study; the others say "SAME".
+  function shareCase(list) {
+    let last = '';
+    // A table that came in one line gets its rows back: "Table 1: Accounts. Item | 2025 | 2024. Revenue | 5 | 4."
+    const rows = t => t.replace(/\\n(?=\\n|[A-Z\d\s]|$)/g, '\n').replace(/([^\n])\s+(?=(?:Table|Appendix) [\dA-D]\b[^\n]*\|)/g, '$1\n').split('\n').map(l => (/^(Table|Appendix) [\dA-D]\b.*\|/.test(l) ? l.replace(/\.\s+(?=[A-Z][^|]*\|)/g, '\n') : l)).join('\n');
+    return list.map(q => (q.case_study ? { ...q, case_study: rows(String(q.case_study)) } : q)).map(q => { const c = String(q.case_study || '').trim(); if (c.length > 40) { last = c; return q; } return last && (!c || /^\W*(the )?same\b/i.test(c)) ? { ...q, case_study: last } : q; });
+  }
   const tariffRule = (subject, level, board, max) => {
+    if (max >= 6 && newBusiness({ subject, level, board })) return `${BUSINESS_NEW}Marks: use only 6${max >= 9 ? ', 9' : ''}${max >= 15 ? ' and 15' : ''}. ${[6, 9, 15].filter(m => m <= max).map(m => `${m} marks: levels ${PAPERS['Business|AQA'].bands[m]}, with ${SKILLS['Business|AQA'][m].replace(/^if it says "Assess": | If it says "Analyse".*$/g, '')}`).join('. ')}.\n`;
     const p = paper({ subject, level, board }); if (!p) return '';
-    const lv = Object.entries(p.bands).filter(([m]) => Number(m) <= max).map(([m, t]) => { const [a, e] = t.split(' + '); return `${m} marks: ${a}${e ? ` for knowledge, application and analysis, plus separate evaluation levels ${e} (written "Evaluation level 1 (${e.split(',')[0]} marks): ...")` : ''}`; });
+    const lv = Object.entries(p.bands).filter(([m]) => Number(m) <= max && !(p === PAPERS['Business|AQA'] && Number(m) === 15)).map(([m, t]) => { const [a, e] = t.split(' + '); return `${m} marks: ${a}${e ? ` for knowledge, application and analysis, plus separate evaluation levels ${e} (written "Evaluation level 1 (${e.split(',')[0]} marks): ...")` : ''}`; });
     const sk = Object.entries((level === 'alevel' && SKILLS[`${subject}|${board}`]) || {}).filter(([m]) => Number(m) <= max && !p.bands[m]).map(([m, t]) => `${m} marks: ${t}`);
     return `Real ${board} ${subject} papers only use these tariffs and command words, so use no others (and none above ${max} marks): ${p.tariffs}. A definition is worth 2 marks at most.
 ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.length ? `Marks for each skill, so the mark scheme must add up to exactly this: ${sk.join('; ')}.\n` : ''}`;
@@ -1482,7 +1519,7 @@ ${lv.length ? `Level bands to use, exactly: ${lv.join('; ')}.\n` : ''}${sk.lengt
     const w = s => String(s || '').toLowerCase().match(/[a-z0-9]+/g) || [], a = w(said), b = ` ${w(source).join(' ')} `, runs = a.slice(5).map((_, i) => ` ${a.slice(i, i + 6).join(' ')} `);
     return runs.length > 5 && runs.filter(r => b.includes(r)).length / runs.length > 0.7;
   }
-  const api = { mendTex, plainTex, schemeParts, answerSteps, copied, questionKey, apart, onlyAnswer, wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
+  const api = { onTopic, newBusiness, oldBusiness, shareCase, mendTex, plainTex, schemeParts, answerSteps, copied, questionKey, apart, onlyAnswer, wrapTex, placeDeck, plainTopic, plainNumbers, boardLevels, boardBands, levelLines, youtubeLink, offCourse, muddled, noFigure, isMaths, applyChecks, tooClose, stars, fixBreaks, freshen, shuffle, inDays, fixTexEscapes, extractJson, missChance, dailyPlan, DAILY, grade, isCloze, clozeSides, sentences, bestStreak, badges, weekSummary, examPlan, GENERIC_TOPIC, batchPlan, topicOrder, spread, suits, bestOf, topicList, topicRule, topicParts, topicMatch, mathSegments, speakTex, speakable, decodeText, DAY, today, daysUntil, review, isDue, TRICKY, streak, commandWord, ankiText, unseenFirst, tooUnclear, moveBefore, fromMCQ, cleanMCQ, mcqMatch, flawed, numberOrder, shuffleOptions, cleanQuestions, PROMPTS, shapeOf, LEVEL_NAMES, cleanMark, cleanSplit, markedWords, madeUp, photoCheck, mistakesIn, cleanPaper, paperPieces, weakTopics, fromBank, bankMatch, schemePoints, schemeBands, hints, markType, defaultBands, bandsText, parseBands, bandMark, mockMinutes, weekDays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);
