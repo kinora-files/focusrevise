@@ -1,4 +1,4 @@
-/* global state, save, flushSave, render, toast, esc, actions, views, current, Logic2, fromSaved */
+/* global $, state, save, flushSave, render, toast, esc, actions, views, current, Logic2, fromSaved */
 'use strict';
 // Cloud backup: sign in with Google, and everything is backed up, encrypted, to a hidden app folder in the student's
 // own Google Drive (drive.appdata: the app can't see their other files, and they can't see or delete these by accident).
@@ -274,7 +274,7 @@
         localStorage.setItem(AT, JSON.stringify(at));
         // Don't redraw over something being typed: it shows the changes the next time the page is drawn.
         const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
-        if (slim() !== before) { C.busy = ''; save(); if (!typing) render(); toast('Synced: changes from your other device are here.'); }
+        if (slim() !== before) { C.busy = ''; save(); if (!typing && !$('#view .spinner')) render(); toast('Synced: changes from your other device are here.'); }
       }
       C.off = false; C.synced = Date.now(); localStorage.setItem('fr-cloud-synced', String(C.synced));
       if (manual && !got && !C.err) toast('Up to date.');

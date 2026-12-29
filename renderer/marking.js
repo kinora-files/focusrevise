@@ -106,7 +106,7 @@ Reply with the same JSON. In "examiner_comment", answer their point directly and
           save();
         }
       }
-    } finally { busy = false; if (current === 'marker' && !$('#mark-form')?.contains(document.activeElement)) render(); }
+    } finally { busy = false; if (current === 'marker' && !$('#mark-form')?.contains(document.activeElement) && !$('#view .spinner')) render(); }
   }
   window.runMarkQueue = runQueue;
   window.addEventListener('online', () => setTimeout(runQueue, 3000));

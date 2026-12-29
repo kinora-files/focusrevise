@@ -297,6 +297,14 @@
       '🔁 New button: Similar question. Get the same type of question with different numbers, right under the one you did.',
       '✅ Clearer mark schemes. Marks sit under the part they belong to, fractions and roots no longer break, and answers show one step on each line.',
     ],
+    '1.47.0': [
+      '🤖 The AI no longer thinks and then stops. When the free AI is busy, the app quickly asks another one, and a problem stays on the screen long enough to read.',
+      '⏱️ Pasting long text is quick now, in answers and in notes.',
+      '🃏 Flashcard files with their own card layout now bring in every card. If a file gave you only one card in each deck, import it again.',
+      '🔁 Resetting your daily cards now gives you different cards.',
+      '🔘 Multiple choice is harder and stays on your topic. You can also choose the difficulty.',
+      '📝 Business A-level: the new AQA course (7138), with exam-style case studies and 6, 9 and 15 mark questions. On the old course? Choose Old (7132) where you pick topics.',
+    ],
   };
   // since: the version used before; everything new after it is listed (students often skip versions).
   const num = (a, b) => a.localeCompare(b, 'en', { numeric: true });

@@ -263,6 +263,15 @@
       <div class="grow"></div><button class="btn ghost small" type="button" data-act="note-cancel">Close</button></div><p class="muted" style="margin:0"><span id="note-saved">Saves by itself as you type.</span></p></form>`;
   const addPic = async f => { try { putHtml(`<img src="${await shrink(f)}"><br>`); } catch { toast('That picture could not be opened. Save it as a JPG or PNG and try again.'); } };
   const putHtml = h => { $('#note-body')?.focus(); document.execCommand('insertHTML', false, h); };
+  // A long paste goes in at once: the browser's own way takes minutes on a slow PC.
+  const putFast = h => {
+    const body = $('#note-body'), sel = getSelection(); body.focus();
+    let r = sel.rangeCount ? sel.getRangeAt(0) : null;
+    if (!r || !body.contains(r.commonAncestorContainer)) { r = document.createRange(); r.selectNodeContents(body); r.collapse(false); }
+    r.deleteContents(); const t = document.createElement('template'); t.innerHTML = h; const end = t.content.lastChild;
+    r.insertNode(t.content); if (end) { r.setStartAfter(end); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+    bodyEdited();
+  };
   view.addEventListener('paste', async e => {
     if (!e.target.closest?.('#note-body')) return;
     const cd = e.clipboardData, files = [...cd.files].filter(f => f.type.startsWith('image/'));
@@ -270,6 +279,7 @@
     e.preventDefault();
     // A screenshot (no text with it) goes in as a picture; a table or formatted text keeps its layout.
     if (files.length && !parse(html).textContent.trim()) { for (const f of files) await addPic(f); }
+    else if (longPaste(plain)) putFast(html || textHtml(plain.replace(/\r\n?/g, '\n')));
     else if (html) putHtml(html);
     else document.execCommand('insertText', false, plain);
   });

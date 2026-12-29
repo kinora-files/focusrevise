@@ -80,12 +80,46 @@ function cardsOf(f) {
   if (cloze) return f[1] ? cloze.map(c => ({ ...c, back: `${c.back}\n\n${f[1]}` })) : cloze;
   return f[0] && f[1] ? [{ front: f[0], back: f[1] }] : [];
 }
+// ---------- Card layouts: which boxes of a note go on the front and the back ----------
+// "{{Section}}: {{Question}}" with the note's own boxes put in, as Anki shows it.
+function fill(fmt, box) {
+  let s = String(fmt || ''), was;
+  do { was = s; s = s.replace(/\{\{([#^])([^{}]+)\}\}((?:(?!\{\{[#^/])[\s\S])*?)\{\{\/\2\}\}/g, (_, k, n, t) => (!!String(box[n.trim()] || '').trim() === (k === '#') ? t : '')); } while (s !== was);
+  return s.replace(/\{\{([^{}]+)\}\}/g, (_, n) => { const name = n.split(':').pop().trim(); return name === 'FrontSide' || /^tts\b/.test(n.trim()) ? '' : String(box[name] ?? box[n.trim()] ?? ''); });
+}
+const uses = (fmt, name) => [...String(fmt || '').matchAll(/\{\{([^{}]+)\}\}/g)].some(m => m[1].split(':').pop().trim() === name);
+// The cards of one note. Most notes are "front, back" and more boxes. Where the layout says otherwise ("Section, Type, Question, Answer")
+// the layout decides: taking the first two boxes made every card of a deck the same, and all but one were left out.
+function noteCards(fields, media, type, ords) {
+  const cards = toCards(fields, media, false, ords.length === 2 && ords[1] === 1 && REVERSED.test(type?.name || ''));
+  if (!type?.tmpls?.length || type.flds.length < 2 || fields.some(f => /\{\{c[\d,]+::/.test(f)) || type.tmpls.some(t => /\{\{(?:[^{}]*:)?cloze:/.test(t.q))) return cards;
+  const [a, b] = type.flds, plain = t => uses(t.q, a) && uses(t.a, b), box = Object.fromEntries(type.flds.map((n, i) => [n, fields[i] || '']));
+  const made = t => { const q = fill(t.q, box); return htmlToText(q) || /<img/i.test(q) ? toCards([q, fill(t.a, box)], media, false, false) : []; };
+  const first = type.tmpls[0], one = plain(first);
+  const list = one ? cards : made(first).map(c => (cards[0] ? { ...c, wrong: `${cards[0].front}\n${cards[0].back}` } : c)); // wrong: how versions before 1.47 imported it
+  if (one && cards.length > 1) return cards; // "and reversed"
+  const seen = new Set(list.map(c => `${c.front}\n${c.back}`));
+  for (const o of ords) if (o > 0 && type.tmpls[o]) for (const c of made(type.tmpls[o])) { const k = `${c.front}\n${c.back}`; if (!seen.has(k)) { seen.add(k); list.push(c); } }
+  return list.length ? list : cards;
+}
+// Two texts (fields 1 and 2) out of Anki's own packing of a card layout.
+function layoutOf(blob) {
+  const b = Buffer.from(blob || []), out = ['', '']; let p = 0;
+  const varint = () => { let v = 0, sh = 0, x; do { x = b[p++]; v += (x & 127) * 2 ** sh; sh += 7; } while (x & 128 && p < b.length); return v; };
+  while (p < b.length) {
+    const t = varint(), wt = t & 7;
+    if (wt === 2) { const l = varint(), n = t >> 3; if (n === 1 || n === 2) out[n - 1] = b.toString('utf8', p, p + l); p += l; }
+    else if (wt === 0) varint(); else if (wt === 5) p += 4; else if (wt === 1) p += 8; else break;
+  }
+  return { q: out[0], a: out[1] };
+}
 const withTags = (cards, tags) => { const t = String(tags || '').split(/\s+/).filter(x => x && !/^(leech|marked)$/i.test(x)); return t.length ? cards.map(c => ({ ...c, tags: t })) : cards; };
 
 // ---------- Plain-text export ----------
 // Anki headers: #separator:Tab|Comma|Semicolon|Space|Pipe|Colon (or the character), #html:true,
 // #notetype column:N, #deck column:N, #tags column:N, #guid column:N (1-based).
 const REVERSED = /\breversed?\b/i; // the note type's name
+const FRONT = /^\s*(front|question|term|word|prompt)s?\s*$/i, BACK = /^\s*(back|answer|definition|meaning)s?\s*$/i; // names of columns
 const SEPS = { tab: '\t', comma: ',', semicolon: ';', space: ' ', pipe: '|', colon: ':' };
 function splitLine(line, sep) {
   const out = []; let cur = '', q = false;
@@ -134,11 +168,24 @@ function parseText(text, fallbackName) {
   const rows = records(body, sep).filter(r => r.trim()).map(r => splitLine(r, sep));
   // A plain "word, answer" list: a comma inside the answer belongs to the answer.
   const pairs = !meta.separator && sep !== '\t' && rows.filter(r => r.length === 2).length > rows.length / 2;
+  // Which columns are the front and the back. Named in a heading, or in Anki's "#columns" line; else the first two that are not
+  // there for something else. A file sorted into "Section, Type, Question, Answer" says the same in its first two on every line.
+  const free = Array.from({ length: Math.max(0, ...rows.map(r => r.length)) }, (_, n) => n).filter(n => !skip.has(n));
+  const at = names => { const f = free.find(n => FRONT.test(names[n] || '')), b = free.find(n => BACK.test(names[n] || '')); return f >= 0 && b >= 0 ? [f, b] : null; };
+  const named = !pairs && free.length > 2 && (at(rows[0] || []) || (meta.columns && at(splitLine(meta.columns, sep))));
+  let front = named || null;
+  if (named && first && at(rows[0])) rows.shift();
+  if (!named && !pairs && free.length > 2 && rows.length > 3) {
+    const kinds = ns => new Set(rows.map(r => ns.map(n => r[n] || '').join('\t'))).size, enough = rows.length * 0.8;
+    if (kinds(free.slice(0, 2)) < rows.length / 2 || (rows.length > 9 && kinds(free.slice(0, 1)) <= rows.length / 5)) { const f = free.find((n, i) => i < free.length - 1 && kinds([n]) >= enough); if (f !== undefined) front = [f, free[free.indexOf(f) + 1]]; }
+  }
+  const wrongOf = (cols, c) => { const [w] = toCards(cols.filter((_, n) => !skip.has(n)), null, meta.html === 'false'); return w && w.back !== c.back ? { ...c, wrong: `${w.front}\n${w.back}` } : c; };
   for (const row of rows) {
     const cols = pairs && row.length > 2 ? [row[0], row.slice(1).join(sep)] : row, head = first; first = false;
     // A table's heading row ("Question, Answer") is not a card.
-    if (head && /^\s*(front|question|term|word|prompt)s?\s*$/i.test(cols[0]) && /^\s*(back|answer|definition|meaning)s?\s*$/i.test(cols[1] || '')) continue;
-    const cards = toCards(cols.filter((_, n) => !skip.has(n)), null, meta.html === 'false', REVERSED.test(cols[typeCol] || meta.notetype || ''));
+    if (head && FRONT.test(cols[0]) && BACK.test(cols[1] || '')) continue;
+    let cards = toCards(front ? front.map(n => cols[n]) : cols.filter((_, n) => !skip.has(n)), null, meta.html === 'false', REVERSED.test(cols[typeCol] || meta.notetype || ''));
+    if (front) cards = cards.map(c => wrongOf(cols, c));
     if (!cards.length) continue;
     const name = deckCol >= 0 && cols[deckCol] ? cols[deckCol].trim() : fallbackName; // keeps Anki's "Parent::Child" tree
     (decks[name] ||= []).push(...withTags(cards, cols[tagCol]));
@@ -220,14 +267,26 @@ function readCollection(db, fallbackName, media) {
     catch { // older collections keep decks as JSON in the col table
       try { for (const x of Object.values(JSON.parse(d.prepare('SELECT decks FROM col').get().decks))) deckNames[x.id] = String(x.name); } catch { /* none */ }
     }
-    const get = more => d.prepare(`SELECT n.flds AS flds, ${more} MIN(c.did) AS did FROM notes n LEFT JOIN cards c ON c.nid = n.id GROUP BY n.id`).all();
-    let rows; try { rows = get('n.tags AS tags, n.mid AS mid, MAX(c.ord) AS ord,'); } catch { rows = get(''); } // a cut-down file from another app
+    const get = more => d.prepare(`SELECT n.flds AS flds, ${more} MIN(c.did) AS did FROM notes n LEFT JOIN cards c ON c.nid = n.id GROUP BY n.rowid`).all();
+    let rows; try { rows = get("n.tags AS tags, n.mid AS mid, GROUP_CONCAT(DISTINCT c.ord) AS ords,"); } catch { rows = get(''); } // a cut-down file from another app
     const types = {};
-    try { for (const r of d.prepare('SELECT id, name FROM notetypes').all()) types[r.id] = String(r.name); }
-    catch { try { for (const x of Object.values(JSON.parse(d.prepare('SELECT models FROM col').get().models))) types[x.id] = String(x.name); } catch { /* none */ } }
+    try {
+      for (const r of d.prepare('SELECT id, name FROM notetypes').all()) types[r.id] = { name: String(r.name), flds: [], tmpls: [] };
+      try {
+        for (const r of d.prepare('SELECT ntid, ord, name FROM fields').all()) if (types[r.ntid]) types[r.ntid].flds[r.ord] = String(r.name);
+        for (const r of d.prepare('SELECT ntid, ord, config FROM templates').all()) if (types[r.ntid]) types[r.ntid].tmpls[r.ord] = layoutOf(r.config);
+      } catch { /* the name alone will do */ }
+    } catch {
+      try {
+        for (const x of Object.values(JSON.parse(d.prepare('SELECT models FROM col').get().models))) {
+          const inOrder = l => [...(l || [])].sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0));
+          types[x.id] = { name: String(x.name), flds: inOrder(x.flds).map(f => String(f.name)), tmpls: inOrder(x.tmpls).map(t => ({ q: t.qfmt, a: t.afmt })) };
+        }
+      } catch { /* none */ }
+    }
     const decks = {};
     for (const r of rows) {
-      const cards = toCards(String(r.flds).split('\x1f'), media, false, r.ord === 1 && REVERSED.test(types[r.mid] || ''));
+      const cards = noteCards(String(r.flds).split('\x1f'), media, types[r.mid], String(r.ords ?? '').split(',').filter(Boolean).map(Number).sort((a, b) => a - b));
       if (!cards.length) continue;
       const name = deckNames[r.did] && deckNames[r.did] !== 'Default' ? deckNames[r.did] : fallbackName;
       (decks[name] ||= []).push(...withTags(cards, r.tags));

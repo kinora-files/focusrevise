@@ -8,7 +8,8 @@
   const sections = subject => (subject === 'Maths'
     ? [...new Set(Logic2.BOOK.map(b => b.group))].map(g => [g, Logic2.BOOK.filter(b => b.group === g).map(b => b.label)])
     : window.TOPIC_LIST.groups(subject)) || [];
-  const cardsFor = (subject, list) => list.flatMap(t => CardBook.cards(subject, t));
+  const cardsOn = (subject, t) => CardBook.cards(subject, t).filter(c => subject !== 'Business' || !window.TOPIC_LIST.newBusiness || !Logic.oldBusiness(c));
+  const cardsFor = (subject, list) => list.flatMap(t => cardsOn(subject, t));
   // Adds the cards that the deck does not have yet. Returns how many.
   function addTo(deck, cards) {
     const had = new Set(deck.cards.map(c => c.front)), fresh = cards.filter(c => !had.has(c.front));
@@ -31,6 +32,7 @@
     const subject = CardBook.subjects.includes(ui.subject) ? ui.subject : CardBook.subjects.includes(S.settings.subject) ? S.settings.subject : CardBook.subjects[0];
     const row = ([name, list]) => {
       const deck = S.decks.find(d => d.name === name && d.group === subject), had = new Set(deck?.cards.map(c => c.front)), cards = cardsFor(subject, list), left = cards.filter(c => !had.has(c.front)).length;
+      if (!cards.length) return '';
       return `<div class="row ready-row"><span class="grow"><b>${esc(name)}</b> <span class="muted">${cards.length} cards</span></span>
         ${left ? `<button class="btn ghost small" data-act="ready-add" data-subject="${esc(subject)}" data-name="${esc(name)}" aria-label="Add ${esc(name)}">＋ Add${left < cards.length ? ` ${left} more` : ''}</button>` : '<span class="dl-due">✓ Added</span>'}</div>`;
     };
@@ -55,7 +57,7 @@
     return `<div class="card good-box"><b>📚 Here is what the app knows about this topic.</b> <span class="muted">Written for this app, so no AI was needed.</span></div>
       ${list.map((t, i) => `<div class="card step"><div class="row"><h2 class="grow" style="margin:0">${esc(t)}</h2>${speakBtn}</div>
         ${i === 0 && picture ? graphBox(picture) : ''}
-        ${CardBook.cards(subject, t).map(c => `<p><b>${esc(c.front)}</b><br>${esc(c.back)}</p>`).join('')}
+        ${cardsOn(subject, t).map(c => `<p><b>${esc(c.front)}</b><br>${esc(c.back)}</p>`).join('')}
         ${book.note(t) ? `<p><b>What exams ask about:</b> ${esc(book.note(t))}</p>` : ''}
         ${book.lost(t) ? `<p><b>Where marks are lost:</b> ${esc(book.lost(t))}</p>` : ''}
         <div class="row"><button class="btn ghost small" data-act="ready-topic" data-subject="${esc(subject)}" data-topic="${esc(t)}">🃏 Add these as flashcards</button>
@@ -64,7 +66,7 @@
   };
   actions['ready-topic'] = el => {
     const { subject, topic } = el.dataset, name = sections(subject).find(([, l]) => l.includes(topic))?.[0]; if (!name) return;
-    const n = addTo(deckAt(subject, name), CardBook.cards(subject, topic));
+    const n = addTo(deckAt(subject, name), cardsOn(subject, topic));
     save(); toast(n ? `Added ${n} cards to ${subject} › ${name}` : 'You already have these cards.');
   };
 })();

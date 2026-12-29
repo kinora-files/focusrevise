@@ -47,7 +47,7 @@ function device(name, mobile, data) {
   ctx.window = { addEventListener() {}, api: { google: { status: async () => ({ ready: true, signedIn: true, email: 'test' }), signIn: async () => ({ ok: true }), signOut: async () => true, http } }, FR_MOBILE: mobile ? {} : undefined };
   vm.createContext(ctx);
   vm.runInContext(`var state = ${JSON.stringify(data)}; var current = 'home', views = {}, actions = {};
-    function save() { return true; } function flushSave() {} function render() {} function toast() {} function esc(s) { return s; }
+    function save() { return true; } function flushSave() {} function render() {} function toast() {} function esc(s) { return s; } function $() { return null; }
     function fromSaved(s) { return s; }`, ctx);
   vm.runInContext(code, ctx, { filename: 'cloud.js' });
   return { name, ctx, get state() { return ctx.state; }, sync: () => ctx.actions['cloud-now']() };

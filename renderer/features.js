@@ -48,7 +48,7 @@ async function mockStart(d, btn) {
     return out;
   };
   const inBank = Logic.unseenFirst(Logic.bankMatch(allBank(), { ...ctx, maxMarks }), state.seen), had = new Set(state.seen);
-  const fresh = inBank.filter(q => !had.has(q.id));
+  const fresh = inBank.filter(q => !had.has(q.id) && likePaper(ctx, maxMarks)(q));
   let written = pick(Logic.spread(fresh, ctx.topic, fresh.length), target - mcqs.length);
   if (Logic.isMaths(ctx.subject)) { const left = target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0); if (left > target * 0.3) written = [...written, ...pick(Logic.spread(freshQs(ctx, maxMarks), ctx.topic, 99), left)]; }
   const gap = () => target - mcqs.length - written.reduce((n, q) => n + Number(q.marks), 0), short = gap();
@@ -57,7 +57,7 @@ async function mockStart(d, btn) {
       written = [...written, ...pick(await writeQuestions(ctx, Math.min(6, Math.ceil(short / 6)), Math.min(maxMarks, short), 'mixed', btn, written), short)];
     } catch (e) { if (e.cancelled) return; if (!mcqs.length && !written.length && !inBank.length) { toast(e.message); return; } }
   }
-  written = [...written, ...pick(inBank.filter(q => had.has(q.id)), gap())]; // questions done before only fill what is left
+  written = [...written, ...pick(inBank.filter(q => !written.some(w => w.id === q.id)), gap())]; // questions done before only fill what is left
   if (!mcqs.length && !written.length) { toast('No questions found for this subject and level. Try leaving the topic empty.'); return; }
   written.sort((a, b) => a.marks - b.marks);
   startTest(mockUI, from, 'Your mock exam', () => Object.assign(mockUI, { phase: 'test', mcqs: mcqs.map(q => Logic.shuffleOptions(q)), written, picks: [], answers: [], ctx, mins, saved: false, ends: Date.now() + mins * 60000 }));
@@ -74,7 +74,7 @@ function mockTestView() {
       <div class="stack">${q.options.map((o, j) => `<button class="mcq-opt ${m.picks[i] === j ? 'picked' : ''}" data-act="mockx-pick" data-i="${i}" data-j="${j}" aria-pressed="${m.picks[i] === j}"><b>${LETTERS[j]}</b> <span>${esc(o)}</span></button>`).join('')}</div></div>`).join('')}` : ''}
     ${m.written.length ? `<h2>Section B: written questions</h2>${m.written.map((q, i) => `<div class="card stack">${window.qInfo(q)}
       <div class="row"><b class="grow">B${i + 1}.</b><span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span></div>
-      ${q.case_study ? `<div class="case"><b>Case study:</b> ${esc(q.case_study)}</div>` : ''}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>${cmdTip(q.question)}
+      ${caseHtml(q, m.written[i - 1])}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>${cmdTip(q.question)}
       <textarea class="mockx-ans" data-i="${i}" rows="${Math.min(14, 3 + Number(q.marks))}" placeholder="Your answer (or write it on paper)">${esc(m.answers[i] || '')}</textarea>
       <div class="row"><button type="button" class="btn ghost small" data-act="dictate" data-target='.mockx-ans[data-i="${i}"]'>🎤 Speak</button></div></div>`).join('')}` : ''}
     <div class="row"><button class="btn big" data-act="mockx-finish">I've finished: mark it</button><button class="btn ghost" data-act="mockx-quit">Give up</button></div>`;
@@ -208,7 +208,7 @@ views.warmup = () => {
   const q = w.short[0];
   return `${head}<div class="card stack" data-src="warm" data-i="0">
     <div class="row"><b class="grow">Short question · ${esc(q.topic)}</b><span class="tag">${esc(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span></div>
-    ${q.case_study ? `<div class="case">${esc(q.case_study)}</div>` : ''}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>
+    ${caseHtml(q)}${figureBox(q)}<p class="q-text" style="margin:0">${esc(q.question)}</p>
     <textarea class="warm-ans" rows="3" placeholder="Your answer">${esc(w.answer)}</textarea>
     <div class="row"><button class="btn small" data-act="q-self">✔ Check with the mark scheme</button>${next}</div><div class="self"></div></div>`;
 };
@@ -368,10 +368,10 @@ function savePdf(title, body, file) {
 function paperHtml(qs, ctx, answers) {
   const marks = qs.reduce((n, q) => n + (Number(q.marks) || 0), 0), many = n => `${n} mark${Number(n) === 1 ? '' : 's'}`;
   const chapters = [...new Set(qs.flatMap(q => { const c = Logic2.chapters(q).list; return c.length ? c : [String(q.topic || '').trim()]; }).filter(Boolean))];
-  const css = `<style>.q{margin:0 0 24px;break-inside:avoid}.t{white-space:pre-line;margin:6px 0;line-height:1.7}.katex-base:has(.mfrac){margin:7px 0}.end{text-align:right;font-weight:bold;margin:8px 0}.graph-box{break-inside:avoid;margin:8px 0}.graph{display:block;width:100%;max-width:420px;height:auto}.case{border:1px solid #999;padding:8px 12px;margin:6px 0}.top td{height:26px}h3{margin:0;font-size:11.5pt;break-after:avoid}</style>`;
+  const css = `<style>.q{margin:0 0 24px;break-inside:avoid}.t{white-space:pre-line;margin:6px 0;line-height:1.7}.katex-base:has(.mfrac){margin:7px 0}.end{text-align:right;font-weight:bold;margin:8px 0}.graph-box{break-inside:avoid;margin:8px 0}.graph{display:block;width:100%;max-width:420px;height:auto}.case{border:1px solid #999;padding:8px 12px;margin:6px 0}.case-text{white-space:pre-line;margin:6px 0}.case table{border-collapse:collapse;margin:6px 0}.case td,.case th{border:1px solid #999;padding:4px 10px;text-align:left}.top td{height:26px}h3{margin:0;font-size:11.5pt;break-after:avoid}</style>`;
   const q1 = (q, i) => answers
     ? `<div class="q"><h3>Question ${i + 1} (${many(q.marks)})</h3>${schemeHtml(q)}${q.model_answer ? `<b>Model answer</b>${answerHtml(q)}` : ''}</div>`
-    : `<div class="q"><h3>Question ${i + 1}</h3>${q.case_study ? `<div class="case t">${esc(q.case_study)}</div>` : ''}${figureBox(q)}<div class="t">${esc(q.question)}</div><div class="end">(Total for Question ${i + 1}: ${many(q.marks)})</div></div>`;
+    : `<div class="q"><h3>Question ${i + 1}</h3>${q.case_study && q.case_study === qs[i - 1]?.case_study ? '<p><i>Use the same case study as the question before.</i></p>' : caseHtml(q)}${figureBox(q)}<div class="t">${esc(q.question)}</div><div class="end">(Total for Question ${i + 1}: ${many(q.marks)})</div></div>`;
   const box = document.createElement('div');
   box.innerHTML = css + (answers ? '' : `<table class="top"><tr><td>Name:</td><td>Date:</td></tr><tr><td>Time: ${extraTime(Logic.mockMinutes(marks, ctx.level))} minutes</td><td>Mark: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/ ${marks}</td></tr></table>
     <p>Answer all ${qs.length} questions on your own lined paper. Write the question number next to each answer. Show your working. Marks are in brackets.</p>`) + `<p class="muted">Chapters: ${chapters.map(esc).join(' · ')}</p>` + qs.map(q1).join('');
